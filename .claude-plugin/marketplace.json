@@ -1,0 +1,5 @@
+{
+  "name": "new-game-tools",
+  "owner": { "name": "local" },
+  "plugins": [{ "name": "gdscript-lsp", "source": "./tools/gdscript-lsp" }]
+}

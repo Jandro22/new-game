@@ -1,0 +1,5 @@
+{
+  "name": "gdscript-lsp",
+  "version": "1.0.0",
+  "description": "GDScript language server via a headless Godot editor"
+}

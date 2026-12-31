@@ -1,0 +1,5 @@
+.godot/
+.screenshots/
+reports/
+docs/api/
+.claude/settings.local.json

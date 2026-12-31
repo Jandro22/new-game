@@ -1,0 +1,26 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/tools/hooks/gd_post_edit.mjs\""
+          }
+        ]
+      }
+    ]
+  },
+  "extraKnownMarketplaces": {
+    "new-game-tools": {
+      "source": {
+        "source": "directory",
+        "path": "C:\\Users\\Jandro\\Documents\\Code-Projects\\new-game"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "gdscript-lsp@new-game-tools": true
+  }
+}
