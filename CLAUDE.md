@@ -7,6 +7,14 @@ Godot 4.8, GDScript. Game design not decided yet; record it in `docs/design.md` 
 - Screenshot the running game: `powershell -ExecutionPolicy Bypass -File tools/screenshot.ps1 [-Scene res://scenes/x.tscn]`, then read the printed `layout.json` first (node paths and pixel rects); open the PNG only when looks matter. Opens a window briefly.
 - Godot: `%LOCALAPPDATA%\Programs\Godot\4.8\godot.cmd`
 
+## Image sizes (visual tokens; use multiples of 28)
+- Silhouette, prop, layout or clipping check: 560×336 (240)
+- Daily Godot / Blender check: 896×504 (576). Default choice.
+- 3D depth: 2×2 sheet of front/side/top/iso, 896×896 (1024) or 1120×672 (960)
+- Small fonts, dense HUD, pixel alignment: 1344×756 (1296)
+- 1080p (2691) or 4K (4784): final polish or dense detail only
+- `screenshot.ps1` saves at 1152×648, so resize the PNG before reading it; `layout.json` rects stay in 1152×648 pixels.
+
 ## Testing and pace
 - Run the tests for what you changed, once: `& "$env:LOCALAPPDATA\Programs\Godot\4.8\godot.cmd" --headless --path . -s res://addons/gdUnit4/bin/GdUnitCmdTool.gd -a res://tests/test_x.gd --ignoreHeadlessMode`
 - Run the full suite (`tools/check.ps1`) once at the end.
