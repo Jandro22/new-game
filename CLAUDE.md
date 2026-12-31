@@ -15,6 +15,8 @@ Godot 4.8, GDScript. Game design not decided yet; record it in `docs/design.md` 
 - 1080p (2691) or 4K (4784): final polish or dense detail only
 - `screenshot.ps1` saves at 1152×648, so resize the PNG before reading it; `layout.json` rects stay in 1152×648 pixels.
 
+Before any visual debugging or critique, read `docs/visual-checks.md`.
+
 ## Testing and pace
 - Run the tests for what you changed, once: `& "$env:LOCALAPPDATA\Programs\Godot\4.8\godot.cmd" --headless --path . -s res://addons/gdUnit4/bin/GdUnitCmdTool.gd -a res://tests/test_x.gd --ignoreHeadlessMode`
 - Run the full suite (`tools/check.ps1`) once at the end.
