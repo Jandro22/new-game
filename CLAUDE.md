@@ -7,6 +7,12 @@ Godot 4.8, GDScript. Game design not decided yet; record it in `docs/design.md` 
 - Screenshot the running game: `powershell -ExecutionPolicy Bypass -File tools/screenshot.ps1 [-Scene res://scenes/x.tscn]`, then read the printed PNG. Opens a window briefly.
 - Godot: `%LOCALAPPDATA%\Programs\Godot\4.8\godot.cmd`
 
+## Testing and pace
+- Run the tests for what you changed, once: `& "$env:LOCALAPPDATA\Programs\Godot\4.8\godot.cmd" --headless --path . -s res://addons/gdUnit4/bin/GdUnitCmdTool.gd -a res://tests/test_x.gd --ignoreHeadlessMode`
+- Run the full suite (`tools/check.ps1`) once at the end.
+- Don't benchmark, compare old and new, or re-run passing tests unless asked.
+- Prioritize iteration speed and quality equally and precisely at all times.
+
 ## Layout
 `scenes/` `scripts/` `assets/` `tests/` (gdUnit4, `test_*.gd`) `tools/`. `addons/` is third party: don't edit.
 
