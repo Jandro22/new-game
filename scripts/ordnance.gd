@@ -8,6 +8,8 @@ extends RefCounted
 enum Kind { MORTAR_81, HOWITZER_105 }
 enum Posture { STANDING, PRONE, TRENCH }
 
+## Recorded sounds (CC0), see assets/CREDITS.md.
+const SOUNDS: String = "res://audio/ordnance/%s.wav"
 const SPEED_OF_SOUND: float = 343.0
 ## Gurney constant for Comp B / TNT-filled steel casings, in m/s.
 const GURNEY_CONSTANT: float = 2400.0
@@ -158,66 +160,18 @@ static func solve_arc_velocity(
 	return Vector3(vx * drag_boost, vy * (1.0 + (drag_boost - 1.0) * 0.45), vz * drag_boost)
 
 
-## Synthesizes a deep mortar tube launch thump.
 static func make_launch_sound() -> AudioStreamWAV:
-	var count: int = int(SAMPLE_RATE * 0.35)
-	var data: PackedByteArray = PackedByteArray()
-	data.resize(count * 2)
-	for i: int in count:
-		var time: float = float(i) / SAMPLE_RATE
-		var thump: float = sin(TAU * lerpf(110.0, 42.0, time / 0.35) * time) * exp(-time * 12.0)
-		data.encode_s16(i * 2, int(clampf(thump, -1.0, 1.0) * 30000.0))
-	var wav: AudioStreamWAV = AudioStreamWAV.new()
-	wav.format = AudioStreamWAV.FORMAT_16_BITS
-	wav.mix_rate = SAMPLE_RATE
-	wav.data = data
-	return wav
+	return load(SOUNDS % "cannon_far_0") as AudioStreamWAV
 
 
-## Synthesizes a descending incoming shell whistle.
 static func make_whistle_sound() -> AudioStreamWAV:
-	var count: int = int(SAMPLE_RATE * 1.4)
-	var data: PackedByteArray = PackedByteArray()
-	data.resize(count * 2)
-	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
-	rng.seed = 7
-	var phase: float = 0.0
-	for i: int in count:
-		var time: float = float(i) / SAMPLE_RATE
-		var frac: float = time / 1.4
-		var freq: float = lerpf(1100.0, 380.0, frac)
-		phase += TAU * freq / SAMPLE_RATE
-		var env: float = sin(frac * PI)
-		var hiss: float = rng.randf_range(-0.15, 0.15)
-		var sample: float = (sin(phase) * 0.5 + hiss) * env
-		data.encode_s16(i * 2, int(clampf(sample, -1.0, 1.0) * 24000.0))
-	var wav: AudioStreamWAV = AudioStreamWAV.new()
-	wav.format = AudioStreamWAV.FORMAT_16_BITS
-	wav.mix_rate = SAMPLE_RATE
-	wav.data = data
-	return wav
+	return load(SOUNDS % "whistle") as AudioStreamWAV
 
 
-## Synthesizes a sharp shell burst over low rumble.
-static func make_burst_sound() -> AudioStreamWAV:
-	var count: int = int(SAMPLE_RATE * 0.9)
-	var data: PackedByteArray = PackedByteArray()
-	data.resize(count * 2)
-	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
-	rng.seed = 13
-	var smooth: float = 0.0
-	for i: int in count:
-		var time: float = float(i) / SAMPLE_RATE
-		smooth = lerpf(smooth, rng.randf_range(-1.0, 1.0), 0.35)
-		var blast: float = smooth * exp(-time * 6.5)
-		var rumble: float = sin(TAU * 52.0 * time) * exp(-time * 4.5)
-		var sample: float = clampf(blast * 0.8 + rumble * 0.65, -1.0, 1.0)
-		data.encode_s16(i * 2, int(sample * 32000.0))
-	var wav: AudioStreamWAV = AudioStreamWAV.new()
-	wav.format = AudioStreamWAV.FORMAT_16_BITS
-	wav.mix_rate = SAMPLE_RATE
-	wav.data = data
-	return wav
+## A shell landing close by, or heard from across the field.
+static func make_burst_sound(far: bool = false) -> AudioStreamWAV:
+	var kind: String = "blast_far_%d" if far else "blast_near_%d"
+	return load(SOUNDS % (kind % (randi() % 2))) as AudioStreamWAV
 
 
 ## Spawns a one-shot 3D sound at `at` that frees itself when done playing.

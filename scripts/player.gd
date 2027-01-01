@@ -491,9 +491,8 @@ func _update_weapon(delta: float) -> void:
 		* Vector3.FORWARD
 	)
 	projectiles.fire(eye_position(), direction * weapon.muzzle_velocity, weapon, get_rid())
-	var stance_scale: float = (0.55 if crouched else 1.0) * (0.72 if aiming else 1.0)
-	_recoil += weapon.recoil_kick * stance_scale * 1.15
-	_recoil_yaw += randf_range(-0.45, 0.45) * weapon.recoil_kick * stance_scale
-	pitch += weapon.recoil_kick * 0.28 * stance_scale
-	yaw += randf_range(-0.35, 0.35) * weapon.recoil_kick * stance_scale
+	# The view jumps and settles back: the aim the player set is never moved for them.
+	var stance_scale: float = (0.55 if crouched else 1.0) * (0.55 if aiming else 1.0)
+	_recoil += weapon.recoil_kick * stance_scale
+	_recoil_yaw += randf_range(-0.25, 0.25) * weapon.recoil_kick * stance_scale
 	_view.shoot()

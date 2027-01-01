@@ -10,3 +10,4 @@ Brought over from the Clarma project.
 - `textures/pbr/`: taken as they stand from Clarma (`made_*` are generated there).
   Confirm the source of the others before publishing.
 - `vehicles/`, `buildings/`: made for Clarma.
+- `audio/ordnance/` (at the project root): CC0 recordings cut by Clarma.

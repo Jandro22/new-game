@@ -68,13 +68,15 @@ func animate(
 	_reload_blend = lerpf(_reload_blend, 1.0 if reloading else 0.0, 1.0 - exp(-10.0 * delta))
 	var reload_pos: Vector3 = Vector3(-0.06, -0.14, 0.05) * _reload_blend
 	_look_sway = _look_sway.lerp(Vector2.ZERO, 1.0 - exp(-10.0 * delta))
+	# Down the sights nothing may move them off the line the rounds take.
+	var loose: float = 0.0 if aiming else 1.0
 	var target: Vector3 = (
 		base
 		+ reload_pos
 		+ Vector3(
-			sin(_bob) * sway + sway_offset.x + _look_sway.x,
-			absf(cos(_bob)) * sway + sway_offset.y + _look_sway.y,
-			_kick
+			(sin(_bob) * sway + sway_offset.x + _look_sway.x) * loose,
+			(absf(cos(_bob)) * sway + sway_offset.y + _look_sway.y) * loose,
+			_kick * (1.0 if not aiming else 0.25)
 		)
 	)
 	position = position.lerp(target, 1.0 - exp(-22.0 * delta))
@@ -83,6 +85,8 @@ func animate(
 		(0.32 if sprinting else 0.0) - _look_sway.x * 1.8,
 		_kick_roll + _reload_blend * 0.55 - (0.22 if sprinting else 0.0) + _look_sway.x * 1.2
 	)
+	if aiming and not reloading:
+		target_rot = Vector3.ZERO
 	rotation = rotation.lerp(target_rot, 1.0 - exp(-18.0 * delta))
 	_kick = lerpf(_kick, 0.0, 1.0 - exp(-16.0 * delta))
 	_kick_pitch = lerpf(_kick_pitch, 0.0, 1.0 - exp(-14.0 * delta))

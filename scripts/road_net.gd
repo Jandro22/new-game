@@ -15,8 +15,12 @@ const BUCKET: float = 80.0
 const BORE_HALF: float = 5.0
 const BORE_HEIGHT: float = 6.0
 
+## How far out from a pad the land eases back to its own shape.
+const PAD_EASE: float = 60.0
 var land: Terrain
 var rivers: Rivers
+## Level ground under settlements: globe x, z, height and half width. Roads come down to meet it.
+var pads: Array[Vector4] = []
 ## By grid point: [other point, trade], busiest first.
 var _joined: Dictionary[int, Array] = {}
 var _shapes: Dictionary[Vector2i, RoadShape] = {}
@@ -36,6 +40,21 @@ static func on(continent: Continent) -> RoadNet:
 			func(a: Array, b: Array) -> bool: return a[1] > b[1] or (a[1] == b[1] and a[0] < b[0])
 		)
 	return made
+
+
+func set_pads(level: Array[Vector4]) -> void:
+	if level == pads:
+		return
+	_lock.lock()
+	pads = level
+	_shapes.clear()
+	_lock.unlock()
+
+
+## 0 on a pad, 1 clear of it.
+static func clear_of(at: Vector2, pad: Vector4) -> float:
+	var offset: Vector2 = (at - Vector2(pad.x, pad.y)).abs()
+	return smoothstep(pad.w, pad.w + PAD_EASE, maxf(offset.x, offset.y))
 
 
 ## Where roads meet near a grid point: on the left bank if a river runs through it.
@@ -65,7 +84,29 @@ func _build(key: Vector2i) -> RoadShape:
 	var base: Vector2 = land.point_of(key.x)
 	var from: Vector2 = _setback(key.x)
 	var to: Vector2 = land.point_of(key.y) - base + _setback(key.y)
-	return RoadShape.build(rivers, base, from, to, _heading(key.x, key.y), -_heading(key.y, key.x))
+	var road: RoadShape = RoadShape.build(
+		rivers, base, from, to, _heading(key.x, key.y), -_heading(key.y, key.x)
+	)
+	_settle(road)
+	return road
+
+
+## Lays a road flat across settlements. Their own streets take over well inside them.
+func _settle(road: RoadShape) -> void:
+	for pad: Vector4 in pads:
+		for i: int in road.points.size():
+			var point: Vector3 = road.points[i]
+			var at: Vector2 = road.base + Vector2(point.x, point.z)
+			var mix: float = clear_of(at, pad)
+			if mix >= 1.0:
+				continue
+			road.points[i] = Vector3(point.x, lerpf(pad.z + 0.02, point.y, mix), point.z)
+			if i < road.kinds.size():
+				road.kinds[i] = RoadShape.Kind.GROUND
+			# The truck stops 138 m out, so the surface reaches just past that.
+			var offset: Vector2 = (at - Vector2(pad.x, pad.y)).abs()
+			if maxf(offset.x, offset.y) < pad.w - 16.0:
+				road.buried[i] = true
 
 
 ## Which way a road leaves a point. The two busiest run straight through; the rest join them.
@@ -119,9 +160,15 @@ class Patch:
 	## By bucket: [start, end, kind], measured from `origin`.
 	var stretches: Dictionary[Vector2i, Array] = {}
 	var origin: Vector2
+	var pads: Array[Vector4] = []
 
 	func height(at: Vector2) -> float:
 		var high: float = net.rivers.ground(origin + at)
+		for pad: Vector4 in pads:
+			var mix: float = RoadNet.clear_of(origin + at, pad)
+			if mix == 0.0:
+				return pad.z - 0.02
+			high = lerpf(pad.z - 0.02, high, mix)
 		for stretch: Array in stretches.get(Vector2i((at / BUCKET).floor()), []):
 			if stretch[2] != RoadShape.Kind.GROUND:
 				continue
@@ -159,6 +206,9 @@ func patch(area: Rect2, origin: Vector2) -> Patch:
 	var made: Patch = Patch.new()
 	made.net = self
 	made.origin = origin
+	for pad: Vector4 in pads:
+		if area.grow(pad.w + PAD_EASE).has_point(Vector2(pad.x, pad.y)):
+			made.pads.append(pad)
 	var wide: Rect2 = Rect2(area.position - origin, area.size).grow(REACH + BUCKET)
 	for road: RoadShape in shapes_in(area):
 		var shift: Vector2 = road.base - origin

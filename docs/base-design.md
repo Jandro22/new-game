@@ -146,3 +146,10 @@ The skirmish is an open test field and is expected to raise many warnings.
 - **Boxes:** bullets only pass through box collision, so modules use boxes.
 - **Breaking:** give each module named pieces from the start, even before they can break.
 - **Scale:** keep the zone graph; the distant war simulation can fight over it without loading the base.
+
+## Campaign settlements
+Campaign sites are written by `tools/make_settlements.py` (edit that, not the `.layout` files): about
+290 m of open country with a walled facility and keep, an outpost, flanking yards, rock ridges and roads,
+and three objectives in order. They are not held to the arena rules above; `tests/test_settlement.gd`
+checks that they read and can be walked. Every spoken or shown message goes through `radio.gd`, with its
+lines and voices written by `tools/make_radio.py`.

@@ -1,1 +1,652 @@
-depot_shell outerworks command
+# Written by tools/make_settlements.py; edit that.
+ground 72 72
+defender red
+spawn blue 0 0 29.5
+spawn red 0 0 -17
+objective outerworks 7.5 0 16.5
+objective gatehouse -2.5 0 1.5
+objective keep 0 0 -7.5
+road 0.00 36.00 0.00 24.00
+road 0.00 24.00 3.00 17.50
+road 3.00 17.50 0.00 10.50
+road 0.00 10.50 0.00 3.00
+road 0.00 3.00 -2.50 -1.50
+road 0.00 19.50 -17.50 15.00
+road -17.50 15.00 -24.00 -2.50
+road -24.00 -2.50 -15.00 -7.00
+road 15.00 -7.00 25.00 -10.00
+road 25.00 -10.00 36.00 -13.00
+road -15.00 -7.00 -25.00 -11.50
+road -25.00 -11.50 -36.00 -17.50
+road 0.00 -22.00 5.00 -27.50
+road 5.00 -27.50 7.50 -36.00
+window -3 0 -10.5 0
+wall -2 0 -10.5 0
+wall -1 0 -10.5 0
+doorway 0 0 -10.5 0
+window 1 0 -10.5 0
+wall 2 0 -10.5 0
+window 3 0 -10.5 0
+window -3 0 -5.5 0
+wall -2 0 -5.5 0
+wall -1 0 -5.5 0
+doorway 0 0 -5.5 0
+window 1 0 -5.5 0
+window 2 0 -5.5 0
+wall 3 0 -5.5 0
+window -3.5 0 -10 1
+wall -3.5 0 -9 1
+doorway -3.5 0 -8 1
+wall -3.5 0 -7 1
+wall -3.5 0 -6 1
+window 3.5 0 -10 1
+window 3.5 0 -9 1
+doorway 3.5 0 -8 1
+wall 3.5 0 -7 1
+wall 3.5 0 -6 1
+roof -3 1 -10 0
+roof -3 1 -9 0
+roof -3 1 -8 0
+roof -3 1 -7 0
+roof -3 1 -6 0
+roof -2 1 -10 0
+roof -2 1 -9 0
+roof -2 1 -8 0
+roof -2 1 -7 0
+roof -2 1 -6 0
+roof -1 1 -10 0
+roof -1 1 -9 0
+roof -1 1 -8 0
+roof -1 1 -7 0
+roof -1 1 -6 0
+roof 0 1 -10 0
+roof 0 1 -9 0
+roof 0 1 -8 0
+roof 0 1 -7 0
+roof 0 1 -6 0
+roof 1 1 -10 0
+roof 1 1 -9 0
+roof 1 1 -8 0
+roof 1 1 -7 0
+roof 1 1 -6 0
+roof 2 1 -10 0
+roof 2 1 -9 0
+roof 2 1 -8 0
+roof 2 1 -7 0
+roof 2 1 -6 0
+roof 3 1 -10 0
+roof 3 1 -9 0
+roof 3 1 -8 0
+roof 3 1 -7 0
+roof 3 1 -6 0
+bank 4 0 -7.5 0
+roof 4 1 -9 0
+low_wall -3 1 -10.5 0
+low_wall -2 1 -10.5 0
+low_wall -1 1 -10.5 0
+low_wall 0 1 -10.5 0
+low_wall 1 1 -10.5 0
+low_wall 2 1 -10.5 0
+low_wall 3 1 -10.5 0
+low_wall -3 1 -5.5 0
+low_wall -2 1 -5.5 0
+low_wall -1 1 -5.5 0
+low_wall 0 1 -5.5 0
+low_wall 1 1 -5.5 0
+low_wall 2 1 -5.5 0
+low_wall 3 1 -5.5 0
+low_wall -3.5 1 -10 1
+low_wall -3.5 1 -9 1
+low_wall -3.5 1 -8 1
+low_wall -3.5 1 -7 1
+low_wall -3.5 1 -6 1
+wall -1.5 0 -10 1
+wall -1.5 0 -9 1
+wall -1.5 0 -7 1
+wall -1.5 0 -6 1
+wall 1.5 0 -10 1
+wall 1.5 0 -9 1
+wall 1.5 0 -7 1
+wall 1.5 0 -6 1
+crates -2.5 0 -9 0
+crates 2.5 0 -7 0
+crates 0 0 -9.5 0
+crates -0.25 0 -6.75 0
+plate spire -2.250 0 -9.250 1.750 1.750 0.0
+plate rampart 5.158 0 5.135 7.317 0.400 -180.0
+plate rampart -5.158 0 5.135 7.317 0.400 -180.0
+plate rampart -9.947 0 1.656 7.317 0.400 108.0
+plate rampart -13.135 0 -8.156 7.317 0.400 108.0
+plate rampart -7.133 0 -16.818 17.634 0.400 36.0
+plate rampart 2.960 0 -19.850 7.317 0.400 -36.0
+plate rampart 11.306 0 -13.786 7.317 0.400 -36.0
+plate rampart 13.135 0 -8.156 7.317 0.400 -108.0
+plate rampart 9.947 0 1.656 7.317 0.400 -108.0
+plate watchtower 8.817 0 5.135 2.000 2.000 45.0
+plate watchtower -8.817 0 5.135 2.000 2.000 45.0
+plate watchtower -14.266 0 -11.635 2.000 2.000 45.0
+plate watchtower -0.000 0 -22.000 2.000 2.000 45.0
+plate watchtower 14.266 0 -11.635 2.000 2.000 45.0
+window -9 0 -13.5 0
+wall -8 0 -13.5 0
+wall -7 0 -13.5 0
+window -9 0 -11.5 0
+wall -8 0 -11.5 0
+window -7 0 -11.5 0
+window -9.5 0 -13 1
+doorway -9.5 0 -12 1
+wall -6.5 0 -13 1
+doorway -6.5 0 -12 1
+window -9 1 -13.5 0
+window -8 1 -13.5 0
+window -7 1 -13.5 0
+window -9 1 -11.5 0
+window -8 1 -11.5 0
+window -7 1 -11.5 0
+window -9.5 1 -13 1
+window -9.5 1 -12 1
+window -6.5 1 -13 1
+window -6.5 1 -12 1
+roof -9 2 -13 0
+roof -9 2 -12 0
+roof -8 2 -13 0
+roof -8 2 -12 0
+roof -7 2 -13 0
+roof -7 2 -12 0
+wall 7 0 -13.5 0
+window 8 0 -13.5 0
+window 9 0 -13.5 0
+window 7 0 -11.5 0
+wall 8 0 -11.5 0
+window 9 0 -11.5 0
+window 6.5 0 -13 1
+doorway 6.5 0 -12 1
+window 9.5 0 -13 1
+doorway 9.5 0 -12 1
+window 7 1 -13.5 0
+window 8 1 -13.5 0
+window 9 1 -13.5 0
+window 7 1 -11.5 0
+window 8 1 -11.5 0
+window 9 1 -11.5 0
+window 6.5 1 -13 1
+window 6.5 1 -12 1
+window 9.5 1 -13 1
+window 9.5 1 -12 1
+roof 7 2 -13 0
+roof 7 2 -12 0
+roof 8 2 -13 0
+roof 8 2 -12 0
+roof 9 2 -13 0
+roof 9 2 -12 0
+window 2.75 0 14.5 0
+wall 3.75 0 14.5 0
+wall 2.75 0 17.5 0
+wall 3.75 0 17.5 0
+window 2.25 0 15 1
+doorway 2.25 0 16 1
+window 2.25 0 17 1
+window 4.25 0 15 1
+doorway 4.25 0 16 1
+window 4.25 0 17 1
+window 2.75 1 14.5 0
+window 3.75 1 14.5 0
+window 2.75 1 17.5 0
+window 3.75 1 17.5 0
+window 2.25 1 15 1
+window 2.25 1 16 1
+window 2.25 1 17 1
+window 4.25 1 15 1
+window 4.25 1 16 1
+window 4.25 1 17 1
+roof 2.75 2 15 0
+roof 2.75 2 16 0
+roof 2.75 2 17 0
+roof 3.75 2 15 0
+roof 3.75 2 16 0
+roof 3.75 2 17 0
+window 11.25 0 15.5 0
+wall 12.25 0 15.5 0
+wall 11.25 0 18.5 0
+window 12.25 0 18.5 0
+window 10.75 0 16 1
+doorway 10.75 0 17 1
+window 10.75 0 18 1
+wall 12.75 0 16 1
+doorway 12.75 0 17 1
+wall 12.75 0 18 1
+window 11.25 1 15.5 0
+window 12.25 1 15.5 0
+window 11.25 1 18.5 0
+window 12.25 1 18.5 0
+window 10.75 1 16 1
+window 10.75 1 17 1
+window 10.75 1 18 1
+window 12.75 1 16 1
+window 12.75 1 17 1
+window 12.75 1 18 1
+roof 11.25 2 16 0
+roof 11.25 2 17 0
+roof 11.25 2 18 0
+roof 12.25 2 16 0
+roof 12.25 2 17 0
+roof 12.25 2 18 0
+wall 5.25 0 11.25 0
+window 6.25 0 11.25 0
+doorway 7.25 0 11.25 0
+window 8.25 0 11.25 0
+window 5.25 0 13.25 0
+wall 6.25 0 13.25 0
+doorway 7.25 0 13.25 0
+window 8.25 0 13.25 0
+wall 4.75 0 11.75 1
+wall 4.75 0 12.75 1
+wall 8.75 0 11.75 1
+wall 8.75 0 12.75 1
+window 5.25 1 11.25 0
+window 6.25 1 11.25 0
+window 7.25 1 11.25 0
+window 8.25 1 11.25 0
+window 5.25 1 13.25 0
+window 6.25 1 13.25 0
+window 7.25 1 13.25 0
+window 8.25 1 13.25 0
+window 4.75 1 11.75 1
+window 4.75 1 12.75 1
+window 8.75 1 11.75 1
+window 8.75 1 12.75 1
+roof 5.25 2 11.75 0
+roof 5.25 2 12.75 0
+roof 6.25 2 11.75 0
+roof 6.25 2 12.75 0
+roof 7.25 2 11.75 0
+roof 7.25 2 12.75 0
+roof 8.25 2 11.75 0
+roof 8.25 2 12.75 0
+wall 8.25 0 19.5 0
+doorway 9.25 0 19.5 0
+wall 8.25 0 21.5 0
+doorway 9.25 0 21.5 0
+wall 7.75 0 20 1
+wall 7.75 0 21 1
+wall 9.75 0 20 1
+wall 9.75 0 21 1
+roof 8.25 1 20 0
+roof 8.25 1 21 0
+roof 9.25 1 20 0
+roof 9.25 1 21 0
+low_wall 6 0 17.75 0
+low_wall 9 0 15.25 1
+low_wall 8.75 0 18 1
+low_wall 5.75 0 15 0
+wall -24 0 0.5 0
+doorway -23 0 0.5 0
+window -22 0 0.5 0
+wall -24 0 3.5 0
+doorway -23 0 3.5 0
+wall -22 0 3.5 0
+window -24.5 0 1 1
+doorway -24.5 0 2 1
+wall -24.5 0 3 1
+window -21.5 0 1 1
+doorway -21.5 0 2 1
+window -21.5 0 3 1
+window -24 1 0.5 0
+window -23 1 0.5 0
+window -22 1 0.5 0
+window -24 1 3.5 0
+window -23 1 3.5 0
+window -22 1 3.5 0
+window -24.5 1 1 1
+window -24.5 1 2 1
+window -24.5 1 3 1
+window -21.5 1 1 1
+window -21.5 1 2 1
+window -21.5 1 3 1
+roof -24 2 1 0
+roof -24 2 2 0
+roof -24 2 3 0
+roof -23 2 1 0
+roof -23 2 2 0
+roof -23 2 3 0
+roof -22 2 1 0
+roof -22 2 2 0
+roof -22 2 3 0
+container -27.5 0 3.75 0
+container -17.75 0 2.5 1
+container -24 0 7.25 0
+crates -26 0 -1.5 1
+stack -18.75 0 6.5 1
+stack -19.75 0 -3.25 0
+crates -17.5 0 -0.25 0
+window 22 0 -3 0
+doorway 23 0 -3 0
+wall 24 0 -3 0
+window 22 0 0 0
+doorway 23 0 0 0
+wall 24 0 0 0
+wall 21.5 0 -2.5 1
+doorway 21.5 0 -1.5 1
+wall 21.5 0 -0.5 1
+wall 24.5 0 -2.5 1
+doorway 24.5 0 -1.5 1
+window 24.5 0 -0.5 1
+window 22 1 -3 0
+window 23 1 -3 0
+window 24 1 -3 0
+window 22 1 0 0
+window 23 1 0 0
+window 24 1 0 0
+window 21.5 1 -2.5 1
+window 21.5 1 -1.5 1
+window 21.5 1 -0.5 1
+window 24.5 1 -2.5 1
+window 24.5 1 -1.5 1
+window 24.5 1 -0.5 1
+roof 22 2 -2.5 0
+roof 22 2 -1.5 0
+roof 22 2 -0.5 0
+roof 23 2 -2.5 0
+roof 23 2 -1.5 0
+roof 23 2 -0.5 0
+roof 24 2 -2.5 0
+roof 24 2 -1.5 0
+roof 24 2 -0.5 0
+stack 26.5 0 -6.25 0
+container 27 0 -0.25 1
+container 22.5 0 -6 0
+stack 18.5 0 0.5 1
+container 26.25 0 3.5 0
+container 18.5 0 -5.25 0
+crates 21.25 0 2.25 1
+wall -16.5 0 19 0
+doorway -15.5 0 19 0
+wall -14.5 0 19 0
+wall -16.5 0 22 0
+doorway -15.5 0 22 0
+wall -14.5 0 22 0
+window -17 0 19.5 1
+doorway -17 0 20.5 1
+wall -17 0 21.5 1
+window -14 0 19.5 1
+doorway -14 0 20.5 1
+window -14 0 21.5 1
+window -16.5 1 19 0
+window -15.5 1 19 0
+window -14.5 1 19 0
+window -16.5 1 22 0
+window -15.5 1 22 0
+window -14.5 1 22 0
+window -17 1 19.5 1
+window -17 1 20.5 1
+window -17 1 21.5 1
+window -14 1 19.5 1
+window -14 1 20.5 1
+window -14 1 21.5 1
+roof -16.5 2 19.5 0
+roof -16.5 2 20.5 0
+roof -16.5 2 21.5 0
+roof -15.5 2 19.5 0
+roof -15.5 2 20.5 0
+roof -15.5 2 21.5 0
+roof -14.5 2 19.5 0
+roof -14.5 2 20.5 0
+roof -14.5 2 21.5 0
+stack -10.5 0 24 0
+stack -20 0 16 1
+container -19.25 0 22 0
+crates -16.5 0 24.25 0
+crates -20.75 0 18.5 0
+crates -11.5 0 15.5 1
+crates -20 0 25.5 0
+wall -3.75 0 25.75 0
+wall -1.25 0 25.75 0
+wall 1.25 0 25.75 0
+wall 3.75 0 25.75 0
+wall -3.75 0 -14.75 0
+wall -1.25 0 -14.75 0
+wall 1.25 0 -14.75 0
+wall 3.75 0 -14.75 0
+rampart_block -5 0 -26 0
+rampart_block -2.5 0 -26 0
+rampart_block 0 0 -26 0
+rampart_block 2.5 0 -26 0
+rampart_block 5 0 -26 0
+plate mast -2.250 0 -9.250 0.300 0.300 0.0
+plate rock -26.315 0 10.048 2.636 2.147 137.7
+plate crag -26.315 0 10.048 1.186 1.208 139.4
+plate rock -25.073 0 10.387 1.611 1.275 72.3
+plate crag -25.073 0 10.387 0.725 0.717 171.4
+plate rock -23.070 0 9.739 2.553 1.575 147.3
+plate crag -23.070 0 9.739 1.149 0.886 169.3
+plate rock -22.305 0 9.787 2.076 1.261 6.7
+plate rock -20.904 0 10.620 2.161 1.562 47.1
+plate crag -20.904 0 10.620 0.973 0.879 164.9
+plate rock -19.551 0 9.959 2.426 1.881 115.1
+plate rock -18.130 0 10.693 2.428 1.427 80.5
+plate rock -16.798 0 10.344 2.117 1.321 11.6
+plate crag -16.798 0 10.344 0.953 0.743 121.7
+plate rock -16.285 0 10.666 2.298 1.518 94.0
+plate rock -15.219 0 10.609 2.421 2.130 59.8
+plate rock -13.194 0 10.357 2.447 1.935 171.3
+plate rock -9.822 0 8.741 2.426 1.752 154.0
+plate rock -8.538 0 8.444 1.586 1.788 2.4
+plate crag -8.538 0 8.444 0.714 1.006 178.1
+plate rock -7.542 0 9.205 2.402 1.551 108.3
+plate rock -5.725 0 9.196 2.694 1.864 43.2
+plate rock -4.316 0 10.083 2.516 1.977 70.4
+plate rock -2.985 0 10.372 1.817 2.148 103.6
+plate rock 3.354 0 9.342 2.127 1.999 50.3
+plate rock 4.832 0 10.097 2.168 1.898 114.4
+plate rock 5.452 0 10.128 2.352 1.759 72.1
+plate rock 10.438 0 10.551 2.320 1.686 19.4
+plate rock 13.143 0 8.077 2.584 1.704 98.9
+plate crag 13.143 0 8.077 1.163 0.959 27.4
+plate rock 14.355 0 8.634 2.226 1.928 105.5
+plate crag 14.355 0 8.634 1.002 1.084 71.7
+plate rock 15.867 0 8.960 2.366 2.009 118.4
+plate rock 17.515 0 8.135 1.665 1.295 160.8
+plate crag 17.515 0 8.135 0.749 0.728 83.3
+plate rock 18.585 0 8.459 1.885 2.055 32.9
+plate rock 19.719 0 9.025 2.016 1.871 126.8
+plate rock 20.799 0 8.867 2.414 1.270 37.3
+plate crag 20.799 0 8.867 1.086 0.714 125.5
+plate rock 22.259 0 8.763 2.564 1.777 160.2
+plate crag 22.259 0 8.763 1.154 1.000 171.1
+plate rock 23.581 0 8.985 1.748 1.980 31.4
+plate rock 25.062 0 8.873 2.394 1.891 16.8
+plate rock 26.450 0 9.177 2.171 1.629 42.9
+plate crag 26.450 0 9.177 0.977 0.917 119.6
+plate rock -31.373 0 -32.978 3.881 2.665 156.3
+plate crag -31.373 0 -32.978 1.747 1.499 4.1
+plate rock -30.878 0 -30.090 3.666 2.896 51.3
+plate rock -30.863 0 -27.776 4.440 2.562 37.8
+plate crag -30.863 0 -27.776 1.998 1.441 113.8
+plate rock -29.741 0 -24.713 3.154 3.731 31.5
+plate rock -29.394 0 -22.885 3.557 2.580 83.0
+plate rock -29.139 0 -19.742 2.860 2.703 166.2
+plate rock -28.867 0 -17.826 3.112 3.023 109.8
+plate crag -28.867 0 -17.826 1.400 1.700 157.4
+plate rock -30.927 0 10.428 4.613 2.880 49.6
+plate rock -30.853 0 12.350 4.241 3.805 92.7
+plate rock -30.343 0 14.077 3.677 2.591 110.0
+plate rock -30.624 0 16.458 3.042 3.682 105.4
+plate rock -30.631 0 18.786 3.160 3.260 101.0
+plate rock -30.161 0 21.084 3.005 3.498 170.7
+plate crag -30.161 0 21.084 1.352 1.967 56.2
+plate rock -30.075 0 23.375 4.289 3.009 86.9
+plate crag -30.075 0 23.375 1.930 1.692 45.1
+plate rock -29.527 0 26.194 3.220 2.841 129.4
+plate crag -29.527 0 26.194 1.449 1.598 79.5
+plate rock -29.736 0 27.770 3.575 3.389 169.0
+plate crag -29.736 0 27.770 1.609 1.906 157.7
+plate rock -30.063 0 30.408 2.905 3.112 41.2
+plate rock -29.979 0 32.512 4.722 3.090 79.6
+plate rock 31.186 0 -32.584 3.211 3.492 90.6
+plate rock 31.036 0 -30.193 3.732 3.821 140.2
+plate crag 31.036 0 -30.193 1.679 2.149 124.6
+plate rock 31.715 0 -27.943 4.293 3.000 158.7
+plate rock 31.454 0 -25.419 3.611 2.848 36.7
+plate rock 32.148 0 -22.556 3.032 3.135 61.2
+plate crag 32.148 0 -22.556 1.364 1.763 17.5
+plate rock 31.869 0 -20.465 3.062 3.753 96.1
+plate crag 31.869 0 -20.465 1.378 2.111 7.5
+plate rock 31.963 0 -17.677 4.685 2.535 165.6
+plate rock 31.306 0 -4.942 4.719 3.776 111.8
+plate crag 31.306 0 -4.942 2.124 2.124 53.5
+plate rock 30.575 0 -3.065 4.024 2.907 97.2
+plate rock 31.055 0 -0.154 4.330 2.635 7.6
+plate rock 30.382 0 1.773 2.972 3.167 95.0
+plate rock 30.956 0 4.023 3.242 3.028 74.8
+plate crag 30.956 0 4.023 1.459 1.703 40.9
+plate rock 30.280 0 6.146 2.924 2.927 89.5
+plate rock 30.662 0 8.540 3.876 2.500 31.9
+plate rock 30.349 0 10.430 3.238 3.248 68.4
+plate rock 30.348 0 13.059 4.352 3.701 157.2
+plate crag 30.348 0 13.059 1.958 2.082 110.6
+plate rock 29.979 0 14.694 3.828 3.075 104.4
+plate rock 29.725 0 17.542 2.873 3.754 177.8
+plate rock 29.740 0 19.466 3.468 2.815 152.7
+plate rock 29.465 0 21.913 3.586 2.718 69.8
+plate crag 29.465 0 21.913 1.614 1.529 76.9
+plate rock 30.193 0 24.155 4.486 3.270 76.6
+plate rock 29.415 0 25.635 2.893 3.481 18.9
+plate crag 29.415 0 25.635 1.302 1.958 76.7
+plate rock 29.989 0 27.662 4.308 2.718 72.6
+plate rock 30.076 0 30.789 3.329 3.200 58.9
+plate crag 30.076 0 30.789 1.498 1.800 148.2
+plate rock 29.644 0 32.532 3.409 2.843 84.6
+plate rock -27.734 0 -30.932 3.289 1.747 41.0
+plate rock -26.208 0 -30.165 2.750 2.438 19.6
+plate rock -24.089 0 -29.943 2.992 1.860 14.3
+plate crag -24.089 0 -29.943 1.346 1.046 104.9
+plate rock -22.718 0 -30.178 2.626 1.965 109.3
+plate crag -22.718 0 -30.178 1.181 1.105 36.9
+plate rock -20.360 0 -29.323 3.209 1.854 113.0
+plate crag -20.360 0 -29.323 1.444 1.043 85.0
+plate rock -19.175 0 -28.738 3.321 2.234 65.1
+plate crag -19.175 0 -28.738 1.495 1.257 90.9
+plate rock -17.364 0 -28.728 3.012 2.701 153.7
+plate crag -17.364 0 -28.728 1.355 1.520 140.4
+plate rock -15.556 0 -28.661 2.784 2.728 70.7
+plate crag -15.556 0 -28.661 1.253 1.534 96.2
+plate rock -13.657 0 -27.470 3.460 2.858 12.3
+plate rock -12.013 0 -27.413 3.362 2.040 0.8
+plate crag -12.013 0 -27.413 1.513 1.147 173.7
+plate rock 12.428 0 -28.037 2.302 2.570 56.2
+plate rock 13.728 0 -28.482 2.195 2.001 60.9
+plate crag 13.728 0 -28.482 0.988 1.125 135.0
+plate rock 15.792 0 -28.403 2.773 2.490 8.0
+plate rock 17.202 0 -28.718 2.501 2.720 62.4
+plate rock 18.510 0 -29.092 2.105 2.316 37.1
+plate rock 20.558 0 -29.656 3.096 1.847 94.1
+plate rock 22.777 0 -29.427 3.388 2.863 108.0
+plate rock 24.244 0 -29.621 3.403 2.729 165.7
+plate rock 25.447 0 -29.950 3.170 2.753 65.0
+plate rock 27.005 0 -30.614 2.441 1.971 15.2
+plate boulder -7.944 0 20.909 0.932 0.748 137.5
+crates 5.5 0 22.75 1
+plate boulder -5.233 0 23.018 1.155 0.411 165.6
+plate boulder 3.341 0 20.731 1.203 0.615 56.5
+plate boulder -3.289 0 22.990 0.865 0.747 52.5
+plate boulder 8.358 0 26.408 0.786 0.528 36.8
+low_wall 11.25 0 24.5 0
+low_wall -16.25 0 26.25 0
+low_wall -14 0 25.5 0
+plate boulder 16.045 0 22.954 1.136 0.582 3.5
+low_wall 13.75 0 25 1
+plate boulder -6.748 0 26.362 0.705 0.422 29.6
+crates 11.75 0 26.5 1
+barrier 8 0 23 1
+plate boulder 11.260 0 20.519 0.741 0.703 83.5
+plate boulder 14.221 0 22.372 1.009 0.564 27.4
+container -3.5 0 14.25 1
+container 15.25 0 13 0
+barrier 11.25 0 14 0
+low_wall 0.5 0 18.5 1
+plate boulder -9.669 0 17.861 1.143 0.603 163.7
+plate boulder -16.572 0 15.887 0.651 0.418 106.9
+plate boulder -14.314 0 15.078 0.976 0.744 21.2
+crates -7.25 0 15.5 0
+plate boulder 19.487 0 15.472 1.203 0.434 140.3
+plate boulder -11.263 0 19.796 0.917 0.587 11.5
+barrier -11.25 0 11.5 1
+plate boulder 14.730 0 16.008 0.789 0.413 31.8
+crates 18.25 0 13 0
+barrier 10.75 0 11.5 0
+low_wall -17.25 0 12.75 0
+barrier -7 0 12.25 0
+plate boulder -2.111 0 18.315 1.046 0.465 95.1
+crates 21.75 0 16.25 0
+plate boulder 16.589 0 19.082 0.845 0.592 107.5
+low_wall -13.25 0 11.5 0
+crates 22.25 0 18.75 0
+low_wall -21.5 0 12.5 1
+plate boulder 14.712 0 18.519 1.152 0.681 177.7
+crates -4 0 17.25 1
+barrier 5 0 7.25 0
+plate boulder -11.704 0 7.430 0.853 0.568 80.8
+plate boulder 4.069 0 4.993 0.664 0.750 74.5
+crates 12.25 0 8 0
+crates -6 0 4.75 0
+barrier -4.75 0 8.75 0
+plate boulder -4.255 0 6.492 0.974 0.632 40.5
+low_wall 8.75 0 7.75 1
+plate boulder -12.473 0 5.116 1.087 0.691 70.6
+barrier 12.75 0 5.5 0
+plate boulder -8.975 0 7.586 1.076 0.521 155.3
+crates -14.75 0 8.75 1
+barrier -1 0 -2 1
+crates -8.25 0 -4.25 0
+container 4 0 -1 1
+low_wall 4.25 0 -3.75 1
+low_wall 11 0 0 1
+crates 10 0 2.5 1
+barrier 7.5 0 1.25 1
+machine -3.75 0 -1.25 1
+crates -8 0 -1.25 0
+low_wall 6.5 0 -4 1
+machine 8.25 0 -5.75 0
+barrier 0.75 0 -4 0
+crates -5.5 0 2.25 1
+machine -11.75 0 -0.5 0
+crates -11.75 0 2.75 0
+barrier -6.25 0 -5.75 1
+low_wall 11.75 0 3.5 0
+low_wall -9.5 0 1.25 0
+barrier -1.5 0 -3.75 1
+barrier -6.25 0 -2.75 1
+low_wall 5.5 0 1.75 1
+low_wall 6.5 0 5.25 0
+low_wall -9.75 0 -16.75 0
+machine -7.5 0 -15 1
+crates -1.5 0 -13 1
+low_wall -6 0 -18.5 1
+crates 3 0 -12.5 1
+crates -5.5 0 -16 1
+machine 0.75 0 -13.25 0
+machine -8 0 -16.75 1
+plate boulder -21.352 0 -8.200 0.908 0.588 113.3
+crates -17 0 -7 0
+plate boulder -25.001 0 -10.665 0.880 0.673 145.7
+crates -22.5 0 -3.5 0
+low_wall -21.75 0 -14.25 1
+barrier -25 0 -6.25 0
+crates -25.75 0 -3.75 0
+plate boulder -27.746 0 -11.063 1.020 0.500 51.2
+barrier -19 0 -7.75 1
+low_wall -27.5 0 -13.25 1
+plate boulder -22.987 0 -1.206 0.645 0.586 155.7
+plate boulder -21.870 0 -12.012 0.629 0.634 123.9
+plate boulder 22.495 0 -9.855 1.105 0.615 133.3
+barrier 17 0 5.25 1
+crates 20 0 -2.25 1
+low_wall 21.25 0 -12.25 0
+crates 22 0 4.75 1
+crates 26 0 -15.5 0
+plate boulder 26.322 0 -13.711 0.949 0.579 121.6
+crates 18 0 -10.75 0
+crates 23.75 0 -17 1
+barrier 27.75 0 -3.25 0
+barrier 26.75 0 -10.75 1
+plate boulder 23.485 0 -11.946 1.170 0.468 21.7

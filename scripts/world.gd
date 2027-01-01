@@ -2,13 +2,15 @@ class_name CampaignWorld
 extends RoadTrip
 ## One world coordinate system, one player and one war clock.
 
-const LOCAL_RANGE: float = 190.0
-const LEAVE_RANGE: float = 245.0
+const LOCAL_RANGE: float = 270.0
+const LEAVE_RANGE: float = 330.0
 const DISTANT_RANGE: float = 480.0
 const SITE_RANGE: float = 700.0
 const EXIT_SPEED: float = 0.65
 const PARK_SETTLE: float = 0.35
 const ASSAULT_DELAY: float = 25.0
+## The truck stops this far short of a settlement's middle, behind the attackers' start.
+const STAGING_DISTANCE: float = 138.0
 const SAVE_PATH: String = "user://world-v2.save"
 
 var depot: CampaignDepot
@@ -104,6 +106,9 @@ func _show_site(node: int) -> void:
 	depot.name = "Site%d" % node
 	depot.layout_path = CampaignSites.LAYOUTS[war.net.types[node] + 1]
 	depot.site_offset = sites.centre(node, _depot_at, _datum)
+	# The attacked side of the settlement (+Z) faces the road from Blue's landing zone.
+	var from: Vector2 = war.net.nodes[0].at - war.net.nodes[node].at
+	depot.site_turn = posmod(roundi(atan2(from.x, from.y) / (PI * 0.5)), 4)
 	depot.squad_size = 16
 	depot.assault.delay = ASSAULT_DELAY
 	depot.rng_seed = 7 + node
@@ -113,13 +118,12 @@ func _show_site(node: int) -> void:
 	_site_sign = Label3D.new()
 	_site_sign.position = depot.site_offset + Vector3(0, 6, 0)
 	_site_sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	# The HUD names the site; a sign the size of a house only got in the way.
+	_site_sign.visible = false
 	_site_sign.pixel_size = 0.09
 	_site_sign.font_size = 32
 	depot.add_child(_site_sign)
 	_update_site_sign()
-	if DisplayServer.get_name() != "headless":
-		var from: Vector2 = war.net.nodes[0].at - war.net.nodes[node].at
-		Scenery.place(depot, depot.site_offset, from)
 
 
 func _update_site_sign() -> void:
@@ -133,7 +137,7 @@ func _update_site_sign() -> void:
 func _set_land_origin(_stretch_index: int) -> void:
 	landscape.origin = _depot_at
 	landscape.position.y = -_datum
-	landscape.site_pads = sites.pads
+	landscape.roads.set_pads(sites.pads)
 	var last_leg: PackedVector3Array = landscape.roads.line(
 		passage.chain.slice(passage.chain.size() - 2), landscape.origin
 	)
@@ -154,7 +158,22 @@ func _draw_line(stretch: int) -> void:
 		line[i].y -= _datum
 	if stretch + _ends.size() == passage.chain.size() - 1:
 		_extend_approach(line)
+	if stretch + _ends.size() == passage.chain.size() - 1:
+		_stop_short(line)
 	driver.set_line(line, truck.position)
+
+
+## Settlements are built where the road ends, so the ride ends before it gets there.
+func _stop_short(line: PackedVector3Array) -> void:
+	var centre: Vector3 = sites.centre(passage.target, _depot_at, _datum)
+	var middle := Vector2(centre.x, centre.z)
+	while line.size() > 8:
+		var end: Vector3 = line[line.size() - 1]
+		if Vector2(end.x, end.z).distance_to(middle) >= STAGING_DISTANCE:
+			break
+		line.remove_at(line.size() - 1)
+	for i: int in _ends.size():
+		_ends[i] = mini(_ends[i], line.size() - 1)
 
 
 func _extend_approach(line: PackedVector3Array) -> void:
@@ -243,7 +262,7 @@ func _dismount_squad() -> void:
 func _on_player_death() -> void:
 	player_record.health = 0.0
 	player_record.health_state = Ledger.HealthState.DEAD
-	hud.say("Soldier lost. F3 deploys a replacement at the landing zone.", 3600.0)
+	hud.radio.say("man_down", true)
 
 
 func _redeploy() -> void:
@@ -253,7 +272,7 @@ func _redeploy() -> void:
 	var target: int = _choose_depot()
 	var replacement: Passage = Passage.plan(war, continent, 0, 0, target)
 	if replacement == null:
-		hud.say("No open road deployment from Blue's landing zone.", 5.0)
+		hud.radio.notice("No open road from Blue's landing zone.", 5.0)
 		return
 	if encounter != null:
 		_release_encounter(true)
@@ -281,7 +300,7 @@ func _redeploy() -> void:
 	player.revive()
 	_take_seat(1)
 	_spawn_squad_riders()
-	hud.say("Replacement assigned. The truck departs from the landing zone.", 6.0)
+	hud.radio.say("replacement")
 
 
 func _spawn_roadside_detail() -> void:
@@ -339,7 +358,7 @@ func _drive_to_staging(delta: float) -> void:
 			_dismounted = true
 			_dismount_squad()
 			passage.progress = passage.times[-1]
-			hud.say("Truck parked outside the depot. Approach on foot.", 8.0)
+			hud.radio.say("dismount")
 
 
 func _get_out() -> void:
@@ -350,7 +369,7 @@ func _get_out() -> void:
 			truck.throttle = 0.0
 			truck.hand_brake = true
 	else:
-		hud.say("Wait for the truck to stop and check that the exit is clear.", 3.0)
+		hud.radio.say("blocked")
 
 
 func _try_dismount() -> bool:
@@ -386,7 +405,7 @@ func _sleep(seconds: float) -> void:
 	_release_distant()
 	if encounter != null:
 		if _combat_in_flight():
-			hud.say("Wait until the shooting lets up before sleeping.", 4.0)
+			hud.radio.say("no_sleep")
 			return
 		_release_encounter(true)
 	await super(seconds)
@@ -507,10 +526,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			_map.toggle()
 			return
 		if event.keycode == KEY_F5:
-			hud.say("World saved." if save_game() == OK else "Could not save world.", 3.0)
+			hud.radio.notice("World saved." if save_game() == OK else "Could not save world.", 3.0)
 			return
 		if event.keycode == KEY_F9:
-			hud.say("World loaded." if load_game() == OK else "Could not load world.", 3.0)
+			hud.radio.notice("World loaded." if load_game() == OK else "Could not load world.", 3.0)
 			return
 	super(event)
 
@@ -521,16 +540,16 @@ func _on_site_captured(_node: int, _faction: int) -> void:
 
 func _route_to(node: int) -> void:
 	if not _riders.is_empty():
-		hud.say("The squad is assigned to the depot assault.", 4.0)
+		hud.radio.say("assigned")
 		return
 	var at: Vector2 = _depot_at + Vector2(truck.position.x, truck.position.z)
 	var source: int = sites.nearest(at, 220.0)
 	if source < 0:
-		hud.say("Bring the truck near a base to start a new route.", 4.0)
+		hud.radio.say("no_base")
 		return
 	var planned: Passage = Passage.plan(war, continent, 0, source, node)
 	if planned == null or planned.chain.size() < 2:
-		hud.say("No open truck route from here to that site.", 4.0)
+		hud.radio.say("no_route")
 		return
 	planned.progress = 0.0
 	passage = planned
@@ -538,7 +557,7 @@ func _route_to(node: int) -> void:
 	_parked_for = 0.0
 	_dismounted = false
 	_draw_line(0)
-	hud.say("Route set for %s." % war.net.name_of(node), 4.0)
+	hud.radio.say("route_set")
 
 
 func save_game(path_name: String = SAVE_PATH) -> Error:

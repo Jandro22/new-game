@@ -15,13 +15,14 @@ const LINES: Array[String] = [
 	"Push! Everyone into %s!",
 	"Fall back!",
 ]
-const CLIPS: Array[AudioStream] = [
-	preload("res://audio/callouts/order_form.wav"),
-	preload("res://audio/callouts/order_move.wav"),
-	preload("res://audio/callouts/order_suppress.wav"),
-	preload("res://audio/callouts/order_hold.wav"),
-	preload("res://audio/callouts/order_push.wav"),
-	preload("res://audio/callouts/fallback.wav"),
+## The radio line for each order; those ending in "_" are named for the objective.
+const RADIO: Array[String] = [
+	"order_form",
+	"order_move_",
+	"order_suppress",
+	"order_hold_",
+	"order_push_",
+	"order_fall_back",
 ]
 
 var order: Order = Order.NONE
@@ -58,3 +59,10 @@ func line(objective: String) -> String:
 		return ""
 	var text: String = LINES[order]
 	return text % objective if "%s" in text else text
+
+
+func radio_line(objective: String) -> String:
+	if order == Order.NONE:
+		return ""
+	var id: String = RADIO[order]
+	return id + objective.to_lower() if id.ends_with("_") else id

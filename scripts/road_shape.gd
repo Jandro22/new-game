@@ -41,6 +41,8 @@ var base: Vector2
 var points: PackedVector3Array = PackedVector3Array()
 ## Kind of each stretch, from its point to the next.
 var kinds: PackedByteArray = PackedByteArray()
+## Stretches with no surface of their own: a settlement's streets lie there.
+var buried: Dictionary[int, bool] = {}
 ## Natural ground under each point.
 var ground: PackedFloat32Array = PackedFloat32Array()
 var length: float = 0.0

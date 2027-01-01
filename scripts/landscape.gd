@@ -22,7 +22,6 @@ const ADDED_A_FRAME: int = 3
 var roads: RoadNet
 ## Where the scene's zero point is on the continent.
 var origin: Vector2
-var site_pads: Array[Vector4] = []
 var approach_start: Vector2 = Vector2.INF
 var approach_height: float = 0.0
 var approach_end: Vector3 = Vector3.INF
@@ -221,17 +220,9 @@ func _build_chunk(key: Vector2i, age: int) -> void:
 	var corner: Vector2 = Vector2(key) * CHUNK
 	var patch: RoadNet.Patch = roads.patch(Rect2(corner, Vector2.ONE * CHUNK), corner)
 	var step: float = CHUNK / CELLS
-	var pads: Array[Vector4] = []
-	for pad: Vector4 in site_pads:
-		if Rect2(corner, Vector2.ONE * CHUNK).grow(pad.w + 28.0).has_point(Vector2(pad.x, pad.y)):
-			pads.append(pad)
 	var height: Callable = func(at: Vector2) -> float:
 		var ground: float = patch.height(at)
 		var world_at: Vector2 = corner + at
-		for pad: Vector4 in pads:
-			var offset: Vector2 = (world_at - Vector2(pad.x, pad.y)).abs()
-			var mix: float = smoothstep(pad.w, pad.w + 28.0, maxf(offset.x, offset.y))
-			ground = lerpf(pad.z - 0.1, ground, mix)
 		if approach_start.is_finite():
 			var run: Vector2 = Vector2(approach_end.x, approach_end.z) - approach_start
 			var share: float = (world_at - approach_start).dot(run) / run.length_squared()

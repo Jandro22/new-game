@@ -68,7 +68,10 @@ func test_leader_orders_follow_the_fight_without_chattering() -> void:
 	assert_bool(leader.update(SquadLeader.REPEAT, SquadLeader.Order.SUPPRESS)).is_true()
 
 
-func test_campaign_depot_fight_ends_with_a_passive_player() -> void:
+## A settlement is a long fight: the limit is in game time, which this runs fast.
+# gdUnit reads the argument by its name.
+# gdlint: disable=unused-argument
+func test_campaign_depot_fight_ends_with_a_passive_player(timeout := 1200000) -> void:
 	var world: CampaignWorld = auto_free(CampaignWorld.new())
 	add_child(world)
 	for _frame: int in 600:

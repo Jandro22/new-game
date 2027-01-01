@@ -14,6 +14,8 @@ var ground: Vector2 = Vector2.ZERO
 ## Indexed by team.
 var spawns: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
 var placements: Array[Placement] = []
+## Strips of road to be drawn, as pairs of ends.
+var roads: Array[PackedVector3Array] = []
 var objectives: Array[Objective] = []
 ## The defending team of a real base, or -1 for a test field.
 var defender: int = -1
@@ -30,6 +32,25 @@ func translate(offset: Vector3) -> void:
 		placement.at += offset
 	for objective: Objective in objectives:
 		objective.at += offset
+	for road: int in roads.size():
+		for end: int in roads[road].size():
+			roads[road][end] += offset
+
+
+## Turns the whole area about its middle, in quarters anticlockwise.
+func rotate_quarters(quarters: int) -> void:
+	var turn := Basis(Vector3.UP, quarters * PI * 0.5)
+	for i: int in spawns.size():
+		spawns[i] = (turn * spawns[i]).snapped(Vector3.ONE * 0.01)
+	for placement: Placement in placements:
+		placement.at = (turn * placement.at).snapped(Vector3.ONE * 0.01)
+		placement.turn = posmod(placement.turn + quarters, 4)
+		placement.yaw += quarters * PI * 0.5
+	for objective: Objective in objectives:
+		objective.at = (turn * objective.at).snapped(Vector3.ONE * 0.01)
+	for road: int in roads.size():
+		for end: int in roads[road].size():
+			roads[road][end] = turn * roads[road][end]
 
 
 class Placement:
@@ -129,6 +150,12 @@ func _read(words: PackedStringArray, kit: Kit, spawned: Dictionary[int, bool]) -
 			boundary_gaps[words[1].to_int()] = words[2].to_float()
 		"segment", "boundary":
 			problem = _segment(words, kit) if words[0] == "segment" else _boundary(words, kit)
+		"road":
+			if words.size() != 5:
+				return "road takes x z of each end"
+			var from := Vector3(words[1].to_float(), 0.0, words[2].to_float()) * CELL
+			var to := Vector3(words[3].to_float(), 0.0, words[4].to_float()) * CELL
+			roads.append(PackedVector3Array([from, to]))
 		"plate":
 			problem = _plate(words, kit)
 		"ground":

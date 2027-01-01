@@ -150,6 +150,7 @@ func _build_layout(layout: Layout, kit: Kit, cover: CoverField) -> void:
 				continue
 			var body := _cover(node_name, piece.size, piece.at, piece.material)
 			body.rotation.y = piece.yaw
+			SiteSkin.apply(placement.module, body, piece.size)
 			if piece.cover:
 				cover.add_wall(piece.at, piece.size, piece.yaw, piece.segment)
 

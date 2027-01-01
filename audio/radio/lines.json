@@ -1,0 +1,322 @@
+{
+ "order_form": {
+  "speaker": "SERGEANT",
+  "text": "Form up on me!"
+ },
+ "order_suppress": {
+  "speaker": "SERGEANT",
+  "text": "Keep their heads down!"
+ },
+ "order_fall_back": {
+  "speaker": "SERGEANT",
+  "text": "Fall back!"
+ },
+ "dismount": {
+  "speaker": "SERGEANT",
+  "text": "This is as far as the truck goes. Dismount. We go in on foot."
+ },
+ "too_fast": {
+  "speaker": "SERGEANT",
+  "text": "Stay put. We're still moving."
+ },
+ "blocked": {
+  "speaker": "SERGEANT",
+  "text": "Not here. Wait until we stop and the tailgate is clear."
+ },
+ "assigned": {
+  "speaker": "SERGEANT",
+  "text": "We already have our orders. Take the base first."
+ },
+ "no_base": {
+  "speaker": "SERGEANT",
+  "text": "Can't plot that from out here. Get us closer to a base."
+ },
+ "no_route": {
+  "speaker": "SERGEANT",
+  "text": "There's no open road to there."
+ },
+ "route_set": {
+  "speaker": "SERGEANT",
+  "text": "New route. Mount up."
+ },
+ "no_sleep": {
+  "speaker": "SERGEANT",
+  "text": "Nobody sleeps while there's shooting."
+ },
+ "wake_arrived": {
+  "speaker": "DRIVER",
+  "text": "Wake up. We're here."
+ },
+ "wake_rested": {
+  "speaker": "DRIVER",
+  "text": "You're awake. We're still on the road."
+ },
+ "wake_base_lost": {
+  "speaker": "DRIVER",
+  "text": "Wake up! The base has fallen. We're stopping."
+ },
+ "wake_road_closed": {
+  "speaker": "DRIVER",
+  "text": "Wake up! They've taken the pass ahead."
+ },
+ "staging": {
+  "speaker": "COMMAND",
+  "text": "Staging point reached. Dismount and form up."
+ },
+ "site_taken": {
+  "speaker": "COMMAND",
+  "text": "The base is ours. Good work."
+ },
+ "attack_failed": {
+  "speaker": "COMMAND",
+  "text": "The attack has failed. Pull back."
+ },
+ "man_down": {
+  "speaker": "COMMAND",
+  "text": "Soldier down. A replacement is standing by."
+ },
+ "replacement": {
+  "speaker": "COMMAND",
+  "text": "Replacement assigned. Your truck leaves from the landing zone."
+ },
+ "order_move_breakwater": {
+  "speaker": "SERGEANT",
+  "text": "Move up on Breakwater!"
+ },
+ "order_hold_breakwater": {
+  "speaker": "SERGEANT",
+  "text": "Hold Breakwater!"
+ },
+ "order_push_breakwater": {
+  "speaker": "SERGEANT",
+  "text": "Push! Everyone into Breakwater!"
+ },
+ "taken_breakwater": {
+  "speaker": "COMMAND",
+  "text": "Breakwater is ours. Keep moving."
+ },
+ "order_move_warehouses": {
+  "speaker": "SERGEANT",
+  "text": "Move up on Warehouses!"
+ },
+ "order_hold_warehouses": {
+  "speaker": "SERGEANT",
+  "text": "Hold Warehouses!"
+ },
+ "order_push_warehouses": {
+  "speaker": "SERGEANT",
+  "text": "Push! Everyone into Warehouses!"
+ },
+ "taken_warehouses": {
+  "speaker": "COMMAND",
+  "text": "Warehouses is ours. Keep moving."
+ },
+ "order_move_quay": {
+  "speaker": "SERGEANT",
+  "text": "Move up on Quay!"
+ },
+ "order_hold_quay": {
+  "speaker": "SERGEANT",
+  "text": "Hold Quay!"
+ },
+ "order_push_quay": {
+  "speaker": "SERGEANT",
+  "text": "Push! Everyone into Quay!"
+ },
+ "taken_quay": {
+  "speaker": "COMMAND",
+  "text": "Quay is ours. Keep moving."
+ },
+ "order_move_sidings": {
+  "speaker": "SERGEANT",
+  "text": "Move up on Sidings!"
+ },
+ "order_hold_sidings": {
+  "speaker": "SERGEANT",
+  "text": "Hold Sidings!"
+ },
+ "order_push_sidings": {
+  "speaker": "SERGEANT",
+  "text": "Push! Everyone into Sidings!"
+ },
+ "taken_sidings": {
+  "speaker": "COMMAND",
+  "text": "Sidings is ours. Keep moving."
+ },
+ "order_move_pumps": {
+  "speaker": "SERGEANT",
+  "text": "Move up on Pumps!"
+ },
+ "order_hold_pumps": {
+  "speaker": "SERGEANT",
+  "text": "Hold Pumps!"
+ },
+ "order_push_pumps": {
+  "speaker": "SERGEANT",
+  "text": "Push! Everyone into Pumps!"
+ },
+ "taken_pumps": {
+  "speaker": "COMMAND",
+  "text": "Pumps is ours. Keep moving."
+ },
+ "order_move_control": {
+  "speaker": "SERGEANT",
+  "text": "Move up on Control!"
+ },
+ "order_hold_control": {
+  "speaker": "SERGEANT",
+  "text": "Hold Control!"
+ },
+ "order_push_control": {
+  "speaker": "SERGEANT",
+  "text": "Push! Everyone into Control!"
+ },
+ "taken_control": {
+  "speaker": "COMMAND",
+  "text": "Control is ours. Keep moving."
+ },
+ "order_move_crossing": {
+  "speaker": "SERGEANT",
+  "text": "Move up on Crossing!"
+ },
+ "order_hold_crossing": {
+  "speaker": "SERGEANT",
+  "text": "Hold Crossing!"
+ },
+ "order_push_crossing": {
+  "speaker": "SERGEANT",
+  "text": "Push! Everyone into Crossing!"
+ },
+ "taken_crossing": {
+  "speaker": "COMMAND",
+  "text": "Crossing is ours. Keep moving."
+ },
+ "order_move_market": {
+  "speaker": "SERGEANT",
+  "text": "Move up on Market!"
+ },
+ "order_hold_market": {
+  "speaker": "SERGEANT",
+  "text": "Hold Market!"
+ },
+ "order_push_market": {
+  "speaker": "SERGEANT",
+  "text": "Push! Everyone into Market!"
+ },
+ "taken_market": {
+  "speaker": "COMMAND",
+  "text": "Market is ours. Keep moving."
+ },
+ "order_move_offices": {
+  "speaker": "SERGEANT",
+  "text": "Move up on Offices!"
+ },
+ "order_hold_offices": {
+  "speaker": "SERGEANT",
+  "text": "Hold Offices!"
+ },
+ "order_push_offices": {
+  "speaker": "SERGEANT",
+  "text": "Push! Everyone into Offices!"
+ },
+ "taken_offices": {
+  "speaker": "COMMAND",
+  "text": "Offices is ours. Keep moving."
+ },
+ "order_move_outerworks": {
+  "speaker": "SERGEANT",
+  "text": "Move up on Outerworks!"
+ },
+ "order_hold_outerworks": {
+  "speaker": "SERGEANT",
+  "text": "Hold Outerworks!"
+ },
+ "order_push_outerworks": {
+  "speaker": "SERGEANT",
+  "text": "Push! Everyone into Outerworks!"
+ },
+ "taken_outerworks": {
+  "speaker": "COMMAND",
+  "text": "Outerworks is ours. Keep moving."
+ },
+ "order_move_gatehouse": {
+  "speaker": "SERGEANT",
+  "text": "Move up on Gatehouse!"
+ },
+ "order_hold_gatehouse": {
+  "speaker": "SERGEANT",
+  "text": "Hold Gatehouse!"
+ },
+ "order_push_gatehouse": {
+  "speaker": "SERGEANT",
+  "text": "Push! Everyone into Gatehouse!"
+ },
+ "taken_gatehouse": {
+  "speaker": "COMMAND",
+  "text": "Gatehouse is ours. Keep moving."
+ },
+ "order_move_keep": {
+  "speaker": "SERGEANT",
+  "text": "Move up on Keep!"
+ },
+ "order_hold_keep": {
+  "speaker": "SERGEANT",
+  "text": "Hold Keep!"
+ },
+ "order_push_keep": {
+  "speaker": "SERGEANT",
+  "text": "Push! Everyone into Keep!"
+ },
+ "taken_keep": {
+  "speaker": "COMMAND",
+  "text": "Keep is ours. Keep moving."
+ },
+ "order_move_apron": {
+  "speaker": "SERGEANT",
+  "text": "Move up on Apron!"
+ },
+ "order_hold_apron": {
+  "speaker": "SERGEANT",
+  "text": "Hold Apron!"
+ },
+ "order_push_apron": {
+  "speaker": "SERGEANT",
+  "text": "Push! Everyone into Apron!"
+ },
+ "taken_apron": {
+  "speaker": "COMMAND",
+  "text": "Apron is ours. Keep moving."
+ },
+ "order_move_hangars": {
+  "speaker": "SERGEANT",
+  "text": "Move up on Hangars!"
+ },
+ "order_hold_hangars": {
+  "speaker": "SERGEANT",
+  "text": "Hold Hangars!"
+ },
+ "order_push_hangars": {
+  "speaker": "SERGEANT",
+  "text": "Push! Everyone into Hangars!"
+ },
+ "taken_hangars": {
+  "speaker": "COMMAND",
+  "text": "Hangars is ours. Keep moving."
+ },
+ "order_move_tower": {
+  "speaker": "SERGEANT",
+  "text": "Move up on Tower!"
+ },
+ "order_hold_tower": {
+  "speaker": "SERGEANT",
+  "text": "Hold Tower!"
+ },
+ "order_push_tower": {
+  "speaker": "SERGEANT",
+  "text": "Push! Everyone into Tower!"
+ },
+ "taken_tower": {
+  "speaker": "COMMAND",
+  "text": "Tower is ours. Keep moving."
+ }
+}

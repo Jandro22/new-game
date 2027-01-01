@@ -29,6 +29,8 @@ static func build(road: RoadShape) -> RoadMesh:
 		var along: Vector3 = road.points[mini(i + 1, last)] - road.points[maxi(i - 1, 0)]
 		made._sides.append(Vector3(-along.z, 0.0, along.x).normalized())
 	for i: int in last:
+		if road.buried.has(i):
+			continue
 		made._surface(i)
 		match road.kinds[i]:
 			RoadShape.Kind.BRIDGE:

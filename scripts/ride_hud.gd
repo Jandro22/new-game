@@ -9,12 +9,11 @@ const LONGEST: int = 12
 
 var hours: int = 0
 var choosing: bool = false
+var radio: Radio = Radio.new()
 
 var _status: Label = _make_label(16)
 var _prompt: Label = _make_label(24)
-var _message: Label = _make_label(26)
 var _dark: ColorRect = ColorRect.new()
-var _message_left: float = 0.0
 var _keys: Label
 
 
@@ -31,14 +30,8 @@ func _ready() -> void:
 	_status.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	var sleep: VBoxContainer = FieldInterface.panel(self, Control.PRESET_CENTER, "Sleep")
 	sleep.add_child(_prompt)
-	_place(_message, "Message", Control.PRESET_CENTER)
-	# Below the sights, clear of the marks in the middle of the view.
-	_message.anchor_top = 0.68
-	_message.anchor_bottom = 0.68
-	for label: Label in [_prompt, _message]:
-		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		label.grow_horizontal = Control.GROW_DIRECTION_BOTH
-		label.grow_vertical = Control.GROW_DIRECTION_BOTH
+	_prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	add_child(radio)
 	_prompt.get_parent().get_parent().hide()
 	_keys = FieldInterface.label(
 		status, "E Dismount   ·   F Seat   ·   T Sleep", 12, FieldInterface.MUTED
@@ -49,11 +42,6 @@ func _ready() -> void:
 func show_status(text: String, aboard: bool = true) -> void:
 	_status.text = text
 	_keys.visible = aboard
-
-
-func say(text: String, seconds: float = 5.0) -> void:
-	_message.text = text
-	_message_left = seconds
 
 
 func set_dark(amount: float) -> void:
@@ -84,11 +72,6 @@ func _unhandled_input(event: InputEvent) -> void:
 	_show_choice()
 
 
-func _process(delta: float) -> void:
-	_message_left -= delta
-	_message.visible = _message_left > 0.0
-
-
 func _close() -> void:
 	choosing = false
 	_prompt.get_parent().get_parent().hide()
@@ -102,12 +85,6 @@ func _show_choice() -> void:
 		else "Wake me in %d hour%s" % [hours, "" if hours == 1 else "s"]
 	)
 	_prompt.text = "%s\n\nW / S to change, Enter to sleep, T to stay awake" % choice
-
-
-func _place(label: Label, label_name: String, preset: Control.LayoutPreset) -> void:
-	label.name = label_name
-	label.set_anchors_and_offsets_preset(preset, Control.PRESET_MODE_MINSIZE, 16)
-	add_child(label)
 
 
 static func _make_label(size: int) -> Label:

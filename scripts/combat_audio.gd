@@ -15,7 +15,6 @@ var listener: Player
 var _report: AudioStreamWAV
 var _crack: AudioStreamWAV
 var _step: AudioStreamWAV
-var _burst: AudioStreamWAV
 var _arrival: Array[Dictionary] = []
 var _voices: int = 0
 
@@ -27,7 +26,6 @@ func _ready() -> void:
 	_report = WeaponView.make_shot()
 	_crack = _noise(0.07, 76)
 	_step = _noise(0.13, 24)
-	_burst = Ordnance.make_burst_sound()
 
 
 func report(at: Vector3) -> void:
@@ -43,7 +41,10 @@ func footstep(at: Vector3, sprinting: bool, low: bool) -> void:
 
 
 func burst(at: Vector3) -> void:
-	schedule(_burst, at, 120.0, -9.0)
+	if not is_instance_valid(listener):
+		return
+	var far: bool = listener.eye_position().distance_to(at) > 70.0
+	schedule(Ordnance.make_burst_sound(far), at, 600.0, 6.0 if far else 0.0)
 
 
 func schedule(stream: AudioStream, at: Vector3, radius: float, volume: float) -> void:

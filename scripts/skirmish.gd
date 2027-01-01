@@ -55,6 +55,8 @@ var mortar_bombs: Array[int] = [MORTAR_BOMBS, MORTAR_BOMBS]
 var battle: Battle = null
 var campaign_war: War
 var site_offset: Vector3
+## Quarter turns of the layout, so that attackers come in from the road.
+var site_turn: int = 0
 var player_team: int = BLUE
 var campaign_draining: bool = false
 var world_queries: BotWorldQueries = BotWorldQueries.new()
@@ -102,6 +104,7 @@ func _build() -> void:
 	var layout: Layout = Layout.load_file(layout_path, kit)
 	for problem: String in layout.errors:
 		push_error("%s %s" % [layout_path, problem])
+	layout.rotate_quarters(site_turn)
 	layout.translate(site_offset)
 	_spawns = layout.spawns
 	defender_team = layout.defender
@@ -114,6 +117,11 @@ func _build() -> void:
 		objective_progress.append(0.0)
 	_build_ground(layout.ground, site_offset)
 	_build_layout(layout, kit, cover)
+	for road: PackedVector3Array in layout.roads:
+		SiteSkin.road(self, road[0], road[1])
+	if campaign_war != null and not layout.roads.is_empty():
+		# The land itself shows through: a settlement has no floor of its own.
+		(_region.get_child(0).get_child(0) as MeshInstance3D).hide()
 	world_queries.setup(_region, site_offset, layout.ground)
 	if campaign_war == null:
 		projectiles.active_battle = self
@@ -365,7 +373,7 @@ func call_mortar(
 	mesh.mesh = sphere
 	mesh.position = launch_pos
 	add_child(mesh)
-	projectiles.audio.schedule(_launch_sound, launch_pos, 180.0, -2.0)
+	projectiles.audio.schedule(_launch_sound, launch_pos, 500.0, -4.0)
 	var shell_data: Dictionary = {
 		"pos": launch_pos,
 		"vel": velocity,

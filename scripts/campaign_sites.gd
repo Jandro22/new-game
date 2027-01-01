@@ -4,12 +4,12 @@ extends RefCounted
 
 const LAYOUTS: Array[String] = [
 	"res://assets/layouts/campaign/landing.layout",
-	Skirmish.DEPOT_LAYOUT,
+	"res://assets/layouts/campaign/depot.layout",
 	"res://assets/layouts/campaign/urban.layout",
 	"res://assets/layouts/campaign/fort.layout",
 	"res://assets/layouts/campaign/airfield.layout",
 ]
-const SITE_HALF: float = 80.0
+const SITE_HALF: float = 150.0
 
 var pads: Array[Vector4] = []
 

@@ -7,7 +7,6 @@ const SQUAD: Color = Color("#a6f08c")
 const OBJECTIVE: Color = Color("#ffd66b")
 const MARK_RANGE: float = 90.0
 const GUIDE_RANGE: float = 700.0
-const ORDER_SHOWN: float = 6.0
 const EDGE: float = 40.0
 ## Radar: how many metres from its middle to its rim, its radius, and how long a shot shows.
 const RADAR_RANGE: float = 60.0
@@ -21,12 +20,12 @@ var _objective_panel: Control
 var _title: Label
 var _state: Label
 var _progress: ProgressBar
-var _order: Label
 var _briefing_panel: Control
 var _briefing: Label
-var _order_left: float = 0.0
 var _briefing_wanted: bool = true
 var _was_riding: bool = true
+## The objective last seen being fought over, to tell when it changes hands.
+var _front: int = -1
 ## Where enemy rifles were last heard, with the seconds each stays on the radar.
 var _heard: Dictionary[RID, Vector4] = {}
 
@@ -56,19 +55,6 @@ func _ready() -> void:
 	_briefing_panel = side.get_parent() as Control
 	FieldInterface.label(side, "Orders", 20, FieldInterface.ACCENT)
 	_briefing = FieldInterface.label(side, "", 14)
-	_order = Label.new()
-	_order.name = "Order"
-	_order.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_order.add_theme_font_override(&"font", FieldInterface.font())
-	_order.add_theme_font_size_override(&"font_size", 21)
-	_order.add_theme_color_override(&"font_color", SQUAD)
-	_order.add_theme_color_override(&"font_outline_color", Color.BLACK)
-	_order.add_theme_constant_override(&"outline_size", 5)
-	_order.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	_order.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_order.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_order.offset_bottom = -110.0
-	add_child(_order)
 	_objective_panel.hide()
 	_briefing_panel.hide()
 
@@ -81,12 +67,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 
 func _process(delta: float) -> void:
-	_order_left -= delta
 	for shooter: RID in _heard.keys():
 		_heard[shooter].w -= delta
 		if _heard[shooter].w <= 0.0:
 			_heard.erase(shooter)
-	_order.visible = _order_left > 0.0 and _world.player.is_alive()
 	var operation: Battle = _world.deployment
 	var depot: CampaignDepot = _world.depot
 	var here: bool = operation != null and depot != null and _world.site_node == operation.node
@@ -97,8 +81,9 @@ func _process(delta: float) -> void:
 		return
 	_objective_panel.show()
 	var front: int = Assault.front(depot)
+	var won: bool = _world.war.bases[operation.node].faction == operation.attacker
+	_report(-1 if operation.phase == Battle.Phase.RETURN else front, won)
 	if operation.phase == Battle.Phase.RETURN or front < 0:
-		var won: bool = _world.war.bases[operation.node].faction == operation.attacker
 		_title.text = "SITE TAKEN" if won else "THE ATTACK FAILED"
 		_state.text = "F2 opens the campaign map"
 		_progress.hide()
@@ -166,11 +151,19 @@ func _update_orders(delta: float, depot: CampaignDepot, objective: Layout.Object
 	)
 	if not leader.update(delta, wanted):
 		return
-	_order.text = "Squad leader: %s" % leader.line(objective.name.capitalize())
-	_order_left = ORDER_SHOWN
-	_world.projectiles.audio.schedule(
-		SquadLeader.CLIPS[leader.order], bot.soldier.position + Vector3.UP, 250.0, 2.0
-	)
+	_world.hud.radio.say(leader.radio_line(objective.name))
+
+
+## Command reports ground taken, and how the attack ended.
+func _report(front: int, won: bool) -> void:
+	var depot: CampaignDepot = _world.depot
+	if _front >= 0 and front != _front:
+		var radio: Radio = _world.hud.radio
+		if front < 0:
+			radio.say("site_taken" if won else "attack_failed", true)
+		elif front > _front:
+			radio.say("taken_" + depot.objectives[_front].name.to_lower(), true)
+	_front = front
 
 
 func _update_briefing(operation: Battle) -> void:
@@ -191,7 +184,7 @@ func _update_briefing(operation: Battle) -> void:
 	if _world.site_node == operation.node:
 		for objective: Layout.Objective in _world.depot.objectives:
 			names.append(objective.name.capitalize())
-	var ground: String = " then ".join(names) if not names.is_empty() else "its two strongpoints"
+	var ground: String = " then ".join(names) if not names.is_empty() else "its strongpoints"
 	_briefing.text = (
 		(
 			"Take %s from %s.\nSeize %s, in that order.\n\n"

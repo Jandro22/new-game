@@ -207,7 +207,7 @@ func _physics_process(delta: float) -> void:
 		_dismount_squad()
 		if seat >= 0:
 			_get_out()
-		hud.say("Staging point reached for %s. Dismounted." % war.net.name_of(passage.target), 10.0)
+		hud.radio.say("staging")
 		staging_ready.emit()
 
 
@@ -251,7 +251,7 @@ func _take_seat(number: int) -> void:
 
 func _get_out() -> void:
 	if truck.linear_velocity.length() > 3.0:
-		hud.say("The truck is moving too fast to get out.", 2.5)
+		hud.radio.say("too_fast")
 		return
 	seat = -1
 	player.stand_up(truck.to_global(Vector3(0.0, 1.0, 5.5)))
@@ -345,7 +345,7 @@ func _sleep(seconds: float) -> void:
 	_asleep = false
 	_take_seat(seat)
 	_told = why == Passage.Wake.ARRIVED
-	hud.say("%s\n%s" % [Passage.WAKE_TEXT[why], passage.clock()], 6.0)
+	hud.radio.say("wake_" + str(Passage.Wake.find_key(why)).to_lower(), true)
 	await _fade(0.0)
 	if why == Passage.Wake.ARRIVED:
 		truck.throttle = 0.0
