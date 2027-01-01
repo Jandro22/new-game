@@ -105,6 +105,53 @@ class Planner:
 					heap.push(total, way[0])
 		return null
 
+	## Every goal the given rides can reach from a state: [points, seconds since leaving, metres].
+	## The way never leads through one goal to another when `stop` is set.
+	func reach(
+		from: int, rides: Array[Ride], goals: Dictionary[int, bool], stop: bool
+	) -> Dictionary:
+		var cost: Dictionary[int, float] = {from: 0.0}
+		var metres: Dictionary[int, float] = {from: 0.0}
+		var came: Dictionary[int, int] = {}
+		var found: Dictionary[int, Array] = {}
+		var heap: MinHeap = MinHeap.new()
+		heap.push(0.0, from)
+		while not heap.is_empty():
+			var state: int = heap.pop()
+			if heap.key > cost[state]:
+				continue
+			if state != from and goals.has(state):
+				found[state] = []
+				if stop:
+					continue
+			for way: Array in _ways.get(state, []):
+				if way[2] == 0.0 or way[3] not in rides:
+					continue
+				var total: float = cost[state] + way[1]
+				if total < cost.get(way[0], INF):
+					cost[way[0]] = total
+					metres[way[0]] = metres[state] + way[2]
+					came[way[0]] = state
+					heap.push(total, way[0])
+		for goal: int in found:
+			var points: PackedInt32Array = PackedInt32Array()
+			var times: PackedFloat32Array = PackedFloat32Array()
+			var state: int = goal
+			while true:
+				points.append(state % _count)
+				times.append(cost[state])
+				if state == from:
+					break
+				state = came[state]
+			points.reverse()
+			times.reverse()
+			found[goal] = [points, times, metres[goal]]
+		return found
+
+	## The same place on the water, if there is a quay.
+	func afloat(point: int) -> int:
+		return point + _count
+
 	func _add_link(link: Array, busiest: float) -> void:
 		var a: int = link[0]
 		var b: int = link[1]

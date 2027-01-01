@@ -1,5 +1,5 @@
 extends SceneTree
-## Grows a continent and its transport network, reports it, and saves a map to .screenshots/.
+## Grows a continent, saves it to assets/continent/, reports it, and draws a map to .screenshots/.
 ## godot --headless --path . -s res://tools/grow_continent.gd [-- seed]
 
 
@@ -7,15 +7,14 @@ func _initialize() -> void:
 	var args: PackedStringArray = OS.get_cmdline_user_args()
 	var seed_value: int = args[0].to_int() if not args.is_empty() else 5
 	var started: int = Time.get_ticks_msec()
-	var land: Terrain = Terrain.grow(seed_value)
-	print("land: %.1f s" % ((Time.get_ticks_msec() - started) / 1000.0))
-	var hubs: Array[Hub] = Hub.settle(land)
-	started = Time.get_ticks_msec()
-	var transport: Transport = Transport.build(land, hubs)
-	print("transport: %.1f s" % ((Time.get_ticks_msec() - started) / 1000.0))
+	var continent: Continent = Continent.grow(seed_value)
+	print("grown in %.1f s" % ((Time.get_ticks_msec() - started) / 1000.0))
+	continent.save()
+	var land: Terrain = continent.land
+	var transport: Transport = continent.transport
+	var theatre: Theatre = continent.theatre
 	_report(land, transport)
-	var theatre: Theatre = Theatre.plan(land, transport)
-	_report_journeys(land, transport, theatre)
+	_report_journeys(continent)
 	var path: String = "res://.screenshots/continent_%d.png" % seed_value
 	ContinentMap.draw(land, transport, theatre).save_png(path)
 	print("map: ", ProjectSettings.globalize_path(path))
@@ -40,14 +39,9 @@ func _report(land: Terrain, transport: Transport) -> void:
 
 
 ## How long the real trip from the first faction's landing to every base takes, by each means.
-func _report_journeys(land: Terrain, transport: Transport, theatre: Theatre) -> void:
-	var fields: Array[int] = []
-	for hub: Hub in theatre.landings:
-		fields.append(hub.point)
-	for site: Theatre.Site in theatre.sites:
-		if site.type == Theatre.Type.AIRFIELD:
-			fields.append(site.hub.point)
-	var planner: Journey.Planner = Journey.Planner.new(land, transport, fields)
+func _report_journeys(continent: Continent) -> void:
+	var theatre: Theatre = continent.theatre
+	var planner: Journey.Planner = continent.planner
 	var times: Array[Array] = [[], [], []]
 	for site: Theatre.Site in theatre.sites:
 		for means: int in Journey.Means.size():

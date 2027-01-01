@@ -55,6 +55,16 @@ static func build(land: Terrain, places: Array[Hub]) -> Transport:
 	return made
 
 
+## Brings back a network built earlier on the same land.
+static func restore(land: Terrain, places: Array[Hub], flows: Dictionary) -> Transport:
+	var made: Transport = Transport.new()
+	made._land = land
+	made._count = land.heights.size()
+	made.hubs = places
+	made.flow.assign(flows)
+	return made
+
+
 ## Trade between two hubs, by the gravity model.
 static func trade(a: Hub, b: Hub) -> float:
 	var apart: float = maxf(a.at.distance_to(b.at) / 1000.0, 1.0)

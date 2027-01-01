@@ -13,6 +13,11 @@ func is_empty() -> bool:
 	return _items.is_empty()
 
 
+## The lowest key waiting.
+func peek() -> float:
+	return _keys[0]
+
+
 func push(new_key: float, item: int) -> void:
 	var i: int = _keys.size()
 	_keys.append(new_key)

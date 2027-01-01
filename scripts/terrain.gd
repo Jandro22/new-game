@@ -56,19 +56,22 @@ var order: PackedInt32Array = PackedInt32Array()
 var pads: Array[Array] = []
 
 var uplift: PackedFloat32Array = PackedFloat32Array()
+## The seed it was grown from.
+var seed_value: int = 0
+
 var _sea: PackedByteArray = PackedByteArray()
 var _lengths: PackedFloat32Array = PackedFloat32Array()
 var _detail: FastNoiseLite = FastNoiseLite.new()
 
 
 ## Grows a continent `width` metres across. `finest` is the final number of points along a side.
-static func grow(seed_value: int, width: float = WIDTH, finest: int = POINTS) -> Terrain:
+static func grow(from_seed: int, width: float = WIDTH, finest: int = POINTS) -> Terrain:
 	var land: Terrain = Terrain.new()
 	var coarse: int = maxi((finest - 1) >> (STEPS.size() - 1), 8) + 1
-	land._start(seed_value, width, coarse)
+	land._start(from_seed, width, coarse)
 	for level: int in STEPS.size():
 		if level > 0:
-			land._refine(seed_value, width, mini(land.side * 2 - 1, finest))
+			land._refine(from_seed, width, mini(land.side * 2 - 1, finest))
 		for step: int in STEPS[level]:
 			land.erode(STEP_YEARS)
 	land.drain()
@@ -153,23 +156,61 @@ func point_of(id: int) -> Vector2:
 	return (Vector2(id % side, id / side) - Vector2.ONE * (side - 1) * 0.5) * spacing
 
 
-func _start(seed_value: int, width: float, points: int) -> void:
-	side = points
-	spacing = width / (points - 1)
-	_geology(seed_value, width)
-	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
-	rng.seed = seed_value
-	heights.resize(side * side)
-	for id: int in heights.size():
-		heights[id] = 0.0 if is_sea(id) else rng.randf_range(0.1, 2.0)
-	_detail.seed = seed_value + 7
+## Everything needed to bring this land back without growing it again.
+func save() -> Dictionary:
+	return {
+		"seed": seed_value,
+		"side": side,
+		"spacing": spacing,
+		"heights": heights,
+		"hardness": hardness,
+		"rain": rain,
+		"drainage": drainage,
+		"receivers": receivers,
+		"order": order,
+		"uplift": uplift,
+		"sea": _sea,
+	}
+
+
+static func restore(data: Dictionary) -> Terrain:
+	var land: Terrain = Terrain.new()
+	land.side = data["side"]
+	land.spacing = data["spacing"]
+	land.heights = data["heights"]
+	land.hardness = data["hardness"]
+	land.rain = data["rain"]
+	land.drainage = data["drainage"]
+	land.receivers = data["receivers"]
+	land.order = data["order"]
+	land.uplift = data["uplift"]
+	land._sea = data["sea"]
+	land._seed_detail(data["seed"])
+	return land
+
+
+func _seed_detail(from_seed: int) -> void:
+	seed_value = from_seed
+	_detail.seed = from_seed + 7
 	_detail.noise_type = FastNoiseLite.TYPE_SIMPLEX
 	_detail.fractal_type = FastNoiseLite.FRACTAL_NONE
 	_detail.frequency = 1.0
 
 
+func _start(from_seed: int, width: float, points: int) -> void:
+	side = points
+	spacing = width / (points - 1)
+	_geology(from_seed, width)
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = from_seed
+	heights.resize(side * side)
+	for id: int in heights.size():
+		heights[id] = 0.0 if is_sea(id) else rng.randf_range(0.1, 2.0)
+	_seed_detail(from_seed)
+
+
 ## Doubles the grid, keeping the land's shape.
-func _refine(seed_value: int, width: float, points: int) -> void:
+func _refine(from_seed: int, width: float, points: int) -> void:
 	var finer: PackedFloat32Array = PackedFloat32Array()
 	finer.resize(points * points)
 	var step: float = width / (points - 1)
@@ -180,20 +221,20 @@ func _refine(seed_value: int, width: float, points: int) -> void:
 	side = points
 	spacing = step
 	heights = finer
-	_geology(seed_value, width)
+	_geology(from_seed, width)
 	for id: int in heights.size():
 		if is_sea(id):
 			heights[id] = 0.0
 
 
 ## Uplift along a winding mountain belt, and bands of harder and softer rock.
-func _geology(seed_value: int, width: float) -> void:
+func _geology(from_seed: int, width: float) -> void:
 	var folds: FastNoiseLite = FastNoiseLite.new()
-	folds.seed = seed_value
+	folds.seed = from_seed
 	folds.frequency = 1.4 / width
 	folds.fractal_octaves = 3
 	var rock: FastNoiseLite = FastNoiseLite.new()
-	rock.seed = seed_value + 1
+	rock.seed = from_seed + 1
 	rock.frequency = 4.0 / width
 	rock.fractal_octaves = 3
 	uplift.resize(side * side)
