@@ -1,0 +1,6 @@
+[configuration]
+entry_symbol = "bot_core_init"
+compatibility_minimum = "4.8"
+
+[libraries]
+windows.x86_64 = "res://native/bot_core/bin/bot_core.dll"

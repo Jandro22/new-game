@@ -1,6 +1,28 @@
 # Bot core proposal
 
-Implementation is paused after stage one for the persistent-world integration. The campaign war ledger now allocates soldier IDs. Future native state must retain those IDs across roster moves, detail changes, and save/load.
+## Current status
+
+The Windows x64 GDExtension and its DLL are checked in under `native/bot_core`. The campaign checks that it loaded at startup. The build script uses the installed Godot 4.8 API and pinned godot-cpp bindings.
+
+Native boxes and spatial indices handle sight, battlefield geometry and soldier hit scans inside the site. Godot handles remaining world geometry outside the site and live dynamic objects. Soldiers use native hit volumes, two contact shapes when close to the player, instanced meshes, and at most 16 articulated ragdolls with seven active parts each. Weapon timing, damage, nerve, tactics that need mutable cover claims or orders, and ledger ownership still run on the main thread. Native workers calculate sight choices, stance commands and movement proposals from a shared snapshot.
+
+Local soldiers run at full or reduced perception cadence. A nearby distant contact can advance in scene-free formations at 6 Hz, with poses, health, ammunition and random streams stored on the same ledger records. Away from the local area, War uses its strategic attrition step. The current implementation hands the local site between these modes. It still needs a single 512-soldier mixed-detail fight with the approved population split.
+
+### Current measurements
+
+Godot 4.8 Forward+ at 1152×648, seed 7, fixed 60 Hz. Each row uses 180 warm-up ticks and 360 sampled ticks. Bot time includes snapshot preparation. Render columns measure viewport rendering per frame. These p95 physics samples use a different statistic from the original monitor's mean of window peaks.
+
+| Soldiers incl. player | Bot mean (ms) | Bot p95 (ms) | Physics mean (ms) | Physics p95 (ms) | Render CPU mean (ms) | Render GPU mean (ms) |
+|---:|---:|---:|---:|---:|---:|---:|
+| 32 | 0.92 | 1.11 | 2.18 | 2.52 | 0.36 | 0.26 |
+| 64 | 1.41 | 1.70 | 3.34 | 3.79 | 0.34 | 0.26 |
+| 128 | 2.19 | 2.56 | 4.74 | 5.48 | 0.33 | 0.27 |
+| 256 | 4.40 | 5.15 | 9.05 | 10.64 | 0.34 | 0.28 |
+| 512 | 8.40 | 9.52 | 16.55 | 19.26 | 0.34 | 0.32 |
+
+The 256-soldier fight fits the 16.67 ms engine budget and exceeds the 5 ms bot target at p95. The 512-soldier row is a stress run with scene bodies, and deferred 351 path requests during its sample. It exceeds the physics budget at p95. The approved mixed-detail performance gate remains open.
+
+Thirty paired rifle-only skirmishes compared the native site with the script adapter. The native-minus-script casualty rate changed by −4.29 percentage points for Blue and −1.67 for Red. Hit rate changed by −0.12 percentage points. Median first-pin time changed by +0.01 s and median first-break time by −0.71 s. Paired bootstrap intervals crossed the tolerance for Blue casualties (−8.10 to −0.95 percentage points) and break time (−2.47 to 0.00 s). This comparison exercises local combat. The Stage 4 fit for distant combat and the held-out calibration checks remain pending.
 
 ## Measured baseline
 
@@ -102,4 +124,4 @@ Use the existing nerve, squad orders, ballistics and skirmish tests as acceptanc
 | Time to pin and time to break | Median within **15% or 0.25 s**, whichever is larger, in controlled exposure and morale scenarios. Compare trigger rates as well, with a **5 percentage point** tolerance by the scenario cutoff. |
 | Hit rate | Within **3 percentage points** for shots that hit enemy soldiers, with the same weapon and range bands |
 
-Report per-scenario estimates and paired 95% confidence intervals. Increase the seed count when the interval straddles the tolerance. Include a deterministic replay check across worker counts with recorded world replies. Include handoffs during a reload, retreat and incoming projectile, plus a sustained query-cap workload. These targets and the architecture are for review before implementation.
+Report per-scenario estimates and paired 95% confidence intervals. Increase the seed count when the interval straddles the tolerance. Include a deterministic replay check across worker counts with recorded world replies. Include handoffs during a reload, retreat and incoming projectile, plus a sustained query-cap workload. The realism work stays behind the performance and behaviour gates.

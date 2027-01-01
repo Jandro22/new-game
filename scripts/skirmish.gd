@@ -7,37 +7,27 @@ signal battle_finished(attacker_won: bool, summary: String)
 const BLUE: int = 0
 const RED: int = 1
 const SQUAD_SIZE: int = 4
-## Magazines carried beyond the loaded one, and how many wait at each spawn.
 const MAGAZINES: int = 6
 const STORE: int = 24
-## How close to take magazines from a casualty, from a squadmate or from the store.
 const LOOT_RANGE: float = 1.6
 const SHARE_RANGE: float = 3.0
 const STORE_RANGE: float = 4.0
-## How far someone will go for a wounded squadmate.
 const RESCUE_RANGE: float = 20.0
-## A squad that has all fallen back this long has given up the ground.
 const WITHDRAWN_TIME: float = 20.0
-## The pause between one fight and the next.
 const BREAK_TIME: float = 8.0
 const LAYOUT: String = "res://assets/layouts/skirmish.layout"
 const DEPOT_LAYOUT: String = "res://assets/layouts/drafts/depot.layout"
 const TINTS: Array[Color] = [Color(0.18, 0.32, 0.62), Color(0.62, 0.2, 0.16)]
-## How close a steady fighter, or the player, must be to put heart into someone.
 const HEARTENING_RANGE: float = 12.0
-## How far back from spawn a mortar tube sits, its dispersion radius (m), and bombs per side.
 const MORTAR_RANGE: float = 420.0
 const MORTAR_CEP: float = 10.0
 const MORTAR_BOMBS: int = 4
 const WALL_LAYER: int = 1
 var rng: RandomNumberGenerator = RandomNumberGenerator.new()
-## Set before adding to the tree to repeat a fight; 0 picks a new one each time.
 var rng_seed: int = 0
 var cover: CoverField = CoverField.new()
 var bots: Array[Bot] = []
-## Set before adding to the tree to fight over another layout.
 var layout_path: String = LAYOUT
-## Objectives loaded from the layout, their current owner, and capture progress (s).
 var objectives: Array[Layout.Objective] = []
 var objective_owner: Array[int] = []
 var objective_progress: Array[float] = []
@@ -66,6 +56,7 @@ var campaign_war: War
 var site_offset: Vector3
 var player_team: int = BLUE
 var campaign_draining: bool = false
+var world_queries: BotWorldQueries = BotWorldQueries.new()
 var _incoming_shells: Array[Dictionary] = []
 var _last_hit_by_mortar: Dictionary[int, bool] = {}
 var _mortar_cooldown: Array[float] = [14.0, 14.0]
@@ -76,6 +67,7 @@ var _whistle_sound: AudioStreamWAV = Ordnance.make_whistle_sound()
 var _burst_sound: AudioStreamWAV = Ordnance.make_burst_sound()
 
 var _battle_committed: bool = false
+var _instances: BotInstances = BotInstances.new()
 var _neighbours: SkirmishNeighbours = SkirmishNeighbours.new()
 var _region: NavigationRegion3D = NavigationRegion3D.new()
 var _sound: AudioStreamWAV = WeaponView.make_shot()
@@ -123,6 +115,9 @@ func _build() -> void:
 		objective_progress.append(0.0)
 	_build_ground(layout.ground, site_offset)
 	_build_layout(layout, kit, cover)
+	world_queries.setup(_region, site_offset, layout.ground)
+	if campaign_war == null:
+		projectiles.active_battle = self
 	cover_offered = cover.points.size()
 	_bake()
 	projectiles.passed.connect(_on_passed)
@@ -143,12 +138,18 @@ func _build() -> void:
 		_form_squads()
 
 
+func _process(_delta: float) -> void:
+	_instances.draw()
+
+
 func _physics_process(delta: float) -> void:
 	# The navigation map is ready a frame or two after baking.
 	if not cover_checked and _navigation_ready():
 		cover_checked = true
 		cover.prune(reachable)
-	_neighbours.begin_tick(bots, player, player_team)
+	world_queries.refresh_bodies(bots, player.position)
+	var bots_started: int = Time.get_ticks_usec()
+	_neighbours.begin_tick(bots, player, player_team, world_queries, delta)
 	_shots_this_tick = 0
 	for bot: Bot in bots:
 		if not campaign_draining:
@@ -159,6 +160,7 @@ func _physics_process(delta: float) -> void:
 			if bot.nerve.is_pinned():
 				pinned_time[t] += delta
 	_neighbours.end_tick()
+	world_queries.bot_usec = Time.get_ticks_usec() - bots_started + world_queries.body_usec
 	if campaign_war != null:
 		for bot: Bot in bots:
 			bot.soldier.record.morale = bot.nerve.morale()
@@ -177,6 +179,7 @@ func _physics_process(delta: float) -> void:
 
 
 func restart() -> void:
+	world_queries.invalidate()
 	for bot: Bot in bots:
 		cover.release(bot.soldier.soldier_id())
 		remove_child(bot.soldier)
@@ -210,12 +213,10 @@ func restart() -> void:
 
 func casualty_for(helper: Bot) -> Soldier:
 	var team: int = helper.soldier.team
-	# The last one standing keeps fighting.
-	if _fit(team) < 2:
-		return null
 	var found: Soldier = null
 	var nearest: float = RESCUE_RANGE
-	for bot: Bot in bots:
+	for slot: int in _neighbours.slots_at(helper.soldier.position, RESCUE_RANGE, bots.size()):
+		var bot: Bot = bots[slot]
 		var other: Soldier = bot.soldier
 		if other.team != team or not other.down or not other.is_alive() or other.bleeding <= 0.0:
 			continue
@@ -223,13 +224,13 @@ func casualty_for(helper: Bot) -> Soldier:
 		if distance < nearest and not _tended(other):
 			found = other
 			nearest = distance
-	return found
+	return found if found == null or _fit(team) >= 2 else null
 
 
-## Magazines for a bot that has run out of spares: off a casualty, from a mate, or from the store.
 func rearm(bot: Bot) -> void:
 	var soldier: Soldier = bot.soldier
-	for other: Bot in bots:
+	for slot: int in _neighbours.slots_at(soldier.position, SHARE_RANGE, bots.size()):
+		var other: Bot = bots[slot]
 		if other == bot or other.soldier.team != soldier.team or other.weapon.spares <= 0:
 			continue
 		var distance: float = soldier.position.distance_to(other.soldier.position)
@@ -257,6 +258,13 @@ func path(from: Vector3, to: Vector3) -> PackedVector3Array:
 
 ## Height of the floor under or just above a point, or NAN over a drop.
 func floor_height(at: Vector3) -> float:
+	if world_queries.covers(at, at):
+		var floor_hit: Dictionary = world_queries.hit(
+			at + Vector3.UP * 0.6, at + Vector3.DOWN * 0.8, 1
+		)
+		return (floor_hit["position"] as Vector3).y if not floor_hit.is_empty() else NAN
+	if not world_queries.allow_ground_query():
+		return NAN
 	var query: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(
 		at + Vector3.UP * 0.6, at + Vector3.DOWN * 0.8, WALL_LAYER, [player.get_rid()]
 	)
@@ -264,7 +272,6 @@ func floor_height(at: Vector3) -> float:
 	return (result["position"] as Vector3).y if result else NAN
 
 
-## True once this area's own navigation is live. A replaced area's can linger for a moment.
 func _navigation_ready() -> bool:
 	var map: RID = get_world_3d().navigation_map
 	if NavigationServer3D.map_get_iteration_id(map) == 0:
@@ -282,6 +289,8 @@ func reachable(point: Vector3) -> bool:
 
 
 func clear_line(from: Vector3, to: Vector3) -> bool:
+	if world_queries.covers(from, to):
+		return world_queries.clear_sight(from, to)
 	var query: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(
 		from, to, WALL_LAYER, [player.get_rid()]
 	)
@@ -293,6 +302,11 @@ func visible_enemy(watcher: Soldier) -> Node3D:
 
 
 func friend_in_the_way(shooter: Soldier, from: Vector3, to: Vector3) -> bool:
+	if world_queries.covers(from, to):
+		var native_hit: Dictionary = world_queries.hit(from, to)
+		var native_part: SoldierPart = native_hit.get("collider") as SoldierPart
+		if native_part != null and native_part.get_parent() != shooter:
+			return (native_part.get_parent() as Soldier).team == shooter.team
 	var mask: int = WALL_LAYER | Soldier.LIVE_LAYER
 	var query: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(from, to, mask)
 	var result: Dictionary = get_world_3d().direct_space_state.intersect_ray(query)
@@ -310,24 +324,7 @@ func heart(soldier: Soldier) -> float:
 
 
 func _on_passed(from: Vector3, to: Vector3, energy: float, shooter: RID, side: int) -> void:
-	var team: int = player_team if side == -1 and shooter == player.get_rid() else side
-	if team != player_team and player.is_alive():
-		var p_head: Vector3 = player.head_marker.global_position
-		var p_closest: Vector3 = Geometry3D.get_closest_point_to_segment(p_head, from, to)
-		if not p_closest.is_equal_approx(from):
-			var p_dist: float = p_head.distance_to(p_closest)
-			if p_dist < Nerve.RADIUS:
-				player.suppress(
-					(1.0 - p_dist / Nerve.RADIUS) * sqrt(energy / Nerve.ROUND_ENERGY) * 0.25
-				)
-	for bot: Bot in bots:
-		if bot.soldier.team == team or not bot.soldier.is_fit():
-			continue
-		var head: Vector3 = bot.soldier.part("Head").global_position
-		var closest: Vector3 = Geometry3D.get_closest_point_to_segment(head, from, to)
-		# Closest at the very start means the stretch before this one already counted it.
-		if not closest.is_equal_approx(from):
-			bot.nerve.near_miss(head.distance_to(closest), energy)
+	world_queries.apply_suppression(self, from, to, energy, shooter, side)
 
 
 func crowding(soldier: Soldier, spacing: float) -> Vector3:
@@ -588,6 +585,10 @@ func _spawn(team: int, slot: int) -> void:
 	sound.position = Vector3(0.0, 1.6, 0.4)
 	soldier.add_child(sound)
 	add_child(soldier)
+	if world_queries.active():
+		soldier.detach_hit_parts(world_queries.allow_ragdoll.bind(soldier))
+		_instances.add_body(soldier, self)
+		world_queries.invalidate()
 	var bot: Bot = Bot.new(soldier, self, cover)
 	bot.weapon.spares = MAGAZINES
 	bots.append(bot)
@@ -677,6 +678,9 @@ func _apply_entry(bot: Bot, entry: Ledger.Entry) -> void:
 		bot.nerve = entry.nerve
 		bot.nerve.temper = entry.temper
 		bot.weapon = entry.weapon
+		if entry.bot_rng == null:
+			entry.bot_rng = bot.rng
+		bot.rng = entry.bot_rng
 		if entry.has_pose and entry.pose_site == battle.node:
 			bot.soldier.position = entry.position
 			bot.soldier.rotation.y = entry.facing
@@ -715,15 +719,7 @@ func _step_orders(delta: float) -> void:
 		if objective_progress[i] > 0.0 and objective_owner[i] == defender_team:
 			contested = objectives[i].name.to_lower()
 			break
-	for ft: SquadOrders.FireTeam in orders.teams:
-		var pinned_count: int = 0
-		var fit_count: int = 0
-		for bot: Bot in bots:
-			if bot.soldier.is_fit() and bot.soldier.soldier_id() in ft.member_ids:
-				fit_count += 1
-				if bot.nerve.is_pinned():
-					pinned_count += 1
-		ft.pinned = fit_count > 0 and pinned_count * 2 >= fit_count
+	orders.set_pinning(bots)
 	orders.tick(delta, contested)
 
 
@@ -775,7 +771,6 @@ func _draw(team: int, wanted: int, mortar: bool = false) -> int:
 	return given
 
 
-## The player tops up at the store, and takes magazines off the fallen by walking over them.
 func _supply_player() -> void:
 	var weapon: Weapon = player.weapon
 	if player_team < 0 or not player.is_alive() or weapon.spares < 0 or weapon.spares >= MAGAZINES:
@@ -797,7 +792,6 @@ func is_encircled(soldier: Soldier) -> bool:
 	return _neighbours.is_encircled(soldier, bots)
 
 
-## Whether a side can no longer hold: nobody fit, all fallen back, or out of rounds.
 func _beaten(team: int, delta: float) -> bool:
 	var fit: int = 0
 	var broken: int = 0

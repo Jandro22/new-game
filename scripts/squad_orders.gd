@@ -52,6 +52,21 @@ func restore_progress(previous: SquadOrders) -> void:
 			team.contacts = old.contacts.duplicate(true)
 
 
+func set_pinning(bots: Array[Bot]) -> void:
+	var counts: Dictionary[int, Vector2i] = {}
+	for bot: Bot in bots:
+		if not bot.soldier.is_fit():
+			continue
+		var team: FireTeam = team_of(bot.soldier.soldier_id())
+		if team != null:
+			counts[team.id] = (
+				counts.get(team.id, Vector2i.ZERO) + Vector2i(1, int(bot.nerve.is_pinned()))
+			)
+	for team: FireTeam in teams:
+		var count: Vector2i = counts.get(team.id, Vector2i.ZERO)
+		team.pinned = count.x > 0 and count.y * 2 >= count.x
+
+
 ## Forms fire teams of 4 for `faction`, assigning distinct route lanes from `layout_routes`.
 func form_teams(
 	faction: int,

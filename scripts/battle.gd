@@ -23,6 +23,7 @@ var vehicle: War.Vehicle
 var trip: SupplyNet.Trip
 var arrives: float
 var runtime: Dictionary = {}
+var distant_remainder: float = 0.0
 
 
 static func from_war(war: War, from_node: int, target_node: int) -> Battle:

@@ -7,6 +7,7 @@ var _active: bool = false
 var _positions: PackedVector3Array
 var _chests: PackedVector3Array
 var _heads: PackedVector3Array
+var _seen: Dictionary[int, int] = {}
 
 
 func _init() -> void:
@@ -14,12 +15,24 @@ func _init() -> void:
 		_grid = ClassDB.instantiate(&"BotNeighbourGrid") as RefCounted
 
 
-func begin_tick(bots: Array[Bot], player: Player, player_team: int) -> void:
+func begin_tick(
+	bots: Array[Bot], player: Player, player_team: int, queries: BotWorldQueries, delta: float
+) -> void:
 	if _grid == null:
 		return
 	var count: int = bots.size()
 	var positions: PackedVector3Array
 	var teams: PackedInt32Array
+	var requests: PackedInt32Array = []
+	var goals: PackedVector3Array = []
+	var tactics: PackedVector3Array = []
+	var speeds: PackedFloat64Array = []
+	var fit: PackedInt32Array = []
+	goals.resize(count)
+	tactics.resize(count)
+	speeds.resize(count)
+	fit.resize(count)
+	_seen.clear()
 	positions.resize(count + 1)
 	_chests.resize(count + 1)
 	_heads.resize(count + 1)
@@ -28,22 +41,69 @@ func begin_tick(bots: Array[Bot], player: Player, player_team: int) -> void:
 		var bot: Bot = bots[slot]
 		var soldier: Soldier = bot.soldier
 		positions[slot] = soldier.position
+		fit[slot] = int(soldier.is_fit())
+		goals[slot] = bot.motion_waypoint()
+		speeds[slot] = Bot.RUN_SPEED * (Bot.HURT_SPEED if soldier.health < 100.0 else 1.0)
+		bot.planned_goal = Vector3.INF
+		bot.planned_tactics = Vector3.INF
+		bot.detail = (
+			Bot.Detail.REDUCED
+			if (
+				soldier.position.distance_squared_to(player.position)
+				> (55.0 * 55.0 if bot.detail == Bot.Detail.FULL else 47.0 * 47.0)
+			)
+			else Bot.Detail.FULL
+		)
+		tactics[slot] = Vector3(
+			bot.state, bot._timer, int(bot.nerve.is_pinned() or bot.nerve.broken)
+		)
 		teams[slot] = -1
 		if soldier.is_fit() and not bot.nerve.surrendered:
 			_chests[slot] = soldier.part("Chest").global_position
 			_heads[slot] = soldier.part("Head").global_position
 			teams[slot] = soldier.team
+			if bot._think <= delta and queries.covers(soldier.position, soldier.position):
+				requests.append(slot)
 	positions[count] = player.position
 	_chests[count] = player.chest_marker.global_position
 	_heads[count] = player.head_marker.global_position
 	teams[count] = (player_team if player_team >= 0 else 2) if player.is_alive() else -1
 	_positions = positions
 	_grid.call(&"rebuild", positions, _chests, teams)
+	if queries.active():
+		var results: PackedInt32Array = queries.core.call(
+			&"observe", positions, _chests, _heads, teams, requests, Bot.STAND_EYE, 4
+		)
+		for index: int in results.size():
+			_seen[bots[requests[index]].soldier.soldier_id()] = results[index]
+		var motions: PackedVector3Array = queries.core.call(
+			&"plan_motion", positions, goals, fit, speeds, tactics, delta, Bot.SPACING, 4
+		)
+		for slot: int in count:
+			var bot: Bot = bots[slot]
+			bot.planned_goal = goals[slot]
+			bot.planned_start = positions[slot]
+			bot.planned_motion = motions[slot * 3]
+			bot.planned_spacing = motions[slot * 3 + 1]
+			bot.planned_tactics = motions[slot * 3 + 2]
+			bot.planned_expired = bot._timer <= delta
 	_active = true
 
 
 func end_tick() -> void:
 	_active = false
+
+
+func segment_slots(from: Vector3, to: Vector3, radius: float, count: int) -> PackedInt32Array:
+	if _grid == null or _positions.size() != count + 1:
+		return PackedInt32Array(range(count))
+	var flat: Vector2 = Vector2(to.x - from.x, to.z - from.z)
+	var slots: PackedInt32Array = _grid.call(
+		&"nearby", (from + to) * 0.5, flat.length() * 0.5 + radius + 0.8
+	)
+	if not slots.is_empty() and slots[-1] == count:
+		slots.resize(slots.size() - 1)
+	return slots
 
 
 func _nearby(center: Vector3, radius: float, count: int) -> PackedInt32Array:
@@ -54,6 +114,10 @@ func _nearby(center: Vector3, radius: float, count: int) -> PackedInt32Array:
 			slots.resize(slots.size() - 1)
 		return slots
 	return PackedInt32Array(range(count))
+
+
+func slots_at(center: Vector3, radius: float, count: int) -> PackedInt32Array:
+	return _nearby(center, radius, count)
 
 
 func _position(slot: int, soldier: Soldier) -> Vector3:
@@ -71,6 +135,14 @@ func visible_enemy(
 ) -> Node3D:
 	var eye: Vector3 = watcher.position + Vector3.UP * Bot.STAND_EYE
 	if _active:
+		var key: int = watcher.soldier_id()
+		if _seen.has(key):
+			var choice: int = _seen[key]
+			if choice < 0:
+				return null
+			var slot: int = choice >> 1
+			if clear_line.call(eye, _heads[slot] if choice & 1 else _chests[slot]):
+				return _target_part(slot, bots, player, bool(choice & 1))
 		var ordered: PackedInt32Array = _grid.call(&"sight_order", eye, watcher.team)
 		for slot: int in ordered:
 			if clear_line.call(eye, _chests[slot]):

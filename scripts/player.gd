@@ -61,6 +61,7 @@ var _view: WeaponView = WeaponView.new()
 
 
 func _ready() -> void:
+	collision_layer |= BotWorldQueries.DYNAMIC_LAYER
 	InputActions.register()
 	_capsule.radius = RADIUS
 	_collider.name = "Collider"
@@ -299,7 +300,7 @@ func _blocked_above() -> bool:
 
 func _respawn() -> void:
 	health = MAX_HEALTH
-	collision_layer = 1
+	collision_layer = 1 | BotWorldQueries.DYNAMIC_LAYER
 	position = spawn_point
 	reset_physics_interpolation()
 	weapon = Weapon.new()

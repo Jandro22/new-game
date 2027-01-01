@@ -4,7 +4,7 @@ Godot 4.8, GDScript, 3D game. See `docs/design.md` for design decisions.
 
 ## Battle scale
 - Target 500+ soldiers per fight. Build the new bot simulation core in C++ as a Godot GDExtension.
-- Bot-core implementation is paused after stage one while the persistent world is integrated.
+- Bot-core performance and behaviour gates come before the realism work in `docs/design.md`.
 - Freeze new gameplay features until all three simulation detail levels work.
 - The core owns soldier state, neighbour search, decisions and movement without scene nodes. Identical seeds and inputs must give identical results. Preserve nerve, squad orders and ballistics with regression tests as they move over.
 

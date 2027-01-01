@@ -78,6 +78,7 @@ var _parked: Vector3 = Vector3.INF
 
 
 func _init() -> void:
+	collision_layer |= BotWorldQueries.DYNAMIC_LAYER
 	mass = EMPTY_MASS
 	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
 	center_of_mass = Vector3(0.0, 1.15, 0.35)

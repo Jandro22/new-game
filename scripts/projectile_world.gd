@@ -14,6 +14,7 @@ const MAX_SURFACES_PER_TICK: int = 4
 ## How far past a surface the bullet restarts, so it does not hit it again.
 const SKIN: float = 0.002
 
+var active_battle: Skirmish
 var _live: Array[Projectile] = []
 ## Untyped so that freed marks can still be held and replaced.
 var _marks: Array = []
@@ -55,6 +56,12 @@ func live_count() -> int:
 
 
 func _physics_process(delta: float) -> void:
+	if _live.is_empty():
+		return
+	if is_instance_valid(active_battle):
+		active_battle.world_queries.refresh_bodies(
+			active_battle.bots, active_battle.player.position
+		)
 	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
 	for i: int in range(_live.size() - 1, -1, -1):
 		var bullet: Projectile = _live[i]
@@ -74,7 +81,7 @@ func _fly(bullet: Projectile, space: PhysicsDirectSpaceState3D, delta: float) ->
 		var query: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(
 			bullet.position, next[0], 0xFFFFFFFF, [bullet.shooter]
 		)
-		var result: Dictionary = space.intersect_ray(query)
+		var result: Dictionary = _trace(space, query)
 		var end: Vector3 = next[0] if result.is_empty() else result["position"]
 		var energy: float = 0.5 * bullet.mass * bullet.velocity.length_squared()
 		passed.emit(bullet.position, end, energy, bullet.shooter, bullet.side)
@@ -90,7 +97,27 @@ func _fly(bullet: Projectile, space: PhysicsDirectSpaceState3D, delta: float) ->
 		bullet.velocity = bullet.velocity.lerp(next[1], part)
 		if not _strike(bullet, result):
 			return false
-	return true
+	return false
+
+
+func _trace(space: PhysicsDirectSpaceState3D, query: PhysicsRayQueryParameters3D) -> Dictionary:
+	if not is_instance_valid(active_battle) or not active_battle.world_queries.active():
+		return space.intersect_ray(query)
+	var native: BotWorldQueries = active_battle.world_queries
+	if native.covers(query.from, query.to):
+		query.collision_mask = BotWorldQueries.DYNAMIC_LAYER | Soldier.RAGDOLL_LAYER
+	var native_hit: Dictionary = native.hit(query.from, query.to)
+	var dynamic_hit: Dictionary = space.intersect_ray(query)
+	if dynamic_hit.is_empty():
+		return native_hit
+	if native_hit.is_empty():
+		return dynamic_hit
+	var distance: float = query.from.distance_squared_to(native_hit["position"])
+	return (
+		native_hit
+		if distance <= query.from.distance_squared_to(dynamic_hit["position"])
+		else dynamic_hit
+	)
 
 
 func _process(_delta: float) -> void:
@@ -130,6 +157,7 @@ func _strike(bullet: Projectile, result: Dictionary) -> bool:
 	hit.collider = result["collider"]
 	hit.distance = bullet.origin.distance_to(hit.position)
 	hit.shooter = bullet.shooter
+	hit.round = bullet
 	hit.flight_time = bullet.age
 	hit.speed = bullet.velocity.length()
 	var direction: Vector3 = bullet.velocity / maxf(hit.speed, 0.001)
@@ -245,6 +273,7 @@ class Projectile:
 
 class Impact:
 	extends RefCounted
+	var round: Projectile
 	var position: Vector3
 	var normal: Vector3
 	var collider: Object

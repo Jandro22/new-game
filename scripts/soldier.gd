@@ -100,6 +100,9 @@ var _stride: float = 0.0
 var _gait: float = 0.0
 var _aim: float = 0.0
 var _posed: bool = false
+var _ragdoll_permitted: Callable
+var _native_contact: bool = false
+var _native_arms: Dictionary[SoldierPart, Transform3D] = {}
 
 
 func soldier_id() -> int:
@@ -107,6 +110,7 @@ func soldier_id() -> int:
 
 
 func _ready() -> void:
+	set_process(false)
 	var colors: Array[Color] = [tint, Color(0.72, 0.55, 0.42), tint.darkened(0.35)]
 	for row: Array in PARTS:
 		_add_part(row, colors[row[6]])
@@ -142,12 +146,12 @@ func part(part_name: String) -> SoldierPart:
 ## Applies a wound's damage and the shove of the round that caused it.
 func hurt(hit_part: SoldierPart, damage: float, momentum: Vector3, at: Vector3) -> void:
 	if not is_alive():
-		hit_part.apply_impulse(momentum * DEATH_IMPULSE_SCALE, at - hit_part.global_position)
+		_death_impulse(hit_part, momentum, at)
 		return
 	health = maxf(health - damage, 0.0)
 	if not is_alive():
 		_go_limp()
-		hit_part.apply_impulse(momentum * DEATH_IMPULSE_SCALE, at - hit_part.global_position)
+		_death_impulse(hit_part, momentum, at)
 		died.emit()
 		return
 	_posed = false
@@ -157,6 +161,11 @@ func hurt(hit_part: SoldierPart, damage: float, momentum: Vector3, at: Vector3) 
 		bleeding = (100.0 - health) * BLEED
 		if not down:
 			_lie_down()
+
+
+func _death_impulse(hit_part: SoldierPart, momentum: Vector3, at: Vector3) -> void:
+	if PhysicsServer3D.body_get_space(hit_part.get_rid()).is_valid():
+		hit_part.apply_impulse(momentum * DEATH_IMPULSE_SCALE, at - hit_part.global_position)
 
 
 ## `crouch` runs from 0 (standing) to 1. `gait` is 0 when still, 1 at a run.
@@ -271,8 +280,44 @@ func _lie_down() -> void:
 	downed.emit()
 
 
+func detach_hit_parts(permit_ragdoll: Callable) -> void:
+	_ragdoll_permitted = permit_ragdoll
+	for part: SoldierPart in _parts.values():
+		PhysicsServer3D.body_set_space(part.get_rid(), RID())
+
+
+func set_native_contact(enabled: bool) -> void:
+	if not _ragdoll_permitted.is_valid() or not is_fit() or _native_contact == enabled:
+		return
+	_native_contact = enabled
+	for part_name: String in ["Chest", "Hips"]:
+		var space: RID = get_world_3d().space if enabled else RID()
+		PhysicsServer3D.body_set_space(_parts[part_name].get_rid(), space)
+
+
+func _process(_delta: float) -> void:
+	for linked: SoldierPart in _native_arms:
+		linked.global_transform = _parts["Chest"].global_transform * _native_arms[linked]
+
+
 func _go_limp() -> void:
 	set_physics_process(false)
+	if _ragdoll_permitted.is_valid():
+		if not _ragdoll_permitted.call():
+			_crouch = 0.0
+			_gait = 0.0
+			rotation.x = -PI * 0.5
+			position.y += LIE_HEIGHT
+			_pose()
+			return
+		for part: SoldierPart in _parts.values():
+			if _is_articulated(part.name):
+				PhysicsServer3D.body_set_space(part.get_rid(), get_world_3d().space)
+			else:
+				_native_arms[part] = (
+					_parts["Chest"].global_transform.affine_inverse() * part.global_transform
+				)
+		set_process(true)
 	# Joints measure their limits from the pose they are made in, so make them in the rest pose.
 	var pose: Dictionary[SoldierPart, Transform3D] = {}
 	for row: Array in PARTS:
@@ -286,17 +331,28 @@ func _go_limp() -> void:
 		body.force_update_transform()
 		body.collision_layer = RAGDOLL_LAYER
 		body.collision_mask = 1 | RAGDOLL_LAYER
-		body.freeze = false
+		body.freeze = not _is_articulated(body.name)
+
+
+func _is_articulated(part_name: StringName) -> bool:
+	return (
+		not _ragdoll_permitted.is_valid()
+		or (not part_name.begins_with("UpperArm") and not part_name.begins_with("Forearm"))
+	)
 
 
 func _add_joints() -> void:
 	for row: Array in BALL_JOINTS:
+		if not _is_articulated(row[1]):
+			continue
 		var joint: ConeTwistJoint3D = ConeTwistJoint3D.new()
 		joint.swing_span = deg_to_rad(row[3])
 		joint.twist_span = deg_to_rad(25.0)
 		# The joint's X axis is its twist axis; point it along the limb.
 		_connect_joint(joint, row, Basis(Vector3.BACK, PI * 0.5))
 	for row: Array in HINGE_JOINTS:
+		if not _is_articulated(row[1]):
+			continue
 		var joint: HingeJoint3D = HingeJoint3D.new()
 		joint.set_flag(HingeJoint3D.FLAG_USE_LIMIT, true)
 		# Jolt measures this hinge opposite to the turn about +X, so a forward fold is positive.

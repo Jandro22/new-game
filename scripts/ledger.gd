@@ -15,6 +15,7 @@ class Entry:
 	var health: float = 100.0
 	var weapon: Weapon = Weapon.new()
 	var nerve: Nerve = Nerve.new()
+	var bot_rng: RandomNumberGenerator
 	var bleeding: float = 0.0
 	var has_pose: bool = false
 	var pose_site: int = -1

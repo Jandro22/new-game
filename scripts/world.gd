@@ -2,8 +2,9 @@ class_name CampaignWorld
 extends RoadTrip
 ## One world coordinate system, one player and one war clock.
 
-const LOCAL_RANGE: float = 160.0
-const LEAVE_RANGE: float = 225.0
+const LOCAL_RANGE: float = 190.0
+const LEAVE_RANGE: float = 245.0
+const DISTANT_RANGE: float = 480.0
 const SITE_RANGE: float = 700.0
 const EXIT_SPEED: float = 0.65
 const PARK_SETTLE: float = 0.35
@@ -24,10 +25,18 @@ var _datum: float
 var _parking: bool = false
 var _parked_for: float = 0.0
 var _dismounted: bool = false
+var _distant: DistantEncounter = DistantEncounter.new()
+var _distant_operation: Battle
 var _parked_motion: Array[Vector3] = []
 
 
 func _build() -> void:
+	if not ClassDB.class_exists(&"BotCombatCore"):
+		push_error(
+			"The campaign requires BotCombatCore. Run tools/build-bot-core.ps1 and import the project."
+		)
+		get_tree().quit(1)
+		return
 	InputActions.register()
 	if continent == null:
 		continent = Continent.open()
@@ -220,6 +229,7 @@ func _on_player_death() -> void:
 func _redeploy() -> void:
 	if player.is_alive() or _asleep:
 		return
+	_release_distant()
 	var target: int = _choose_depot()
 	var replacement: Passage = Passage.plan(war, continent, 0, 0, target)
 	if replacement == null:
@@ -287,7 +297,7 @@ func _physics_process(delta: float) -> void:
 			truck.throttle = 0.0
 			truck.hand_brake = true
 		_track()
-	_update_encounter()
+	_update_encounter(delta)
 
 
 func _drive_to_staging(delta: float) -> void:
@@ -351,6 +361,7 @@ func _try_dismount() -> bool:
 
 
 func _sleep(seconds: float) -> void:
+	_release_distant()
 	if encounter != null:
 		if _combat_in_flight():
 			hud.say("Wait until the shooting lets up before sleeping.", 4.0)
@@ -361,7 +372,7 @@ func _sleep(seconds: float) -> void:
 		_parking = true
 
 
-func _update_encounter() -> void:
+func _update_encounter(delta: float = 0.0) -> void:
 	var at: Vector2 = Vector2(player.position.x, player.position.z)
 	var globe: Vector2 = _depot_at + at
 	if encounter != null:
@@ -377,22 +388,40 @@ func _update_encounter() -> void:
 			_release_encounter(true)
 	var node: int = sites.nearest(globe, SITE_RANGE)
 	if node < 0:
+		_release_distant()
 		depot.clear_garrison()
 		return
 	_show_site(node)
 	var pad: Vector4 = sites.pads[node]
-	if globe.distance_to(Vector2(pad.x, pad.y)) <= LOCAL_RANGE:
-		for operation: Battle in war.operations.values():
-			if operation.node == node and operation.phase == Battle.Phase.FIGHT:
-				if operation == deployment and not _riders.is_empty():
-					continue
-				_focus_encounter(operation)
-				break
+	var distance: float = globe.distance_to(Vector2(pad.x, pad.y))
+	var contact: Battle
+	for operation: Battle in war.operations.values():
+		if operation.node == node and operation.phase == Battle.Phase.FIGHT:
+			contact = operation
+			break
+	if contact == null or distance > DISTANT_RANGE:
+		_release_distant()
+	elif distance <= LOCAL_RANGE and (contact != deployment or _riders.is_empty()):
+		_release_distant()
+		_focus_encounter(contact)
+	elif contact != deployment or _riders.is_empty():
+		if _distant_operation != contact:
+			_release_distant()
+			_distant_operation = contact
+		war.local_engagement = Vector2i(contact.from_node, contact.node)
+		_distant.advance(contact, depot, war, delta)
 	if encounter == null:
-		depot.show_garrison(
-			war.bases[node], globe.distance_to(Vector2(pad.x, pad.y)) <= LOCAL_RANGE
-		)
+		depot.show_garrison(war.bases[node], contact == null and distance <= LOCAL_RANGE)
 	_update_site_sign()
+
+
+func _release_distant() -> void:
+	if _distant_operation == null:
+		return
+	_distant_operation = null
+	_distant.reset()
+	if encounter == null:
+		war.local_engagement = Vector2i(-1, -1)
 
 
 func _combat_in_flight() -> bool:
@@ -603,6 +632,7 @@ func load_game(path_name: String = SAVE_PATH) -> Error:
 		return ERR_INVALID_DATA
 	depot.focus_campaign(false)
 	depot.clear_garrison()
+	_release_distant()
 	var restored: War = state["war"]
 	restored.net = war.net
 	war = restored
@@ -634,7 +664,7 @@ func load_game(path_name: String = SAVE_PATH) -> Error:
 		_enlist_player()
 		player_record.weapon = state["weapon"]
 	player.weapon = player_record.weapon
-	player.collision_layer = 1 if player.is_alive() else 0
+	player.collision_layer = (1 | BotWorldQueries.DYNAMIC_LAYER) if player.is_alive() else 0
 	deployment = war.operations.get(state.get("deployment", -1))
 	for rider: Soldier in _riders:
 		truck.remove_child(rider)
@@ -668,6 +698,7 @@ func load_game(path_name: String = SAVE_PATH) -> Error:
 	depot.result = ""
 	depot._battle_committed = false
 	_show_site(state["site"])
+	war.local_engagement = Vector2i(-1, -1)
 	var operation: Battle = war.operations.get(state["contact"])
 	if operation != null:
 		_focus_encounter(operation)

@@ -12,6 +12,11 @@ func focus_campaign(on: bool) -> void:
 		return
 	_campaign_live = on
 	set_physics_process(on)
+	world_queries.invalidate()
+	if on:
+		projectiles.active_battle = self
+	elif projectiles.active_battle == self:
+		projectiles.active_battle = null
 	if on:
 		_form_squads()
 	else:

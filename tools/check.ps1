@@ -14,6 +14,9 @@ try {
     $load = & $godot --headless --path . -s res://tools/check_scripts.gd 2>&1 | Out-String
     if ($LASTEXITCODE -or $load -match 'SCRIPT ERROR|Parse Error') { $load; $failed += 'scripts' }
 
+    $native = & $godot --headless --path . -s res://tools/check_bot_core.gd 2>&1 | Out-String
+    if ($LASTEXITCODE -or $native -match 'SCRIPT ERROR|Parse Error') { $native; $failed += 'bot core' }
+
     $layouts = & $godot --headless --path . -s res://tools/check_layout.gd 2>&1 | Out-String
     if ($LASTEXITCODE -or $layouts -match 'SCRIPT ERROR') { $layouts; $failed += 'layouts' }
 
