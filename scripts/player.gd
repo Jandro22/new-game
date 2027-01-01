@@ -342,6 +342,7 @@ func _process(delta: float) -> void:
 	var sway: Vector2 = Vector2(
 		sin(_breath_t * 0.9) * sway_scale, sin(_breath_t * 1.8) * sway_scale * 0.65
 	)
+	_view.carry(weapon.kind)
 	_view.animate(
 		delta,
 		aiming,

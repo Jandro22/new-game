@@ -6,7 +6,15 @@ const PEOPLE: String = "res://assets/soldiers/people.glb"
 const ART: String = "res://assets/soldiers/"
 const SHADERS: String = "res://assets/shaders/%s.gdshader"
 const LOOPS: Array[String] = [
-	"stand", "stand_aim", "jog", "crouch_aim", "crouch_walk", "hurt", "surrender"
+	"stand",
+	"stand_aim",
+	"jog",
+	"crouch_aim",
+	"crouch_walk",
+	"hurt",
+	"surrender",
+	"tube_stand",
+	"tube_crouch"
 ]
 ## Cloth, shirt, webbing, straps, helmet, steel, packs, white, red, boots, soles, torch.
 ## An alpha of zero means no camouflage print.
@@ -37,7 +45,9 @@ var _player: AnimationPlayer
 var _bones: Skeleton3D
 var _clip: String = ""
 var _waited: float = 0.0
-var _rifle: MeshInstance3D
+var _gun: Array[MeshInstance3D] = []
+## The model and stance the held meshes were made for.
+var _held: String = ""
 
 
 func _init(who: Soldier) -> void:
@@ -157,6 +167,22 @@ static func _plain(key: String, texture: String, color: Color) -> StandardMateri
 	return _paint[key]
 
 
+## Puts the right gun in the hands, again whenever it changes.
+func _arm_with() -> void:
+	if not _who.armed:
+		return
+	var wanted: String = GunArt.model(_who.carried, _side())
+	var key: String = wanted + str(_who.prone)
+	if key == _held:
+		return
+	_held = key
+	for old: MeshInstance3D in _gun:
+		old.queue_free()
+	_gun.clear()
+	for part: String in GunArt.meshes(wanted, _who.prone):
+		_gun.append(put(_bones, part, steel()))
+
+
 ## Blue wears the woodland print, everyone else olive drab.
 func _side() -> int:
 	return 0 if _who.tint.b > _who.tint.r else 1
@@ -177,8 +203,7 @@ func _dress() -> void:
 		1, _plain("brow%d" % BROWS[face], "brow_%d.png" % BROWS[face], Color(0.27, 0.21, 0.17))
 	)
 	eyes.visibility_range_end = 30.0
-	if _who.armed:
-		_rifle = put(_bones, "w_M16A2" if side == 0 else "w_M70", steel())
+	_arm_with()
 
 
 func _follow() -> void:
@@ -212,6 +237,9 @@ func _choose() -> float:
 	elif moving:
 		wanted = "jog"
 		speed = 1.3
+	var tube: bool = _who.carried == Weapon.Kind.LAUNCHER and not moving
+	if tube and wanted in ["stand_aim", "crouch_aim"]:
+		wanted = "tube_stand" if wanted == "stand_aim" else "tube_crouch"
 	if wanted != _clip:
 		_clip = wanted
 		_player.play(wanted, 0.2)
@@ -219,8 +247,9 @@ func _choose() -> float:
 
 
 func _process(delta: float) -> void:
-	if _rifle != null:
-		_rifle.visible = not _who.surrendered
+	_arm_with()
+	for part: MeshInstance3D in _gun:
+		part.visible = not _who.surrendered
 	_follow()
 	var camera: Camera3D = get_viewport().get_camera_3d()
 	_waited += delta

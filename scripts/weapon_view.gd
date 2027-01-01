@@ -5,9 +5,9 @@ extends Node3D
 const HIP: Vector3 = Vector3(0.13, -0.14, -0.56)
 const AIMED: Vector3 = Vector3(0.0, -0.075, -0.56)
 const SAMPLE_RATE: int = 22050
-## Height of the M16A2 sight line above its grip, and where the grip sits relative to this node.
-const SIGHT_HEIGHT: float = 0.1755
-const GRIP: Vector3 = Vector3(0.0, 0.075 - SIGHT_HEIGHT, 0.28)
+## Where the M16A2's grip sits relative to this node; other guns are moved to put their own rear
+## sight on the same line.
+const GRIP: Vector3 = Vector3(0.0, 0.075 - 0.1755, 0.28)
 ## Where the shoulders sit as the eye sees them from the hip: low and back, out of the way.
 const SHOULDERS: Dictionary[String, Vector3] = {
 	"l": Vector3(-0.22, -0.44, -0.10), "r": Vector3(0.27, -0.40, 0.08)
@@ -21,6 +21,9 @@ var _bob: float = 0.0
 var _flash_left: float = 0.0
 var _reload_blend: float = 0.0
 var _flash: OmniLight3D = OmniLight3D.new()
+var _kind: Weapon.Kind = Weapon.Kind.RIFLE
+var _rig: Node3D
+var _arms: Array[MeshInstance3D] = []
 var _shot: AudioStreamPlayer = AudioStreamPlayer.new()
 var _reload_sound: AudioStreamPlayer = AudioStreamPlayer.new()
 
@@ -56,6 +59,10 @@ func animate(
 	reloading: bool = false,
 	sway_offset: Vector2 = Vector2.ZERO
 ) -> void:
+	# A launcher's firing hand sits over its sight, so the arms drop out of view to aim it.
+	for arm: MeshInstance3D in _arms:
+		if is_instance_valid(arm):
+			arm.visible = not (aiming and _kind == Weapon.Kind.LAUNCHER)
 	var stride: float = speed if grounded else 0.0
 	_bob += delta * stride * 1.7
 	var sprinting: bool = not aiming and speed > MovementModel.WALK_SPEED + 0.5 and grounded
@@ -95,6 +102,16 @@ func animate(
 	_flash.visible = _flash_left > 0.0
 
 
+## Takes another gun in hand.
+func carry(kind: Weapon.Kind) -> void:
+	if kind == _kind or _rig == null:
+		_kind = kind
+		return
+	_kind = kind
+	_rig.queue_free()
+	_hold_rifle()
+
+
 func shoot() -> void:
 	_kick = 0.065
 	_kick_pitch = randf_range(0.055, 0.08)
@@ -109,10 +126,12 @@ func shoot() -> void:
 ## lie where this node expects them.
 func _hold_rifle() -> void:
 	var rig: Node3D = SoldierModel.make_rig()
+	_rig = rig
 	add_child(rig)
+	var gun: String = GunArt.model(_kind, 0)
 	var player: AnimationPlayer = rig.find_children("*", "AnimationPlayer", true, false)[0]
 	var bones: Skeleton3D = rig.find_children("*", "Skeleton3D", true, false)[0]
-	player.play("hold_M16A2")
+	player.play("hold_" + gun)
 	player.seek(0.0, true)
 	var weapon: int = bones.find_bone("weapon")
 	var rest: Transform3D = bones.get_bone_global_rest(weapon)
@@ -120,14 +139,18 @@ func _hold_rifle() -> void:
 	var meshes: Array[MeshInstance3D] = [
 		SoldierModel.put(bones, "fp_us", SoldierModel.cloth(0)),
 		SoldierModel.put(bones, "hands", SoldierModel.skin(0)),
-		SoldierModel.put(bones, "w_M16A2", SoldierModel.steel()),
 	]
+	for part: String in GunArt.meshes(gun, false):
+		meshes.append(SoldierModel.put(bones, part, SoldierModel.steel()))
 	for mesh: MeshInstance3D in meshes:
 		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mesh.lod_bias = 128.0
 		mesh.extra_cull_margin = 2.0
+	_arms = [meshes[0], meshes[1]]
 	var from_grip := Transform3D(Basis.IDENTITY, -rest.origin)
-	rig.transform = Transform3D(Basis.IDENTITY, GRIP) * from_grip * held.affine_inverse()
+	var sight: Vector3 = GunArt.SIGHTS[gun] - GunArt.SIGHTS["M16A2"]
+	var grip: Vector3 = GRIP - sight
+	rig.transform = Transform3D(Basis.IDENTITY, grip) * from_grip * held.affine_inverse()
 	var to_view: Transform3D = global_transform.affine_inverse() * bones.global_transform
 	for side: String in SHOULDERS:
 		var shoulder: Vector3 = to_view.affine_inverse() * (SHOULDERS[side] - HIP)

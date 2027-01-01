@@ -80,6 +80,8 @@ var prone: bool = false
 ## Hands up and weapon gone.
 var surrendered: bool = false
 var armored: bool = false
+## What is in the hands, for those drawing the soldier.
+var carried: Weapon.Kind = Weapon.Kind.RIFLE
 var tint: Color = Color(0.25, 0.35, 0.3)
 var team: int = 0
 ## Holds a rifle up, and carries it in the hands.

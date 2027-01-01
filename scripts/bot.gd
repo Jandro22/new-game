@@ -120,6 +120,7 @@ func step(delta: float) -> void:
 		reserve_until = 0.0
 		if soldier.is_fit():
 			run_to(_skirmish.spawn_of(soldier.team))
+	soldier.carried = weapon.kind
 	if not soldier.is_fit():
 		casualty = null
 		return
