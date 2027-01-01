@@ -48,11 +48,18 @@ static func from_war(war: War, from_node: int, target_node: int) -> Battle:
 static func apply_to_war(
 	war: War, battle: Battle, attacker_won: bool, att_mags_left: int = 0, def_mags_left: int = 0
 ) -> void:
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = int(war.now) + maxi(battle.node, 1) * 31
 	war.bases[battle.from_node].stock[War.Good.SUPPLIES] += float(maxi(att_mags_left, 0)) * 0.05
 	war.bases[battle.node].stock[War.Good.SUPPLIES] += float(maxi(def_mags_left, 0)) * 0.05
+	if battle.attacker_ledger != null:
+		battle.attacker_ledger.step_casualties(2.0, rng)
+		battle.attacker_ledger.recover_morale(2.0 if attacker_won else 0.75)
+	if battle.defender_ledger != null:
+		battle.defender_ledger.step_casualties(2.0, rng)
+		if not attacker_won:
+			battle.defender_ledger.recover_morale(2.0)
 	if attacker_won:
 		war.capture(battle.node, battle.attacker, battle.from_node)
-	elif battle.attacker_ledger != null:
-		battle.attacker_ledger.recover_morale(2.0)
 	war.sync_troops_stock(battle.from_node)
 	war.sync_troops_stock(battle.node)

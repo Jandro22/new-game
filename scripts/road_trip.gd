@@ -3,6 +3,8 @@ extends Arena
 ## The trip to the front: a truck on the real continent, on the war's own clock. Ride in the back,
 ## take the wheel, get out and walk, or sleep until you are woken.
 
+signal staging_ready
+
 ## The war has been going this long when you deploy.
 const BEGUN: float = 5.0 * War.DAY
 const FADE: float = 1.2
@@ -31,6 +33,7 @@ var _ends: PackedInt32Array = PackedInt32Array()
 var _settled: bool = false
 var _asleep: bool = false
 var _told: bool = false
+var _riders: Array[Soldier] = []
 
 
 func _build() -> void:
@@ -87,7 +90,24 @@ func _spawn_squad_riders() -> void:
 		s.rotation.y = PI * 0.5 if side < 0.0 else -PI * 0.5
 		s.set_motion(0.85, 0.0, 0.0)
 		truck.add_child(s)
+		_riders.append(s)
 		riders += 1
+
+
+## Dismounts the squad beside the stopped truck tailgate, facing the approach ahead.
+func _dismount_squad() -> void:
+	var rear: Vector3 = truck.global_position + truck.global_basis.z * 3.8
+	for i: int in _riders.size():
+		var s: Soldier = _riders[i]
+		if not is_instance_valid(s):
+			continue
+		var side: float = (float(i % 3) - 1.0) * 2.1
+		var back: float = float(i / 3) * 2.0
+		s.reparent(self)
+		s.global_position = rear + truck.global_basis.x * side + truck.global_basis.z * back
+		s.rotation.y = truck.rotation.y + PI
+		s.set_motion(0.25, 0.0, 0.0)
+	_riders.clear()
 
 
 ## Adds simple warm-lit roadside trees, rocks, grass patches, and staging sheds near the route.
@@ -178,7 +198,13 @@ func _physics_process(delta: float) -> void:
 	_track()
 	if passage.has_arrived() and not _told:
 		_told = true
-		hud.say("You have reached %s." % war.net.name_of(passage.target), 10.0)
+		truck.throttle = 0.0
+		truck.hand_brake = true
+		_dismount_squad()
+		if seat >= 0:
+			_get_out()
+		hud.say("Staging point reached for %s. Dismounted." % war.net.name_of(passage.target), 10.0)
+		staging_ready.emit()
 
 
 func _process(_delta: float) -> void:

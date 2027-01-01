@@ -93,6 +93,7 @@ var _bot_ledger_ids: Dictionary[int, int] = {}
 var _att_wave_queue: Array[Ledger.Entry] = []
 var _def_wave_queue: Array[Ledger.Entry] = []
 var _facts_label: Label = Label.new()
+var _objective_markers: Array[MeshInstance3D] = []
 var _layout_routes: Dictionary[String, Array] = {}
 
 
@@ -131,6 +132,8 @@ func _build() -> void:
 	if battle != null:
 		store = [battle.attacker_ammo_mags, battle.defender_ammo_mags]
 		mortar_bombs = [battle.attacker_mortar_bombs, battle.defender_mortar_bombs]
+		_spawn_staging_truck()
+	_spawn_objective_markers()
 	_form_squads()
 
 
@@ -879,6 +882,7 @@ func _step_objectives(delta: float) -> void:
 			objective_progress[i] += delta
 			if objective_progress[i] >= 8.0:
 				objective_owner[i] = attacker
+				_update_objective_marker(i)
 				_banner.text = (
 					"Blue holds %s (%d/%d)" % [objectives[i].name, i + 1, objectives.size()]
 				)
@@ -950,6 +954,43 @@ func _add_banner() -> void:
 	_banner.offset_top = 120.0
 	layer.add_child(_banner)
 	add_child(layer)
+
+
+func _spawn_staging_truck() -> void:
+	var parked: Truck = Truck.new()
+	parked.name = "StagingTruck"
+	parked.freeze = true
+	parked.position = _spawns[BLUE] + Vector3(0.0, 0.0, 6.5)
+	parked.rotation.y = PI
+	add_child(parked)
+
+
+func _spawn_objective_markers() -> void:
+	_objective_markers.clear()
+	for i: int in objectives.size():
+		var marker: MeshInstance3D = MeshInstance3D.new()
+		var box: BoxMesh = BoxMesh.new()
+		box.size = Vector3(0.6, 5.5, 0.6)
+		var mat: StandardMaterial3D = StandardMaterial3D.new()
+		mat.albedo_color = TINTS[objective_owner[i]]
+		mat.emission_enabled = true
+		mat.emission = TINTS[objective_owner[i]]
+		box.material = mat
+		marker.mesh = box
+		marker.position = objectives[i].at + Vector3(0.0, 2.75, 0.0)
+		add_child(marker)
+		_objective_markers.append(marker)
+
+
+func _update_objective_marker(index: int) -> void:
+	if index < 0 or index >= _objective_markers.size():
+		return
+	var mat: StandardMaterial3D = (
+		(_objective_markers[index].mesh as BoxMesh).material as StandardMaterial3D
+	)
+	if mat != null:
+		mat.albedo_color = TINTS[objective_owner[index]]
+		mat.emission = TINTS[objective_owner[index]]
 
 
 func _add_facts_label() -> void:
