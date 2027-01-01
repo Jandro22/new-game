@@ -20,7 +20,7 @@ func add_body(body: Soldier, anchor: Node3D) -> void:
 		for child: Node in part.get_children():
 			var visual: MeshInstance3D = child as MeshInstance3D
 			var box: BoxMesh = visual.mesh as BoxMesh if visual != null else null
-			if box == null:
+			if box == null or not visual.visible:
 				continue
 			var group: Group = _groups.get(box.size)
 			if group == null:

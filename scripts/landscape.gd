@@ -37,18 +37,33 @@ var _done: Array[Dictionary] = []
 var _lock: Mutex = Mutex.new()
 ## Raised when everything is thrown away, so late results are ignored.
 var _age: int = 0
-var _material: StandardMaterial3D = StandardMaterial3D.new()
+var _material: ShaderMaterial = _ground_material("leafy_grass", "rock_face_03", 2.5)
+var _paving: ShaderMaterial = _ground_material("gravel_stones", "gravel_stones", 1.8)
 var _water: StandardMaterial3D = StandardMaterial3D.new()
 
 
 func _init() -> void:
-	_material.vertex_color_use_as_albedo = true
-	_material.vertex_color_is_srgb = true
-	_material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	_material.roughness = 0.95
 	_water.albedo_color = Color(0.12, 0.24, 0.32)
 	_water.roughness = 0.12
 	_water.metallic_specular = 0.7
+
+
+## The means are each picture's average colour, so that the land keeps its own.
+static func _ground_material(level: String, steep: String, metres: float) -> ShaderMaterial:
+	var means: Dictionary[String, Vector3] = {
+		"leafy_grass": Vector3(0.318, 0.234, 0.104),
+		"rock_face_03": Vector3(0.232, 0.145, 0.083),
+		"gravel_stones": Vector3(0.080, 0.079, 0.075),
+	}
+	var material := ShaderMaterial.new()
+	material.shader = load("res://assets/shaders/terrain.gdshader")
+	material.set_shader_parameter("flat_col", load(Surfaces.MAPS % [level, "col"]))
+	material.set_shader_parameter("flat_nor", load(Surfaces.MAPS % [level, "nor"]))
+	material.set_shader_parameter("steep_col", load(Surfaces.MAPS % [steep, "col"]))
+	material.set_shader_parameter("flat_mean", means[level])
+	material.set_shader_parameter("steep_mean", means[steep])
+	material.set_shader_parameter("metres", metres)
+	return material
 
 
 func _exit_tree() -> void:
@@ -167,6 +182,7 @@ func _add(result: Dictionary) -> void:
 		for built: Array in result["roads"]:
 			var road: RoadShape = built[0]
 			var body: Node3D = _solid(built[1].mesh, built[2], &"concrete")
+			(body.get_child(0) as MeshInstance3D).material_override = _paving
 			_put(body, road.base)
 			_road_nodes[road] = body
 		for road: RoadShape in _road_nodes.keys():

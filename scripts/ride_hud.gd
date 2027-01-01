@@ -10,11 +10,12 @@ const LONGEST: int = 12
 var hours: int = 0
 var choosing: bool = false
 
-var _status: Label = _make_label(18)
+var _status: Label = _make_label(16)
 var _prompt: Label = _make_label(24)
 var _message: Label = _make_label(26)
 var _dark: ColorRect = ColorRect.new()
 var _message_left: float = 0.0
+var _keys: Label
 
 
 func _ready() -> void:
@@ -31,16 +32,23 @@ func _ready() -> void:
 	var sleep: VBoxContainer = FieldInterface.panel(self, Control.PRESET_CENTER, "Sleep")
 	sleep.add_child(_prompt)
 	_place(_message, "Message", Control.PRESET_CENTER)
+	# Below the sights, clear of the marks in the middle of the view.
+	_message.anchor_top = 0.68
+	_message.anchor_bottom = 0.68
 	for label: Label in [_prompt, _message]:
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		label.grow_horizontal = Control.GROW_DIRECTION_BOTH
 		label.grow_vertical = Control.GROW_DIRECTION_BOTH
 	_prompt.get_parent().get_parent().hide()
-	FieldInterface.label(status, "E Dismount   ·   F Seat   ·   T Sleep", 12, FieldInterface.MUTED)
+	_keys = FieldInterface.label(
+		status, "E Dismount   ·   F Seat   ·   T Sleep", 12, FieldInterface.MUTED
+	)
 
 
-func show_status(text: String) -> void:
+## Off the truck only the clock and the destination matter.
+func show_status(text: String, aboard: bool = true) -> void:
 	_status.text = text
+	_keys.visible = aboard
 
 
 func say(text: String, seconds: float = 5.0) -> void:
@@ -104,6 +112,7 @@ func _place(label: Label, label_name: String, preset: Control.LayoutPreset) -> v
 
 static func _make_label(size: int) -> Label:
 	var label: Label = Label.new()
+	label.add_theme_font_override(&"font", FieldInterface.font())
 	label.add_theme_font_size_override(&"font_size", size)
 	label.add_theme_color_override(&"font_outline_color", Color.BLACK)
 	label.add_theme_constant_override(&"outline_size", 5)

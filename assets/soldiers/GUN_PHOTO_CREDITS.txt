@@ -1,0 +1,18 @@
+Photographs the gun surfaces are cut from (all from Wikimedia Commons).
+The patches were evened out, recoloured and made to repeat by tools/soldiers/gun_photos.py.
+The CC BY and CC BY-SA authors must be named wherever the game is shared, and textures made from CC BY-SA photos stay under that licence.
+
+Blued steel: "Zastava-M76-Magazine 1.jpg" by uzz75, CC BY-SA 3.0
+  https://commons.wikimedia.org/wiki/File:Zastava-M76-Magazine_1.jpg
+Bare steel: "Zastava-M76-Bolt.jpg" by Uzz75, CC BY 3.0
+  https://commons.wikimedia.org/wiki/File:Zastava-M76-Bolt.jpg
+Wood: "Zastava-M76-HandGuard.jpg" by Uzz75, CC BY 3.0
+  https://commons.wikimedia.org/wiki/File:Zastava-M76-HandGuard.jpg
+Aluminium, plastic and rubber: "M16A2 rightside noBG.jpg" by Gewehr= Armémuseum (The Swedish Army Museum) Gurt = https://commons.wikimedia.org/wiki/File:M16_Variants.jpg Curiosandrelics, CC BY-SA 4.0
+  https://commons.wikimedia.org/wiki/File:M16A2_rightside_noBG.jpg
+Green paint: "Zastava M84.jpg" by User:Tsnena, Public domain
+  https://commons.wikimedia.org/wiki/File:Zastava_M84.jpg
+Canvas: "M249 FN MINIMI DM-ST-87-01604 c1.jpg" by US Marines photo, Public domain
+  https://commons.wikimedia.org/wiki/File:M249_FN_MINIMI_DM-ST-87-01604_c1.jpg
+Brass: "Ammunition Belt 5.56 mm.jpg" by US gov, Public domain
+  https://commons.wikimedia.org/wiki/File:Ammunition_Belt_5.56_mm.jpg

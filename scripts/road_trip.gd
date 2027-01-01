@@ -363,25 +363,18 @@ func _fade(to: float) -> void:
 
 
 func _show_status() -> void:
-	var gear: String = "R" if truck.gear == -1 else str(truck.gear + 1)
-	(
-		hud
-		. show_status(
-			(
-				"%s\nTo %s\n%s\n%.0f km/h   gear %s   %.0f rpm%s"
-				% [
-					passage.clock(),
-					war.net.name_of(passage.target),
-					(
-						"Arrived"
-						if passage.has_arrived()
-						else "About %s left" % Journey.clock(passage.seconds_left())
-					),
-					absf(truck.speed()) * 3.6,
-					gear,
-					truck.rpm,
-					"" if _settled else "\nLoading the road",
-				]
-			)
-		)
+	var road: String = (
+		"Arrived"
+		if passage.has_arrived()
+		else "About %s left" % Journey.clock(passage.seconds_left())
 	)
+	var lines: PackedStringArray = [
+		passage.clock(), "To %s" % war.net.name_of(passage.target), road
+	]
+	if seat >= 0:
+		var gear: String = "R" if truck.gear == -1 else str(truck.gear + 1)
+		var kmh: float = absf(truck.speed()) * 3.6
+		lines.append("%.0f km/h   gear %s   %.0f rpm" % [kmh, gear, truck.rpm])
+	if not _settled:
+		lines.append("Loading the road")
+	hud.show_status("\n".join(lines), seat >= 0)

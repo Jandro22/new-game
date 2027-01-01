@@ -76,6 +76,8 @@ var tint: Color = Color(0.25, 0.35, 0.3)
 var team: int = 0
 ## Holds a rifle up, and carries it in the hands.
 var armed: bool = false
+## Drawn in place of the boxes; none where nobody is watching.
+var model: SoldierModel
 var can_go_down: bool = false
 var down: bool = false:
 	get:
@@ -124,6 +126,26 @@ func _ready() -> void:
 			_parts["Chest"], Vector3(0.06, 0.09, 0.7), Vector3(0.12, -0.04, 0.38), Color.BLACK
 		)
 	_posed = not armed
+	if DisplayServer.get_name() != "headless":
+		_show_model()
+
+
+## The boxes stay as what rounds hit; only their looks are swapped.
+func _show_model() -> void:
+	for body: SoldierPart in _parts.values():
+		for child: Node in body.get_children():
+			if child is MeshInstance3D:
+				(child as MeshInstance3D).hide()
+	model = SoldierModel.new(self)
+	add_child(model)
+
+
+func crouching() -> float:
+	return _crouch
+
+
+func gait() -> float:
+	return _gait
 
 
 func is_alive() -> bool:

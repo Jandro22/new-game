@@ -117,6 +117,9 @@ func _show_site(node: int) -> void:
 	_site_sign.font_size = 32
 	depot.add_child(_site_sign)
 	_update_site_sign()
+	if DisplayServer.get_name() != "headless":
+		var from: Vector2 = war.net.nodes[0].at - war.net.nodes[node].at
+		Scenery.place(depot, depot.site_offset, from)
 
 
 func _update_site_sign() -> void:

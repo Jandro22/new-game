@@ -1,10 +1,17 @@
 class_name WeaponView
 extends Node3D
-## Placeholder rifle held in view: sway, kick, muzzle flash and a synthesized shot.
+## The rifle and hands held in view: sway, kick, muzzle flash and a synthesized shot.
 
-const HIP: Vector3 = Vector3(0.2, -0.2, -0.52)
+const HIP: Vector3 = Vector3(0.13, -0.14, -0.56)
 const AIMED: Vector3 = Vector3(0.0, -0.075, -0.56)
 const SAMPLE_RATE: int = 22050
+## Height of the M16A2 sight line above its grip, and where the grip sits relative to this node.
+const SIGHT_HEIGHT: float = 0.1755
+const GRIP: Vector3 = Vector3(0.0, 0.075 - SIGHT_HEIGHT, 0.28)
+## Where the shoulders sit as the eye sees them from the hip: low and back, out of the way.
+const SHOULDERS: Dictionary[String, Vector3] = {
+	"l": Vector3(-0.22, -0.44, -0.10), "r": Vector3(0.27, -0.40, 0.08)
+}
 
 var _kick: float = 0.0
 var _kick_pitch: float = 0.0
@@ -20,13 +27,10 @@ var _reload_sound: AudioStreamPlayer = AudioStreamPlayer.new()
 
 func _ready() -> void:
 	position = HIP
-	_box("Receiver", Vector3(0.05, 0.08, 0.34), Vector3.ZERO)
-	_box("Barrel", Vector3(0.022, 0.022, 0.26), Vector3(0.0, 0.012, -0.29))
-	_box("Magazine", Vector3(0.035, 0.12, 0.06), Vector3(0.0, -0.09, -0.04))
-	_box("Stock", Vector3(0.04, 0.07, 0.14), Vector3(0.0, -0.015, 0.23))
-	_box("RearSight", Vector3(0.005, 0.035, 0.01), Vector3(-0.016, 0.0575, 0.1))
-	_box("RearSightRight", Vector3(0.005, 0.035, 0.01), Vector3(0.016, 0.0575, 0.1))
-	_box("FrontSight", Vector3(0.003, 0.055, 0.006), Vector3(0.0, 0.0475, -0.4))
+	if DisplayServer.get_name() == "headless":
+		_box("Receiver", Vector3(0.05, 0.08, 0.34), Vector3.ZERO)
+	else:
+		_hold_rifle()
 	_flash.name = "Flash"
 	_flash.light_color = Color(1.0, 0.7, 0.35)
 	_flash.omni_range = 6.0
@@ -95,6 +99,66 @@ func shoot() -> void:
 	_flash.light_energy = randf_range(2.2, 3.6)
 	_shot.pitch_scale = randf_range(0.93, 1.07)
 	_shot.play()
+
+
+## The soldiers' own arms and rifle, held as their skeleton holds them and hung so the sights
+## lie where this node expects them.
+func _hold_rifle() -> void:
+	var rig: Node3D = SoldierModel.make_rig()
+	add_child(rig)
+	var player: AnimationPlayer = rig.find_children("*", "AnimationPlayer", true, false)[0]
+	var bones: Skeleton3D = rig.find_children("*", "Skeleton3D", true, false)[0]
+	player.play("hold_M16A2")
+	player.seek(0.0, true)
+	var weapon: int = bones.find_bone("weapon")
+	var rest: Transform3D = bones.get_bone_global_rest(weapon)
+	var held: Transform3D = bones.get_bone_global_pose(weapon) * rest.affine_inverse()
+	var meshes: Array[MeshInstance3D] = [
+		SoldierModel.put(bones, "fp_us", SoldierModel.cloth(0)),
+		SoldierModel.put(bones, "hands", SoldierModel.skin(0)),
+		SoldierModel.put(bones, "w_M16A2", SoldierModel.steel()),
+	]
+	for mesh: MeshInstance3D in meshes:
+		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mesh.lod_bias = 128.0
+		mesh.extra_cull_margin = 2.0
+	var from_grip := Transform3D(Basis.IDENTITY, -rest.origin)
+	rig.transform = Transform3D(Basis.IDENTITY, GRIP) * from_grip * held.affine_inverse()
+	var to_view: Transform3D = global_transform.affine_inverse() * bones.global_transform
+	for side: String in SHOULDERS:
+		var shoulder: Vector3 = to_view.affine_inverse() * (SHOULDERS[side] - HIP)
+		_bring_arm(bones, side, shoulder, to_view.basis.inverse() * Vector3(0, -1, 0))
+
+
+## Moves a shoulder and bends the elbow `down` so that the hand stays on the rifle.
+func _bring_arm(bones: Skeleton3D, side: String, shoulder: Vector3, down: Vector3) -> void:
+	var upper: int = bones.find_bone("upperarm_" + side)
+	var lower: int = bones.find_bone("lowerarm_" + side)
+	var hand: int = bones.find_bone("hand_" + side)
+	var arm: Transform3D = bones.get_bone_global_pose(upper)
+	var forearm: Transform3D = bones.get_bone_global_pose(lower)
+	var wrist: Transform3D = bones.get_bone_global_pose(hand)
+	var long: float = arm.origin.distance_to(forearm.origin)
+	var short: float = forearm.origin.distance_to(wrist.origin)
+	var to_hand: Vector3 = wrist.origin - shoulder
+	var reach: float = clampf(to_hand.length(), absf(long - short) + 0.01, long + short - 0.005)
+	var along: Vector3 = to_hand.normalized()
+	# A hand out of reach draws the shoulder after it.
+	shoulder = wrist.origin - along * reach
+	var near: float = (long * long - short * short + reach * reach) / (2.0 * reach)
+	var out: Vector3 = (down - along * down.dot(along)).normalized()
+	var elbow: Vector3 = shoulder + along * near + out * sqrt(maxf(long * long - near * near, 0.0))
+	var swing := Basis(
+		Quaternion((forearm.origin - arm.origin).normalized(), (elbow - shoulder) / long)
+	)
+	bones.set_bone_global_pose(upper, Transform3D(swing * arm.basis, shoulder))
+	var bend := Basis(
+		Quaternion(
+			(wrist.origin - forearm.origin).normalized(), (wrist.origin - elbow).normalized()
+		)
+	)
+	bones.set_bone_global_pose(lower, Transform3D(bend * forearm.basis, elbow))
+	bones.set_bone_global_pose(hand, wrist)
 
 
 func _box(part: String, size: Vector3, at: Vector3) -> void:

@@ -113,6 +113,11 @@ func _init() -> void:
 			_add_wheel(Vector3(side * TRACK, 1.0, axle))
 
 
+func _ready() -> void:
+	if DisplayServer.get_name() != "headless":
+		TruckModel.dress(self)
+
+
 func speed() -> float:
 	return -global_basis.z.dot(linear_velocity)
 

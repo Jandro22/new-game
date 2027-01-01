@@ -84,7 +84,7 @@ class Plot:
 func _ready() -> void:
 	layer = 12
 	_panel = PanelContainer.new()
-	_panel.add_theme_stylebox_override(&"panel", FieldInterface.card())
+	_panel.add_theme_stylebox_override(&"panel", FieldInterface.card(true))
 	_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_panel.offset_left = 22
 	_panel.offset_top = 22

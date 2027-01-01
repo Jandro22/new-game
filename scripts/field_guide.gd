@@ -9,6 +9,10 @@ const MARK_RANGE: float = 90.0
 const GUIDE_RANGE: float = 700.0
 const ORDER_SHOWN: float = 6.0
 const EDGE: float = 40.0
+## Radar: how many metres from its middle to its rim, its radius, and how long a shot shows.
+const RADAR_RANGE: float = 60.0
+const RADAR_SIZE: float = 74.0
+const HEARD_TIME: float = 2.5
 
 var leader: SquadLeader = SquadLeader.new()
 var _world: CampaignWorld
@@ -23,6 +27,8 @@ var _briefing: Label
 var _order_left: float = 0.0
 var _briefing_wanted: bool = true
 var _was_riding: bool = true
+## Where enemy rifles were last heard, with the seconds each stays on the radar.
+var _heard: Dictionary[RID, Vector4] = {}
 
 
 func _init(world: CampaignWorld) -> void:
@@ -35,11 +41,16 @@ func _ready() -> void:
 	_marks.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_marks.draw.connect(_draw_marks)
 	add_child(_marks)
+	_world.projectiles.launched.connect(_on_shot)
 	var top: VBoxContainer = FieldInterface.panel(self, Control.PRESET_CENTER_TOP, "Objective")
 	_objective_panel = top.get_parent() as Control
+	_objective_panel.offset_top = 48.0
+	_objective_panel.add_theme_stylebox_override(&"panel", StyleBoxEmpty.new())
 	top.custom_minimum_size.x = 260.0
-	_title = FieldInterface.label(top, "", 17, OBJECTIVE)
-	_state = FieldInterface.label(top, "", 13, FieldInterface.MUTED)
+	_title = FieldInterface.label(top, "", 19, OBJECTIVE)
+	_state = FieldInterface.label(top, "", 14, FieldInterface.TEXT)
+	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_state.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_progress = FieldInterface.bar(top, OBJECTIVE)
 	var side: VBoxContainer = FieldInterface.panel(self, Control.PRESET_CENTER_LEFT, "Briefing")
 	_briefing_panel = side.get_parent() as Control
@@ -48,7 +59,8 @@ func _ready() -> void:
 	_order = Label.new()
 	_order.name = "Order"
 	_order.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_order.add_theme_font_size_override(&"font_size", 20)
+	_order.add_theme_font_override(&"font", FieldInterface.font())
+	_order.add_theme_font_size_override(&"font_size", 21)
 	_order.add_theme_color_override(&"font_color", SQUAD)
 	_order.add_theme_color_override(&"font_outline_color", Color.BLACK)
 	_order.add_theme_constant_override(&"outline_size", 5)
@@ -70,6 +82,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 func _process(delta: float) -> void:
 	_order_left -= delta
+	for shooter: RID in _heard.keys():
+		_heard[shooter].w -= delta
+		if _heard[shooter].w <= 0.0:
+			_heard.erase(shooter)
 	_order.visible = _order_left > 0.0 and _world.player.is_alive()
 	var operation: Battle = _world.deployment
 	var depot: CampaignDepot = _world.depot
@@ -199,6 +215,8 @@ func _draw_marks() -> void:
 	var depot: CampaignDepot = _world.depot
 	if camera == null or depot == null or not _world.player.is_alive():
 		return
+	if _world.dismounted():
+		_draw_radar(camera, depot)
 	for rider: Soldier in _world.riders():
 		_mark_friend(camera, rider.global_position, true, false)
 	if _world.encounter != null:
@@ -214,6 +232,7 @@ func _draw_marks() -> void:
 			elif not far and (squad or _in_view(camera, body.global_position)):
 				_mark_friend(camera, body.global_position, squad, false)
 	if _objective_panel.visible and Assault.front(depot) >= 0:
+		_mark_compass(camera, depot.objectives[Assault.front(depot)].at)
 		var objective: Layout.Objective = depot.objectives[Assault.front(depot)]
 		var at: Vector2 = _screen_point(camera, objective.at + Vector3.UP * 3.0, true)
 		var diamond: PackedVector2Array = [
@@ -221,6 +240,80 @@ func _draw_marks() -> void:
 		]
 		_marks.draw_colored_polygon(diamond, OBJECTIVE)
 		_caption(at + Vector2(0, 24), "%.0f m" % _anchor().distance_to(objective.at), OBJECTIVE)
+
+
+func _on_shot(bullet: ProjectileWorld.Projectile) -> void:
+	var depot: CampaignDepot = _world.depot
+	if depot == null or bullet.side < 0 or bullet.side == depot.player_team:
+		return
+	var at: Vector3 = bullet.origin
+	_heard[bullet.shooter] = Vector4(at.x, at.y, at.z, HEARD_TIME)
+
+
+func _mark_compass(camera: Camera3D, point: Vector3) -> void:
+	var toward: float = Hud.bearing_of(point - camera.global_position)
+	var x: float = Hud.compass_offset(toward, Hud.bearing_of(-camera.global_basis.z))
+	if is_nan(x):
+		return
+	var at := Vector2(_marks.size.x * 0.5 + x, 36.0)
+	_diamond(at, 5.0, OBJECTIVE)
+
+
+func _diamond(at: Vector2, radius: float, color: Color) -> void:
+	var corners: PackedVector2Array = [
+		at + Vector2(0, -radius),
+		at + Vector2(radius, 0),
+		at + Vector2(0, radius),
+		at + Vector2(-radius, 0)
+	]
+	_marks.draw_colored_polygon(corners, color)
+
+
+## Heading-up: friends, the squad, enemy fire and the way to the objective.
+func _draw_radar(camera: Camera3D, depot: CampaignDepot) -> void:
+	var middle := Vector2(36.0 + RADAR_SIZE, _marks.size.y - 36.0 - RADAR_SIZE)
+	var heading: float = Hud.bearing_of(-camera.global_basis.z)
+	var line := Color(FieldInterface.ACCENT, 0.55)
+	_marks.draw_circle(middle, RADAR_SIZE, FieldInterface.SHADE)
+	_marks.draw_arc(middle, RADAR_SIZE, 0.0, TAU, 64, line, 1.5, true)
+	_marks.draw_arc(middle, RADAR_SIZE * 0.5, 0.0, TAU, 48, Color(line, 0.25), 1.0, true)
+	for edge: float in [-0.65, 0.65]:
+		var ray: Vector2 = Vector2.UP.rotated(edge) * RADAR_SIZE
+		_marks.draw_line(middle, middle + ray, Color(line, 0.25), 1.0, true)
+	var fit: int = 0
+	for bot: Bot in depot.bots:
+		var body: Soldier = bot.soldier
+		var squad: bool = body.soldier_id() in _world.squad_ids
+		fit += int(squad and body.is_fit())
+		if body.team != depot.player_team or not body.is_fit():
+			continue
+		var spot: Vector2 = _radar_offset(body.global_position, heading)
+		if spot.length() < RADAR_SIZE - 4.0:
+			_marks.draw_circle(middle + spot, 3.5, SQUAD if squad else FRIEND)
+	for shot: Vector4 in _heard.values():
+		var spot: Vector2 = _radar_offset(Vector3(shot.x, shot.y, shot.z), heading)
+		var red := Color(1.0, 0.33, 0.25, minf(shot.w, 1.0))
+		_marks.draw_circle(middle + spot.limit_length(RADAR_SIZE - 4.0), 4.0, red)
+	var front: int = Assault.front(depot)
+	if front >= 0:
+		var spot: Vector2 = _radar_offset(depot.objectives[front].at, heading)
+		_diamond(middle + spot.limit_length(RADAR_SIZE), 6.0, OBJECTIVE)
+	_marks.draw_colored_polygon(
+		PackedVector2Array(
+			[middle + Vector2(0, -6), middle + Vector2(5, 5), middle + Vector2(-5, 5)]
+		),
+		Color.WHITE
+	)
+	var roster: String = "SQUAD  %d / %d" % [fit, _world.squad_ids.size()]
+	FieldInterface.write(
+		_marks, middle + Vector2(-RADAR_SIZE, -RADAR_SIZE - 8.0), roster, 15, SQUAD
+	)
+
+
+func _radar_offset(point: Vector3, heading: float) -> Vector2:
+	var apart: Vector3 = point - _anchor()
+	var flat := Vector2(apart.x, apart.z)
+	return flat.rotated(-heading) * (RADAR_SIZE / RADAR_RANGE)
 
 
 func _in_view(camera: Camera3D, foot: Vector3) -> bool:
@@ -255,9 +348,4 @@ func _screen_point(camera: Camera3D, point: Vector3, clamped: bool) -> Vector2:
 
 
 func _caption(at: Vector2, text: String, color: Color) -> void:
-	var font: Font = ThemeDB.fallback_font
-	var from: Vector2 = at - Vector2(60, 0)
-	_marks.draw_string_outline(
-		font, from, text, HORIZONTAL_ALIGNMENT_CENTER, 120, 13, 4, Color.BLACK
-	)
-	_marks.draw_string(font, from, text, HORIZONTAL_ALIGNMENT_CENTER, 120, 13, color)
+	FieldInterface.write(_marks, at, text, 14, color, HORIZONTAL_ALIGNMENT_CENTER)

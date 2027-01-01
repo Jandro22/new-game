@@ -1,0 +1,5 @@
+kloppenheim_06_puresky_2k.hdr
+Source: https://polyhaven.com/a/kloppenheim_06_puresky
+License: CC0 1.0 Universal (Public Domain)
+Resolution: 2048x1024 Radiance HDR (linear)
+MD5: 590a829b3cf71216451655e601d542c6

@@ -15,6 +15,8 @@ void fragment() {
 }
 """
 
+const SKY: String = "res://assets/sky/kloppenheim_06_puresky_2k.hdr"
+
 var player: Player
 var projectiles: ProjectileWorld
 
@@ -50,13 +52,27 @@ func _build() -> void:
 
 func _build_environment() -> void:
 	var sky: Sky = Sky.new()
-	sky.sky_material = ProceduralSkyMaterial.new()
+	var panorama := PanoramaSkyMaterial.new()
+	panorama.panorama = load(SKY)
+	panorama.energy_multiplier = 0.75
+	sky.sky_material = panorama
 	var environment: Environment = Environment.new()
 	environment.background_mode = Environment.BG_SKY
 	environment.sky = sky
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	environment.tonemap_exposure = 0.82
+	environment.tonemap_white = 2.0
 	environment.ssao_enabled = true
+	environment.glow_enabled = true
+	environment.glow_intensity = 0.35
+	environment.fog_enabled = true
+	environment.fog_light_color = Color(0.62, 0.68, 0.74)
+	environment.fog_density = 0.0009
+	environment.fog_sky_affect = 0.15
+	environment.adjustment_enabled = true
+	environment.adjustment_contrast = 1.1
+	environment.adjustment_saturation = 0.92
 	var world: WorldEnvironment = WorldEnvironment.new()
 	world.name = "World"
 	world.environment = environment
@@ -65,6 +81,8 @@ func _build_environment() -> void:
 	sun.name = "Sun"
 	sun.rotation_degrees = Vector3(-48.0, -35.0, 0.0)
 	sun.shadow_enabled = true
+	sun.light_color = Color(1.0, 0.94, 0.84)
+	sun.light_energy = 1.05
 	sun.directional_shadow_max_distance = 120.0
 	add_child(sun)
 
@@ -77,7 +95,11 @@ func _build_ground(size: Vector2, centre: Vector3 = Vector3.ZERO) -> void:
 	var ground: StaticBody3D = _block(
 		"Ground", Vector3(size.x, 1.0, size.y), centre + Vector3.DOWN * 0.5
 	)
-	(ground.get_child(0) as MeshInstance3D).material_override = material
+	var paving: Material = material
+	# The test range keeps its metre grid for judging distances.
+	if not self is TestRange:
+		paving = Surfaces.make("sandy_gravel_02", 3.0, Color(0.72, 0.76, 0.8))
+	(ground.get_child(0) as MeshInstance3D).material_override = paving
 
 
 ## A slope rising from `foot`: toward -Z, or turned from there in quarters.
@@ -123,6 +145,8 @@ func _build_layout(layout: Layout, kit: Kit, cover: CoverField) -> void:
 					piece.yaw if piece.segment else NAN
 				)
 				slope.set_meta(&"material", piece.material)
+				var face: Mesh = (slope.get_child(0) as MeshInstance3D).mesh
+				(face as BoxMesh).material = Surfaces.block(piece.material, 2.0)
 				continue
 			var body := _cover(node_name, piece.size, piece.at, piece.material)
 			body.rotation.y = piece.yaw
@@ -139,6 +163,8 @@ func _cover(node_name: String, size: Vector3, at: Vector3, material: StringName)
 	}
 	var body: StaticBody3D = _block(node_name, size, at, colors[material])
 	body.set_meta(&"material", material)
+	var mesh: Mesh = (body.get_child(0) as MeshInstance3D).mesh
+	(mesh as BoxMesh).material = Surfaces.block(material, size.y)
 	return body
 
 
