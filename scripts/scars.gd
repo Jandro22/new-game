@@ -39,6 +39,7 @@ static func _settle(field: Skirmish, at: Vector3, radius: float) -> void:
 ## Puts a site back the way the campaign last saw it. `origin` is where the scene's zero point
 ## lies on the map.
 static func restore(field: Skirmish, war: War, node: int, origin: Vector2) -> void:
+	Remains.restore(field, war, node)
 	var wrecked: Array = war.wreckage.get_or_add(node, [])
 	field.set_meta(&"wreckage", wrecked)
 	if not wrecked.is_empty():

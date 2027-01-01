@@ -107,6 +107,8 @@ var wheels: Array[Wheel] = []
 var team: int = 0
 ## Set once the cover beside a wreck has been looked at again.
 var wreck_noted: bool = false
+## Seconds it stands broken down or filling up.
+var stalled: float = 0.0
 var driver_seat: Node3D = Node3D.new()
 var bed_seats: Array[Node3D] = []
 
@@ -233,7 +235,8 @@ func _physics_process(delta: float) -> void:
 		MAX_STEER, atan(WHEELBASE * MOST_LATERAL / maxf(forward * forward, 1.0))
 	)
 	_steer = move_toward(_steer, clampf(steering, -1.0, 1.0) * limit, STEER_RATE * delta)
-	if immobile():
+	stalled = maxf(stalled - delta, 0.0)
+	if immobile() or stalled > 0.0:
 		throttle = 0.0
 		hand_brake = true
 	var brake: float = _pedals(forward, delta)

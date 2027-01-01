@@ -438,6 +438,8 @@ func _rise() -> void:
 
 ## Whether a wall or crate stands between the threat's eyes and someone crouched at `point`.
 func is_protected(point: Vector3) -> bool:
+	if _field.is_hollow(point):
+		return true
 	var eye: Vector3 = _threat() + Vector3.UP * STAND_EYE
 	return not _skirmish.clear_line(eye, point + Vector3.UP * 1.1)
 

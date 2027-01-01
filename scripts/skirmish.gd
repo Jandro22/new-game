@@ -1,6 +1,8 @@
 class_name Skirmish
 extends Arena
 
+## The player has taken up a weapon from the ground.
+signal player_weapon_changed(weapon: Weapon)
 signal shell_burst(at: Vector3, kind: Ordnance.Kind)
 signal battle_finished(attacker_won: bool, summary: String)
 
@@ -182,6 +184,7 @@ func _physics_process(delta: float) -> void:
 	if mortars_enabled and result == "" and not campaign_draining:
 		fire_support.step(self, delta)
 	_supply_player()
+	Remains.step(self)
 	if _shots_this_tick == 0:
 		quiet_time += delta
 	_step_objectives(delta)
@@ -572,6 +575,7 @@ func _on_casualty(bot: Bot) -> void:
 	else:
 		killed_count[bot.soldier.team] += 1
 	cover.release(bot.soldier.soldier_id())
+	Remains.fall(self, bot)
 	_report_casualty(bot)
 	var shock: float = 1.0 / float(maxi(squad_size, 1))
 	for other: Bot in bots:

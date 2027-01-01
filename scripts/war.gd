@@ -134,6 +134,9 @@ var mutations: MapMutation = MapMutation.new()
 var wreckage: Dictionary = {}
 ## Craters anywhere on the continent, as (map x, map z, radius).
 var craters: PackedVector3Array = []
+## By site: weapons lying where they fell, as [place, kind, magazines], and how many dead.
+var dropped: Dictionary = {}
+var fallen: Dictionary = {}
 var battles: int = 0
 ## Displaced defenders accounted for on capture (never vanished).
 var defeated_prisoners: int = 0

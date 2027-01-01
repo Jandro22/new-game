@@ -34,6 +34,12 @@ static func dig(field: Skirmish, craters: PackedVector3Array) -> void:
 			touched[tile] = true
 	for tile: StaticBody3D in touched:
 		_shape(tile)
+	for crater: Vector3 in craters:
+		if crater.z >= 1.5:
+			var floor_at: float = (
+				field.site_offset.y + Craters.offset(craters, Vector2(crater.x, crater.y))
+			)
+			field.cover.add_hollow(Vector3(crater.x, floor_at, crater.y))
 	if touched.is_empty():
 		return
 	field.set_meta(&"scarred", true)

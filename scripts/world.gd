@@ -29,6 +29,7 @@ var _site_sign: Label3D
 var _map: CampaignMap
 var _depot_at: Vector2
 var _sky: SkyClock = SkyClock.new()
+var _road_life: RoadLife
 var _datum: float
 var _parking: bool = false
 var _parked_for: float = 0.0
@@ -82,6 +83,8 @@ func _build() -> void:
 	add_child(air)
 	_map.wing = air.wing
 	war.captured.connect(_on_site_captured)
+	_road_life = RoadLife.new(self)
+	add_child(_road_life)
 
 
 func _choose_depot() -> int:
@@ -118,6 +121,7 @@ func _show_site(node: int) -> void:
 	depot.rng_seed = 7 + node
 	depot.campaign_war = war
 	depot.battle_finished.connect(_finish_encounter)
+	depot.player_weapon_changed.connect(func(taken: Weapon) -> void: player_record.weapon = taken)
 	add_child(depot)
 	Scars.restore(depot, war, node, landscape.origin)
 	if not projectiles.cratered.is_connected(_on_cratered):
@@ -643,8 +647,10 @@ func save_game(path_name: String = SAVE_PATH) -> Error:
 		values.erase("mesh")
 		shells.append(values)
 	var parked: Array[Transform3D] = []
+	var wrecks: Array = []
 	for vehicle: Truck in _abandoned:
 		parked.append(vehicle.transform)
+		wrecks.append([vehicle.integrity, vehicle.harm.snapshot(vehicle)])
 	var riders: PackedInt64Array = []
 	for rider: Soldier in _riders:
 		riders.append(rider.soldier_id())
@@ -657,6 +663,7 @@ func save_game(path_name: String = SAVE_PATH) -> Error:
 				"player_id": player_record.id,
 				"deployment": deployment.id if deployment != null else -1,
 				"abandoned": parked,
+				"wrecks": wrecks,
 				"riders": riders,
 				"squad": squad_ids,
 				"depot": depot_node,
@@ -787,6 +794,12 @@ func load_game(path_name: String = SAVE_PATH) -> Error:
 		parked.freeze = true
 		add_child(parked)
 		_abandoned.append(parked)
+		var wrecks: Array = state.get("wrecks", [])
+		if _abandoned.size() <= wrecks.size():
+			var left: Array = wrecks[_abandoned.size() - 1]
+			parked.harm.restore(parked, left[1])
+			parked.damage(100.0 - left[0])
+	_road_life.clear()
 	seat = state["seat"]
 	_parking = state["parking"]
 	_parked_for = state["parked_for"]
@@ -807,9 +820,8 @@ func load_game(path_name: String = SAVE_PATH) -> Error:
 	depot.battle = null
 	depot.result = ""
 	depot._battle_committed = false
-	# A site that has been scarred is built afresh, to match the save.
-	if depot.get_meta(&"scarred", false):
-		site_node = -1
+	# The site is built afresh, so that its damage and what lies on it match the save.
+	site_node = -1
 	_show_site(state["site"])
 	landscape.set_craters(war.craters)
 	war.local_engagement = Vector2i(-1, -1)

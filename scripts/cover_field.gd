@@ -19,6 +19,7 @@ var _buckets: Dictionary[Vector2i,Array] = {}
 var _claims: Dictionary[int, int] = {}
 ## Points whose cover has since been destroyed.
 var _gone: Dictionary[Vector3, bool] = {}
+var _hollows: Array[Vector3] = []
 
 
 ## Sample the faces in world space, with inset end positions for peeking.
@@ -48,6 +49,27 @@ func add_segment(a: Vector3, b: Vector3, depth: float, height: float) -> void:
 			_normals[point] = outward
 			if height < 2 or length < 2 or (length > 4.01 and i in [0, count - 1]):
 				_firing[point] = true
+
+
+## A hole in the ground is somewhere to get down in.
+func add_hollow(at: Vector3) -> void:
+	if is_hollow(at):
+		return
+	# Before the first prune there are no buckets, and it will file this one with the rest.
+	if not _buckets.is_empty():
+		var key := _bucket(at)
+		if not _buckets.has(key):
+			_buckets[key] = []
+		_buckets[key].append(points.size())
+	points.append(at)
+	_hollows.append(at)
+
+
+func is_hollow(at: Vector3) -> bool:
+	for hollow: Vector3 in _hollows:
+		if hollow.distance_squared_to(at) < 1.5 * 1.5:
+			return true
+	return false
 
 
 ## Drops points nobody can stand on. Call before any point is claimed.
@@ -124,7 +146,7 @@ func choose(
 		if _firing.has(points[i]):
 			score += 4.0
 		# The protection test casts rays, so only run it for a point that could win.
-		if score > best_score and is_protected.call(points[i]):
+		if score > best_score and (_hollows.has(points[i]) or is_protected.call(points[i])):
 			best = i
 			best_score = score
 	return best
