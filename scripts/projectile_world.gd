@@ -132,6 +132,11 @@ func _fly(bullet: Projectile, space: PhysicsDirectSpaceState3D, delta: float) ->
 		var end: Vector3 = next[0] if result.is_empty() else result["position"]
 		var energy: float = 0.5 * bullet.mass * bullet.velocity.length_squared()
 		_near_crack(bullet, end)
+		if not bullet.chip and is_inside_tree():
+			for node: Node in get_tree().get_nodes_in_group(Truck.GROUP):
+				(node as Truck).round_passed(
+					bullet.position, end, bullet.origin, bullet.velocity.length()
+				)
 		passed.emit(bullet.position, end, energy * bullet.suppression, bullet.shooter, bullet.side)
 		if result.is_empty():
 			bullet.age += left
@@ -375,6 +380,8 @@ func _jet(bullet: Projectile, hit: Impact, shape_index: int) -> void:
 
 ## Metres of a box shape along the path. Other shapes count as too thick to pass.
 func _thickness(shape: CollisionShape3D, at: Vector3, direction: Vector3) -> float:
+	if shape.has_meta(&"thickness"):
+		return shape.get_meta(&"thickness")
 	var box: BoxShape3D = shape.shape as BoxShape3D
 	if box == null:
 		return INF

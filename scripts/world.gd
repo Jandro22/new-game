@@ -361,7 +361,12 @@ func _physics_process(delta: float) -> void:
 		return
 	player_record.health = player.health
 	war.advance(war.now + delta)
-	if truck.knocked_out() and seat >= 0:
+	truck.player_drives = seat == 0
+	if truck.harm.news != "":
+		if seat >= 0:
+			hud.radio.notice(truck.harm.news, 4.0)
+		truck.harm.news = ""
+	if truck.immobile() and seat >= 0:
 		_bail_out()
 	if _settled:
 		if seat == 0:
@@ -401,7 +406,7 @@ func _drive_to_staging(delta: float) -> void:
 func _bail_out() -> void:
 	if not _try_dismount():
 		return
-	hud.radio.notice("The truck is knocked out. Bail out!", 5.0)
+	hud.radio.notice("The truck has had it. Bail out!", 5.0)
 	if not _dismounted:
 		_dismounted = true
 		_dismount_squad()
@@ -684,6 +689,7 @@ func save_game(path_name: String = SAVE_PATH) -> Error:
 				"fuel": truck.fuel_burnt,
 				"brake": truck.hand_brake,
 				"integrity": truck.integrity,
+				"harm": truck.harm.snapshot(truck),
 				"bullets": bullets,
 				"shells": shells,
 				"grenades": depot.projectiles.grenades.live,
@@ -751,6 +757,7 @@ func load_game(path_name: String = SAVE_PATH) -> Error:
 	truck.rpm = state["rpm"]
 	truck.fuel_burnt = state["fuel"]
 	truck.integrity = state.get("integrity", 100.0)
+	truck.harm.restore(truck, state.get("harm", {}))
 	truck.hand_brake = state["brake"]
 	truck._parked = Vector3.INF
 	player.stand_up((state["player"] as Transform3D).origin)

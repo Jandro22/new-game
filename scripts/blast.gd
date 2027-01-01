@@ -68,6 +68,7 @@ static func _vehicles(
 		if amount < 1.0:
 			continue
 		truck.damage(amount)
+		truck.harm.blast(truck, truck.to_local(at), amount)
 		# What gets through the body finds those inside.
 		for child: Node in truck.get_children():
 			var rider: Soldier = child as Soldier

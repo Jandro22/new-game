@@ -47,6 +47,18 @@ const STEER_RATE: float = 0.7
 ## Sideways acceleration the driver will ask for, which limits steering at speed.
 const MOST_LATERAL: float = 4.5
 const FRICTION: Dictionary[StringName, float] = {&"concrete": 0.85, &"dirt": 0.6}
+## The transfer case's low gearing, and when the driver takes it: slow, pulling, and uphill.
+const LOW_RANGE: float = 2.1
+const LOW_BELOW: float = 4.0
+const LOW_GRADE: float = 0.05
+## What an open differential still passes to the gripping wheel when the other spins, in Nm.
+const DIFF_DRAG: float = 180.0
+## A flat keeps this share of grip, has this radius, and rolls this many times harder.
+const FLAT_GRIP: float = 0.55
+const FLAT_RADIUS: float = 0.42
+const FLAT_ROLLING: float = 9.0
+## Bodywork is sheet steel this thick, whatever its box measures.
+const SHEET: float = 0.002
 ## Kilograms of fuel for each joule at the crank, at 210 g a kWh.
 const FUEL_PER_JOULE: float = 0.21 / 3.6e6
 
@@ -61,6 +73,10 @@ class Wheel:
 	var turned: float = 0.0
 	var load: float = 0.0
 	var visual: Node3D
+	var flat: bool = false
+	## Torque from the differential this tick, and what the tyre could hold last tick.
+	var drive: float = 0.0
+	var holds: float = 0.0
 
 
 ## -1 to 1. Steering is positive to the left, and negative throttle brakes, then reverses.
@@ -73,6 +89,13 @@ var passengers: int = 0:
 		mass = EMPTY_MASS + value * SOLDIER_MASS
 ## 100 whole, 0 knocked out.
 var integrity: float = 100.0
+var harm: TruckDamage = TruckDamage.new()
+## Set while the player is at the wheel.
+var player_drives: bool = false
+## Low gearing with the differentials locked.
+var low_range: bool = false
+## The friction of what is under the wheels.
+var surface_grip: float = 0.85
 var gear: int = 0
 var rpm: float = IDLE_RPM
 var fuel_burnt: float = 0.0
@@ -126,11 +149,26 @@ func knocked_out() -> bool:
 	return integrity <= 0.0
 
 
+## Cannot move under its own power again without help.
+func immobile() -> bool:
+	return knocked_out() or harm.engine <= 0.0 or harm.starved()
+
+
 ## How hard a burst at a point in the world would hit.
 func blast_damage(at: Vector3, kind: Ordnance.Kind) -> float:
 	var local: Vector3 = to_local(at)
 	var gap: float = local.distance_to(local.clamp(BODY.position, BODY.end))
 	return BLAST[kind] / (1.0 + pow(gap / 1.5, 2.0))
+
+
+## A round has flown between two places in the world, having been fired from `origin`.
+func round_passed(from: Vector3, to: Vector3, origin: Vector3, speed: float) -> void:
+	if from.distance_squared_to(global_position) > 400.0:
+		return
+	# Its own riders firing out do not shoot it to pieces.
+	if BODY.has_point(to_local(origin)):
+		return
+	harm.strike(self, to_local(from), to_local(to), speed)
 
 
 func damage(amount: float) -> void:
@@ -166,6 +204,7 @@ func seats() -> Array[Node3D]:
 
 
 func _physics_process(delta: float) -> void:
+	harm.step(self, delta)
 	if freeze:
 		return
 	var forward: float = speed()
@@ -173,18 +212,57 @@ func _physics_process(delta: float) -> void:
 		MAX_STEER, atan(WHEELBASE * MOST_LATERAL / maxf(forward * forward, 1.0))
 	)
 	_steer = move_toward(_steer, clampf(steering, -1.0, 1.0) * limit, STEER_RATE * delta)
-	if knocked_out():
+	if immobile():
 		throttle = 0.0
 		hand_brake = true
 	var brake: float = _pedals(forward, delta)
-	var torque: float = _engine(delta) / wheels.size()
-	torque *= 0.0 if knocked_out() else clampf(integrity / HURT_BELOW, 0.4, 1.0)
+	var grade: float = absf(global_basis.z.y)
+	low_range = (
+		absf(forward) < LOW_BELOW * (1.5 if low_range else 1.0)
+		and absf(throttle) > 0.4
+		and grade > LOW_GRADE
+	)
+	var torque: float = _engine(delta)
+	var health: float = minf(integrity / HURT_BELOW, harm.engine / 100.0)
+	torque *= 0.0 if immobile() else clampf(health, 0.25, 1.0)
+	_share_torque(torque)
 	var grounded: int = 0
 	for i: int in wheels.size():
-		grounded += int(_turn_wheel(i, torque, brake, delta))
+		grounded += int(_turn_wheel(i, wheels[i].drive, brake, delta))
 	var velocity: Vector3 = linear_velocity
 	apply_central_force(-velocity.normalized() * Tyre.drag(velocity.length(), DRAG_AREA))
 	_hold(grounded)
+
+
+## Splits the drive between three axles and their differentials. Open, both wheels of an axle get
+## what the weaker one can hold and the rest spins it; locked, the gripping wheel takes it.
+func _share_torque(total: float) -> void:
+	var each: float = total / AXLES.size()
+	for axle: int in AXLES.size():
+		var left: Wheel = wheels[axle * 2]
+		var right: Wheel = wheels[axle * 2 + 1]
+		left.drive = each * 0.5
+		right.drive = each * 0.5
+		if low_range:
+			var held: float = left.holds + right.holds
+			if held > 0.0:
+				left.drive = each * left.holds / held
+				right.drive = each * right.holds / held
+			var together: float = (left.spin + right.spin) * 0.5
+			left.spin = together
+			right.spin = together
+			continue
+		var limit: float = minf(left.holds, right.holds) + DIFF_DRAG
+		if absf(each) * 0.5 > limit:
+			var strong: Wheel = left if left.holds >= right.holds else right
+			var weak: Wheel = right if strong == left else left
+			strong.drive = signf(each) * limit
+			weak.drive = each - strong.drive
+
+
+func _ratio() -> float:
+	var ratio: float = (REVERSE if gear == -1 else GEARS[gear]) * FINAL
+	return ratio * (LOW_RANGE if low_range else 1.0)
 
 
 ## Works out braking from the pedals, and when to go into reverse.
@@ -204,7 +282,7 @@ func _pedals(forward: float, delta: float) -> float:
 
 ## Engine and automatic gearbox. Returns the torque on all wheels together.
 func _engine(delta: float) -> float:
-	var ratio: float = (REVERSE if gear == -1 else GEARS[gear]) * FINAL
+	var ratio: float = _ratio()
 	var turning: float = 0.0
 	for wheel: Wheel in wheels:
 		turning += wheel.spin / wheels.size()
@@ -236,15 +314,21 @@ func _turn_wheel(i: int, torque: float, brake: float, delta: float) -> bool:
 	var wheel: Wheel = wheels[i]
 	var up: Vector3 = global_basis.y
 	var top: Vector3 = to_global(wheel.at)
-	var reach: float = REST + WHEEL_RADIUS
+	var radius: float = FLAT_RADIUS if wheel.flat else WHEEL_RADIUS
+	var reach: float = REST + radius
 	var query: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(
 		top, top - up * reach, collision_mask, [get_rid()]
 	)
 	var hit: Dictionary = get_world_3d().direct_space_state.intersect_ray(query)
 	wheel.load = 0.0
 	wheel.pressed = 0.0
-	var turn: float = _steer if wheel.steered else 0.0
-	var ratio: float = absf(REVERSE if gear == -1 else GEARS[gear]) * FINAL
+	wheel.holds = 0.0
+	var turn: float = 0.0
+	if wheel.steered:
+		# Ackermann: the inside wheel turns more, so both roll about the same point.
+		var lock: float = tan(_steer)
+		turn = atan2(WHEELBASE * lock, WHEELBASE + wheel.at.x * lock)
+	var ratio: float = absf(_ratio())
 	var inertia: float = WHEEL_INERTIA + ENGINE_INERTIA * ratio * ratio / wheels.size()
 	var held: float = brake * BRAKE_TORQUE
 	if hand_brake and not wheel.steered:
@@ -267,9 +351,12 @@ func _turn_wheel(i: int, torque: float, brake: float, delta: float) -> bool:
 		var right: Vector3 = ahead.cross(normal)
 		var material: StringName = (hit["collider"] as Object).get_meta(&"material", &"concrete")
 		var slip: Vector2 = Vector2(point_speed.dot(ahead), point_speed.dot(right))
-		var grip: Vector2 = _tyre(
-			wheel, slip, FRICTION.get(material, 0.8), torque, held, inertia, delta
-		)
+		var ground: float = FRICTION.get(material, 0.8)
+		surface_grip = lerpf(surface_grip, ground, 0.05)
+		var friction: float = ground * Tyre.load_factor(wheel.load)
+		friction *= FLAT_GRIP if wheel.flat else 1.0
+		wheel.holds = friction * wheel.load * radius
+		var grip: Vector2 = _tyre(wheel, slip, friction, torque, held, inertia, delta)
 		apply_force(ahead * grip.x + right * grip.y, arm)
 	else:
 		wheel.spin += torque / inertia * delta
@@ -277,6 +364,7 @@ func _turn_wheel(i: int, torque: float, brake: float, delta: float) -> bool:
 	wheel.turned = wrapf(wheel.turned + wheel.spin * delta, 0.0, TAU)
 	wheel.visual.position = wheel.at + Vector3.DOWN * (REST - maxf(wheel.pressed, 0.0))
 	wheel.visual.rotation = Vector3(-wheel.turned, turn, 0.0)
+	wheel.visual.scale = Vector3(1.0, 0.76, 0.76) if wheel.flat else Vector3.ONE
 	return not hit.is_empty()
 
 
@@ -292,15 +380,15 @@ func _tyre(
 	delta: float
 ) -> Vector2:
 	var base: float = maxf(absf(slip.x), 2.0)
-	var slope: float = friction * wheel.load * 15.0 * WHEEL_RADIUS / base
-	var now: float = Tyre.grip((wheel.spin * WHEEL_RADIUS - slip.x) / base, friction) * wheel.load
-	var rolling: float = ROLLING * wheel.load * WHEEL_RADIUS * clampf(wheel.spin, -1.0, 1.0)
-	var change: float = (torque - now * WHEEL_RADIUS - rolling) * delta
-	wheel.spin += change / (inertia + slope * WHEEL_RADIUS * delta)
-	wheel.spin = move_toward(
-		wheel.spin, 0.0, held * delta / (inertia + slope * WHEEL_RADIUS * delta)
-	)
-	var ahead: float = Tyre.grip((wheel.spin * WHEEL_RADIUS - slip.x) / base, friction)
+	var radius: float = FLAT_RADIUS if wheel.flat else WHEEL_RADIUS
+	var slope: float = friction * wheel.load * 15.0 * radius / base
+	var now: float = Tyre.grip((wheel.spin * radius - slip.x) / base, friction) * wheel.load
+	var rolling: float = ROLLING * wheel.load * radius * clampf(wheel.spin, -1.0, 1.0)
+	rolling *= FLAT_ROLLING if wheel.flat else 1.0
+	var change: float = (torque - now * radius - rolling) * delta
+	wheel.spin += change / (inertia + slope * radius * delta)
+	wheel.spin = move_toward(wheel.spin, 0.0, held * delta / (inertia + slope * radius * delta))
+	var ahead: float = Tyre.grip((wheel.spin * radius - slip.x) / base, friction)
 	var angle: float = atan2(slip.y, maxf(absf(slip.x), 1.0))
 	var aside: float = -Tyre.grip(angle, friction)
 	var push: Vector2 = Vector2(ahead, aside) * wheel.load
@@ -341,6 +429,9 @@ func _part(part_name: String, size: Vector3, at: Vector3, color: Color) -> void:
 	var collider: CollisionShape3D = CollisionShape3D.new()
 	collider.shape = shape
 	collider.position = at
+	# Panels stop little; the chassis, floors and engine are the boxes' real thickness.
+	if part_name in ["CabFront", "CabBack", "CabRoof", "Tailgate", "Side", "CabDoor"]:
+		collider.set_meta(&"thickness", SHEET)
 	add_child(collider)
 
 
