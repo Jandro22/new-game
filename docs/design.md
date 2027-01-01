@@ -33,7 +33,9 @@ A singleplayer RTS/FPS: a huge war with the feel of an MMOFPS such as PlanetSide
 | Transport | A physical, grounded troop truck comes first, with a placeholder model until Blender |
 | Base types | Rail depot and industry, urban block, hill fort or outpost, airfield or open plant |
 | First continent | 24 bases spread over all 512 km, and a landing zone for each of three factions |
-| Travel | No fast travel. Every trip is made in a vehicle, at its real speed, from the landing zone |
+| Travel | No teleporting. Every trip is made in a vehicle from the landing zone. You can sleep on the way ("wake me when we get there", or after some hours), and the war runs on meanwhile |
+| Size | The continent stays 512 km across |
+| Red's peninsula | Kept: Red has no road out, so its fleet has more landing craft and planes and fewer trucks |
 
 ## Continent
 Grown from a seed, in order. `tools/grow_continent.gd -- <seed>` saves a map to `.screenshots/`.
@@ -56,11 +58,47 @@ Trips from the first landing zone on seed 5, one way, in hours and minutes:
 | Sea | 0:54 | 9:25 | 29:19 |
 | Air | 0:30 | 2:12 | 4:52 |
 
-Flights assume a faction may use every airfield. Once bases change hands, it can only use those it holds.
+Those flights assume every airfield is open. In the war below, planes use only airfields their side holds.
 
-Not built yet: switchbacks and road shapes on fine tiles, stamping roads into the ground, sediment, convoys,
-bases on the map, and streaming. Godot's positions lose precision far from the origin, so streamed ground needs
-its own local origin.
+Growing takes 15 s, so the game loads a saved continent from `assets/continent/`. Run the grow tool again after
+changing terrain, hubs or transport.
+
+## Supply
+`supply_net.gd` holds every direct trip between nodes. `war.gd` runs the war on it by events: two weeks take
+under a second.
+
+- **Vehicles are finite and real.** Each is somewhere, or on its way. Losses are not replaced yet.
+- **Bays.** Each base handles only so many vehicles at once; the rest queue.
+- **Orders.** A base reorders when stock falls below demand x (lead time + 24 h). The cheapest vehicle worth filling
+  that arrives in time goes; planes are for emergencies.
+- **Fuel** is paid by the base that sends, for distance and for height climbed.
+- **Capture.** Enemy forts close their pass. Planes divert to the nearest friendly airfield; the rest turn back.
+- **Landing craft** can unload on a bare shore, slowly, and carry a truck convoy across.
+
+`tools/audit_war.gd` compares the factions. On seed 5 after 14 days:
+
+| | Blue | Red | Violet |
+|---|---:|---:|---:|
+| First base | 2:54 | 11:32 | 3:32 |
+| Bases taken | 9 | 5 | 10 |
+| Could sustain to the middle, t/h | 187 | 155 | 205 |
+
+Red is slower to start but carries 83% of what Blue can, and no five losses found cut it off. Nobody attacks
+anybody yet: factions only take empty bases, and the front then stands still.
+
+## Roads on the ground
+`road_shape.gd` turns each 2 km link into a real road when someone comes near. A search over position, heading and
+height picks between going round, hairpins, bridges and tunnels; grades stay near 8%. `road_net.gd` cuts the
+ground to it at 34 degrees, `rivers.gd` cuts channels and flood plains, and `landscape.gd` builds it all on worker
+threads around the truck.
+
+## The truck
+`truck.gd`: 10 t, six driven wheels, each a spring and damper with a Pacejka tyre, a diesel torque curve, five gears,
+brakes and air drag. A driver follows the road, or you take the wheel. Twelve can ride and shoot from the back.
+F1 reaches it, or open `scenes/road_trip.tscn`.
+
+Not built yet: riding boats, ships and planes, other soldiers in the truck, ambushes, per-soldier records, attacks
+on held bases, sediment, base layouts at the end of the road.
 
 ## Technical direction (proposed)
 - **Layered simulation.** Only the area around the player is fully simulated (physics, per-soldier AI). Farther out, squads are simplified. The rest of the front is a strategic simulation with no scene nodes. Fighters move between layers without visible popping.
@@ -85,7 +123,7 @@ defend, infantry only, with room for vehicles later.
 - One small base can be attacked, captured and held.
 
 ## Open
-- How hours of travel fit a play session, and where the dead come back without teleporting.
+- Where the dead come back without teleporting.
 - Name, factions and their asymmetry.
 - Art pipeline (Blender, sculpting, art direction).
 - Mobility tools: sprint slide is in as a trial; jump jets and mantling are undecided.

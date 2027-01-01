@@ -1,0 +1,249 @@
+class_name RoadTrip
+extends Arena
+## The trip to the front: a truck on the real continent, on the war's own clock. Ride in the back,
+## take the wheel, get out and walk, or sleep until you are woken.
+
+## The war has been going this long when you deploy.
+const BEGUN: float = 5.0 * War.DAY
+const FADE: float = 1.2
+## Roads ahead that the driver knows, in stretches between grid points.
+const KNOWN: int = 3
+## The scene's zero point moves with the truck once it is this far away.
+const DRIFT: float = 4000.0
+const BOARD_REACH: float = 5.0
+
+var continent: Continent = Continent.open()
+var war: War = War.start(SupplyNet.build(continent))
+var passage: Passage
+var truck: Truck = Truck.new()
+var driver: TruckDriver = TruckDriver.new()
+var landscape: Landscape = Landscape.new()
+var hud: RideHud = RideHud.new()
+## 0 is the wheel, the rest are in the back, and -1 is on foot.
+var seat: int = 1
+
+var _stretch: int = 0
+## Points of the driver's line at which each known stretch ends.
+var _ends: PackedInt32Array = PackedInt32Array()
+var _settled: bool = false
+var _asleep: bool = false
+var _told: bool = false
+
+
+func _build() -> void:
+	war.advance(BEGUN)
+	passage = Passage.plan(war, continent, 0, 0, _pick_target())
+	landscape.name = "Landscape"
+	landscape.roads = RoadNet.on(continent)
+	add_child(landscape)
+	truck.name = "Truck"
+	truck.passengers = Truck.SEATS
+	truck.freeze = true
+	add_child(truck)
+	hud.name = "RideHud"
+	hud.sleep_chosen.connect(_sleep)
+	add_child(hud)
+	player.ready.connect(_take_seat.bind(seat), CONNECT_ONE_SHOT)
+	_go_to_passage()
+
+
+func _build_environment() -> void:
+	super()
+	var world: WorldEnvironment = get_node("World")
+	world.environment.ssao_enabled = false
+	world.environment.fog_enabled = true
+	world.environment.fog_light_color = Color(0.66, 0.72, 0.78)
+	world.environment.fog_density = 0.00025
+	world.environment.fog_sky_affect = 0.2
+	(get_node("Sun") as DirectionalLight3D).directional_shadow_max_distance = 220.0
+
+
+## The friendly base that takes longest to reach by road within a day's drive.
+func _pick_target() -> int:
+	var best: int = -1
+	var longest: float = 0.0
+	for node: int in range(Theatre.FACTIONS, war.bases.size()):
+		if war.bases[node].faction != 0:
+			continue
+		var time: float = 0.0
+		for trip: SupplyNet.Trip in war.route(0, Journey.Ride.TRUCK, 0, node):
+			time += trip.seconds()
+		if time > longest and time < 8.0 * War.HOUR:
+			longest = time
+			best = node
+	return best
+
+
+func _physics_process(delta: float) -> void:
+	if _asleep or not _settled:
+		return
+	war.advance(war.now + delta)
+	if seat == 0:
+		_steer_by_hand()
+	else:
+		driver.drive(truck)
+	_track()
+	if passage.has_arrived() and not _told:
+		_told = true
+		hud.say("You have reached %s." % war.net.name_of(passage.target), 10.0)
+
+
+func _process(_delta: float) -> void:
+	landscape.follow(truck.global_position if seat >= 0 else player.global_position)
+	if not _settled and landscape.is_ready(truck.global_position):
+		_settled = true
+		truck.freeze = false
+	_show_status()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if _asleep or hud.choosing or not _settled:
+		return
+	if event.is_action_pressed(&"board"):
+		if seat >= 0:
+			_get_out()
+		elif player.global_position.distance_to(truck.global_position) < BOARD_REACH:
+			_take_seat(1)
+	elif event.is_action_pressed(&"change_seat") and seat >= 0:
+		_take_seat(1 if seat == 0 else 0)
+	elif event.is_action_pressed(&"sleep") and seat >= 0 and not passage.has_arrived():
+		hud.choose_sleep()
+
+
+func _steer_by_hand() -> void:
+	if hud.choosing:
+		driver.drive(truck)
+		return
+	truck.throttle = Input.get_axis(&"move_back", &"move_forward")
+	truck.steering = Input.get_axis(&"move_right", &"move_left")
+	truck.hand_brake = Input.is_action_pressed(&"jump")
+	# The driver's place on the line is kept up for the clock, and for whoever takes over.
+	driver.follow(truck.global_position)
+
+
+func _take_seat(number: int) -> void:
+	seat = number
+	player.sit(truck.seats()[number], number > 0)
+
+
+func _get_out() -> void:
+	if truck.linear_velocity.length() > 3.0:
+		hud.say("The truck is moving too fast to get out.", 2.5)
+		return
+	seat = -1
+	player.stand_up(truck.to_global(Vector3(0.0, 1.0, 5.5)))
+
+
+## Keeps the journey, the driver's line and the scene's zero point up with the truck.
+func _track() -> void:
+	if passage.has_arrived():
+		return
+	var known: int = 0
+	while known < _ends.size() - 1 and driver.reached >= _ends[known]:
+		known += 1
+	var start: int = 0 if known == 0 else _ends[known - 1]
+	var share: float = float(driver.reached - start) / maxi(_ends[known] - start, 1)
+	if known == _ends.size() - 1 and driver.metres_left() < 25.0:
+		share = 1.0
+	passage.move_to(_stretch + known, share)
+	if known > 0 and _stretch + _ends.size() < passage.chain.size() - 1:
+		_draw_line(_stretch + known)
+	if truck.global_position.length() > DRIFT + truck.global_position.y:
+		_recentre()
+
+
+func _recentre() -> void:
+	var by: Vector3 = Vector3(truck.global_position.x, 0.0, truck.global_position.z)
+	by = (by / Landscape.CHUNK).floor() * Landscape.CHUNK
+	landscape.shift(by)
+	for body: Node3D in [truck, player]:
+		body.global_position -= by
+		body.reset_physics_interpolation()
+	for i: int in driver.line.size():
+		driver.line[i] -= by
+
+
+## Gives the driver the road from a stretch of the journey onward.
+func _draw_line(stretch: int) -> void:
+	_stretch = stretch
+	_ends = PackedInt32Array()
+	var last: int = mini(stretch + KNOWN, passage.chain.size() - 1)
+	var line: PackedVector3Array = PackedVector3Array()
+	for i: int in range(stretch, last):
+		var part: PackedVector3Array = landscape.roads.line(
+			passage.chain.slice(i, i + 2), landscape.origin
+		)
+		if not line.is_empty():
+			part.remove_at(0)
+		line.append_array(part)
+		_ends.append(line.size() - 1)
+	driver.set_line(line, truck.global_position)
+	# Shape the next road before anyone needs it.
+	if last < passage.chain.size() - 1:
+		landscape.prepare(passage.chain[last], passage.chain[last + 1])
+
+
+## Puts the truck where the journey says it is, facing along the road.
+func _go_to_passage() -> void:
+	_settled = false
+	truck.freeze = true
+	var at: Vector2 = passage.place()
+	var stretch: int = int(at.x)
+	landscape.move_to(landscape.roads.place(passage.chain[stretch]))
+	_draw_line(stretch)
+	var i: int = clampi(roundi(_ends[0] * at.y), 2, driver.line.size() - 4)
+	if i > _ends[0] - 4 and _ends.size() == 1:
+		i = _ends[0] - 4
+	var along: Vector3 = (driver.line[i + 1] - driver.line[i]).normalized()
+	var spot: Vector3 = driver.line[i] + along.cross(Vector3.UP) * TruckDriver.LANE
+	truck.transform = Transform3D(Basis.looking_at(along), spot + Vector3.UP * 0.35)
+	truck.linear_velocity = Vector3.ZERO
+	truck.angular_velocity = Vector3.ZERO
+	for wheel: Truck.Wheel in truck.wheels:
+		wheel.spin = 0.0
+	truck.reset_physics_interpolation()
+	driver.set_line(driver.line, truck.position)
+
+
+## Someone else drives while you sleep.
+func _sleep(seconds: float) -> void:
+	if seat == 0:
+		_take_seat(1)
+	_asleep = true
+	await _fade(1.0)
+	var why: Passage.Wake = passage.sleep(seconds)
+	_go_to_passage()
+	while not landscape.is_ready(truck.global_position):
+		await get_tree().process_frame
+	_asleep = false
+	_take_seat(seat)
+	_told = why == Passage.Wake.ARRIVED
+	hud.say("%s\n%s" % [Passage.WAKE_TEXT[why], passage.clock()], 6.0)
+	await _fade(0.0)
+
+
+func _fade(to: float) -> void:
+	var tween: Tween = create_tween()
+	tween.tween_method(hud.set_dark, 1.0 - to, to, FADE)
+	await tween.finished
+
+
+func _show_status() -> void:
+	var gear: String = "R" if truck.gear == -1 else str(truck.gear + 1)
+	(
+		hud
+		. show_status(
+			(
+				"%s\nTo %s\nAbout %s left\n%.0f km/h   gear %s   %.0f rpm%s"
+				% [
+					passage.clock(),
+					war.net.name_of(passage.target),
+					Journey.clock(passage.seconds_left()),
+					absf(truck.speed()) * 3.6,
+					gear,
+					truck.rpm,
+					"" if _settled else "\nLoading the road",
+				]
+			)
+		)
+	)

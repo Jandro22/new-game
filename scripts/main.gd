@@ -1,5 +1,5 @@
 extends Node
-## Starts in the skirmish; F1 swaps with the test range.
+## Starts in the skirmish. F1 goes on to the test range, then the truck ride, then back.
 
 var _area: Arena
 
@@ -14,6 +14,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if _area is Skirmish:
 		_load(TestRange.new(), "TestRange")
+	elif _area is TestRange:
+		_load(RoadTrip.new(), "RoadTrip")
 	else:
 		_load(Skirmish.new(), "Skirmish")
 

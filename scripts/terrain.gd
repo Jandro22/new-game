@@ -189,6 +189,12 @@ static func restore(data: Dictionary) -> Terrain:
 	return land
 
 
+## The grid point nearest a place.
+func point_at(at: Vector2) -> int:
+	var cell: Vector2i = Vector2i((at / spacing + Vector2.ONE * (side - 1) * 0.5).round())
+	return cell.x + cell.y * side
+
+
 func _seed_detail(from_seed: int) -> void:
 	seed_value = from_seed
 	_detail.seed = from_seed + 7

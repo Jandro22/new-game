@@ -12,7 +12,7 @@ const HELP: String = (
 	+ "WASD move   Shift sprint   Space jump\n"
 	+ "Ctrl/C crouch (while sprinting: slide)\n"
 	+ "Left fire   Right aim   R reload\n"
-	+ "F1 switch between skirmish and test range"
+	+ "F1 next area: skirmish, test range, truck ride"
 )
 
 var _player: Player

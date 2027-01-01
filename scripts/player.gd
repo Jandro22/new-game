@@ -32,6 +32,11 @@ var spawn_point: Vector3 = Vector3.ZERO
 var chest_marker: Node3D = Node3D.new()
 var head_marker: Node3D = Node3D.new()
 
+## The seat being ridden in, if any, and whether its rider has hands free to shoot.
+var seat: Node3D = null
+var hands_free: bool = true
+
+var _seat_yaw: float = 0.0
 var _coyote: float = 0.0
 var _buffered_jump: float = 0.0
 var _swallow_fire: bool = false
@@ -88,6 +93,37 @@ func _unhandled_input(event: InputEvent) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
+## Sits down in a vehicle. The soldier then goes wherever the seat goes.
+func sit(where: Node3D, can_shoot: bool) -> void:
+	if seat == null:
+		yaw = where.global_rotation.y
+	seat = where
+	hands_free = can_shoot
+	_seat_yaw = where.global_rotation.y
+	_collider.disabled = true
+	sliding = false
+	aiming = false
+	_view.visible = can_shoot
+	_follow_seat()
+	reset_physics_interpolation()
+
+
+func stand_up(at: Vector3) -> void:
+	seat = null
+	hands_free = true
+	_collider.disabled = false
+	_view.visible = true
+	global_position = at
+	velocity = Vector3.ZERO
+	reset_physics_interpolation()
+
+
+func _follow_seat() -> void:
+	global_position = seat.global_position - Vector3.UP * 0.35
+	yaw += angle_difference(_seat_yaw, seat.global_rotation.y)
+	_seat_yaw = seat.global_rotation.y
+
+
 func is_alive() -> bool:
 	return health > 0.0
 
@@ -118,6 +154,12 @@ func _physics_process(delta: float) -> void:
 		health = minf(health + REGEN_RATE * delta, MAX_HEALTH)
 	chest_marker.position.y = _capsule.height * 0.7
 	head_marker.position.y = _capsule.height - EYE_BELOW_TOP
+	if seat != null:
+		_follow_seat()
+		aiming = hands_free and Input.is_action_pressed(&"aim")
+		if hands_free:
+			_update_weapon(delta)
+		return
 	var input: Vector2 = Input.get_vector(
 		&"move_left", &"move_right", &"move_forward", &"move_back"
 	)
