@@ -12,6 +12,12 @@ const APART: int = 3
 ## Routes have to meet at their ends, so this much around each end is not claimed.
 const END_LENGTH: float = 6.0
 
+## Optional: takes two neighbouring points and returns true if something stands between them.
+var blocked: Callable
+
+var shortest: float = 0.0
+var _sheltered: Dictionary[int, bool] = {}
+
 var _astar: AStar3D = AStar3D.new()
 var _columns: Dictionary[Vector2i, PackedInt64Array] = {}
 
@@ -24,32 +30,75 @@ func add(point: Vector3) -> void:
 	for x: int in [-1, 0, 1]:
 		for z: int in [-1, 0, 1]:
 			for other: int in _columns.get(cell + Vector2i(x, z), PackedInt64Array()):
-				if absf(_astar.get_point_position(other).y - point.y) <= MAX_RISE:
+				var beside: Vector3 = _astar.get_point_position(other)
+				var clear: bool = not blocked.is_valid() or not blocked.call(point, beside)
+				if absf(beside.y - point.y) <= MAX_RISE and clear:
 					_astar.connect_points(id, other)
 	var column: PackedInt64Array = _columns.get(cell, PackedInt64Array())
 	column.append(id)
 	_columns[cell] = column
 
 
-## Up to ROUTES_WANTED routes that share no ground between their ends, shortest first.
-## Empty if there is no way.
-func routes(from: Vector3, to: Vector3) -> Array[PackedVector3Array]:
-	var found: Array[PackedVector3Array] = []
-	if _astar.get_point_count() == 0:
-		return found
-	for id: int in _astar.get_point_ids():
+## Index usable cover once for the whole plan.
+func prefer_cover(points: Array[Vector3], reach: float) -> void:
+	_sheltered.clear()
+	var radius: int = ceili(reach)
+	for point: Vector3 in points:
+		var centre := Vector2i(floori(point.x), floori(point.z))
+		for x: int in range(-radius, radius + 1):
+			for z: int in range(-radius, radius + 1):
+				for id: int in _columns.get(centre + Vector2i(x, z), PackedInt64Array()):
+					if point.distance_to(_astar.get_point_position(id)) <= reach:
+						_sheltered[id] = true
+
+
+## Try each flank first. A greedy shortest path can close both alternatives.
+func routes(from: Vector3, to: Vector3, target_gap: float = 0.0) -> Array[PackedVector3Array]:
+	var best: Array[PackedVector3Array] = []
+	var ids := _astar.get_point_ids()
+	if ids.is_empty():
+		return best
+	for id: int in ids:
 		_astar.set_point_disabled(id, false)
-	var start: int = _astar.get_closest_point(from)
-	var end: int = _astar.get_closest_point(to)
-	while found.size() < ROUTES_WANTED:
-		var route: PackedVector3Array = _astar.get_point_path(start, end)
-		if route.is_empty() or (found and length_of(route) > length_of(found[0]) * MAX_DETOUR):
+		_astar.set_point_weight_scale(id, 1.0)
+	var start := _astar.get_closest_point(from)
+	var end := _astar.get_closest_point(to)
+	shortest = length_of(_astar.get_point_path(start, end))
+	var lateral := (to - from).cross(Vector3.UP).normalized()
+	var least_gap := INF
+	for bias: float in [0.0, -1.0, 1.0, -2.0, 2.0]:
+		var found: Array[PackedVector3Array] = []
+		var gap := 0.0
+		for id: int in ids:
+			_astar.set_point_disabled(id, false)
+		while found.size() < ROUTES_WANTED:
+			for id: int in ids:
+				var cost := 1.0 if _sheltered.is_empty() or _sheltered.has(id) else 2.5
+				if found.is_empty() and bias != 0:
+					var offset := lateral.dot(_astar.get_point_position(id) - from)
+					cost += maxf(0.0, 1.0 - offset * signf(bias) / 16.0) * absf(bias)
+				_astar.set_point_weight_scale(id, cost)
+			var route := _astar.get_point_path(start, end)
+			if length_of(route) > shortest * MAX_DETOUR:
+				for id: int in ids:
+					_astar.set_point_weight_scale(id, 1.0)
+				route = _astar.get_point_path(start, end)
+			if route.is_empty() or length_of(route) > shortest * MAX_DETOUR:
+				break
+			found.append(route)
+			var run := 0.0
+			for i: int in range(1, route.size()):
+				var id := _astar.get_closest_point(route[i])
+				run = 0.0 if _sheltered.has(id) else run + route[i].distance_to(route[i - 1])
+				gap = maxf(run, gap)
+			if not _claim(route):
+				break
+		if found.size() > best.size() or (found.size() == best.size() and gap < least_gap):
+			best = found
+			least_gap = gap
+		if _sheltered.is_empty() or (best.size() == ROUTES_WANTED and least_gap <= target_gap):
 			break
-		found.append(route)
-		# A route too short to claim anything would only be found again.
-		if not _claim(route):
-			break
-	return found
+	return best
 
 
 static func length_of(route: PackedVector3Array) -> float:
@@ -121,7 +170,10 @@ func _close(point: Vector3, centre: Vector3, keep: float) -> void:
 	for x: int in range(-APART, APART + 1):
 		for z: int in range(-APART, APART + 1):
 			for id: int in _columns.get(cell + Vector2i(x, z), PackedInt64Array()):
-				if _flat_distance(_astar.get_point_position(id), centre) > keep:
+				if (
+					absf(_astar.get_point_position(id).y - point.y) < 1.75
+					and _flat_distance(_astar.get_point_position(id), centre) > keep
+				):
 					_astar.set_point_disabled(id, true)
 
 
@@ -140,7 +192,10 @@ func _claim(route: PackedVector3Array) -> bool:
 		for x: int in range(-APART, APART + 1):
 			for z: int in range(-APART, APART + 1):
 				for id: int in _columns.get(cell + Vector2i(x, z), PackedInt64Array()):
-					if not _near_end(_astar.get_point_position(id), route):
+					if (
+						absf(_astar.get_point_position(id).y - point.y) < 1.75
+						and not _near_end(_astar.get_point_position(id), route)
+					):
 						_astar.set_point_disabled(id, true)
 	return claimed
 
@@ -150,3 +205,10 @@ static func _near_end(point: Vector3, route: PackedVector3Array) -> bool:
 		point.distance_to(route[0]) < END_LENGTH
 		or point.distance_to(route[route.size() - 1]) < END_LENGTH
 	)
+
+
+func sheltered_points() -> Dictionary:
+	var result: Dictionary = {}
+	for id: int in _sheltered:
+		result[_astar.get_point_position(id)] = true
+	return result

@@ -8,6 +8,7 @@ const STOREY: float = 3.0
 const SNAP: float = 0.25
 const TEAMS: Array[String] = ["blue", "red"]
 
+var boundary := PackedVector2Array()
 var ground: Vector2 = Vector2.ZERO
 ## Indexed by team.
 var spawns: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
@@ -24,6 +25,22 @@ class Placement:
 	var module: String
 	var at: Vector3
 	var turn: int = 0
+	var span := 0.0
+	var depth := 0.0
+	var yaw := 0.0
+
+	func pieces(kit: Kit) -> Array[Kit.Piece]:
+		var result := kit.pieces(module, at, turn)
+		if span > 0:
+			var p: Kit.Piece = result[0]
+			p.size.x = span
+			if depth > 0:
+				p.size.z = depth
+			p.yaw = yaw
+			p.segment = true
+			if p.ramp:
+				p.at = at + Basis(Vector3.UP, yaw) * Vector3(0.0, 0.0, p.size.z * 0.5)
+		return result
 
 
 ## A place to be fought over.
@@ -58,18 +75,24 @@ static func parse(text: String, kit: Kit) -> Layout:
 
 ## Takes in one line. Returns what is wrong with it, or nothing.
 func _read(words: PackedStringArray, kit: Kit, spawned: Dictionary[int, bool]) -> String:
+	var problem: String = ""
 	match words[0]:
+		"segment", "boundary":
+			problem = _segment(words, kit) if words[0] == "segment" else _boundary(words, kit)
+		"plate":
+			problem = _plate(words, kit)
 		"ground":
-			return _read_ground(words)
+			problem = _read_ground(words)
 		"spawn":
-			return _read_spawn(words, spawned)
+			problem = _read_spawn(words, spawned)
 		"objective":
-			return _read_objective(words)
+			problem = _read_objective(words)
 		"defender":
 			defender = TEAMS.find(words[1]) if words.size() == 2 else -1
-			return "" if defender >= 0 else "defender takes blue or red"
+			problem = "" if defender >= 0 else "defender takes blue or red"
 		_:
-			return _read_module(words, kit)
+			problem = _read_module(words, kit)
+	return problem
 
 
 func _read_ground(words: PackedStringArray) -> String:
@@ -102,17 +125,38 @@ func _read_module(words: PackedStringArray, kit: Kit) -> String:
 	var problem: String = _check_module(words, kit)
 	if not problem.is_empty():
 		return problem
-	var placement: Placement = Placement.new()
-	placement.module = words[0]
-	placement.at = _position(words, 1)
-	placement.turn = posmod(words[4].to_int(), 4) if words.size() == 5 else 0
-	placements.append(placement)
+	var count: Vector2i = Vector2i.ONE
+	if words[words.size() - 1].begins_with("*"):
+		count = _repeat(words[words.size() - 1])
+		words = words.slice(0, words.size() - 1)
+	var turn: int = posmod(words[4].to_int(), 4) if words.size() == 5 else 0
+	for x: int in count.x:
+		for z: int in count.y:
+			var placement: Placement = Placement.new()
+			placement.module = words[0]
+			placement.at = _position(words, 1) + Vector3(x, 0, z) * CELL
+			placement.turn = turn
+			placements.append(placement)
 	return ""
+
+
+## Reads `*across` or `*acrossxdown`: copies one cell apart toward +X and +Z. Zero means unreadable.
+static func _repeat(word: String) -> Vector2i:
+	var parts: PackedStringArray = word.trim_prefix("*").split("x")
+	var across: int = parts[0].to_int() if parts[0].is_valid_int() else 0
+	var down: int = 1
+	if parts.size() > 1:
+		down = parts[1].to_int() if parts.size() == 2 and parts[1].is_valid_int() else 0
+	return Vector2i(across, down) if across > 0 and down > 0 else Vector2i.ZERO
 
 
 static func _check_module(words: PackedStringArray, kit: Kit) -> String:
 	if not kit.has(words[0]):
 		return "unknown module '%s'" % words[0]
+	if words[words.size() - 1].begins_with("*"):
+		if _repeat(words[words.size() - 1]) == Vector2i.ZERO:
+			return "'%s' is not a repeat" % words[words.size() - 1]
+		words = words.slice(0, words.size() - 1)
 	if words.size() < 4 or words.size() > 5:
 		return "%s takes x level z and an optional turn" % words[0]
 	for i: int in range(1, words.size()):
@@ -131,3 +175,80 @@ static func _position(words: PackedStringArray, first: int) -> Vector3:
 		words[first + 1].to_float() * STOREY,
 		words[first + 2].to_float() * CELL
 	)
+
+
+static func segment_error(words: PackedStringArray) -> String:
+	if (
+		words.size() not in [6, 7]
+		or words[1] not in ["wall", "screen", "low_wall", "timber", "berm"]
+	):
+		return "segment takes kind x1 z1 x2 z2 [level]"
+	for i: int in range(2, words.size()):
+		if not words[i].is_valid_float() or not is_finite(words[i].to_float()):
+			return "invalid segment coordinate"
+	if (
+		Vector2(float(words[2]), float(words[3])).distance_to(
+			Vector2(float(words[4]), float(words[5]))
+		)
+		< 0.125
+	):
+		return "segment shorter than 0.5 m"
+	return ""
+
+
+func _segment(words: PackedStringArray, kit: Kit) -> String:
+	var problem := segment_error(words)
+	if problem != "":
+		return problem
+	if not kit.has(words[1]):
+		return "missing segment module"
+	var a := Vector2(float(words[2]), float(words[3])) * CELL
+	var b := Vector2(float(words[4]), float(words[5])) * CELL
+	var level := float(words[6]) if words.size() == 7 else 0.0
+	var mid := (a + b) * 0.5
+	var piece := Placement.new()
+	piece.module = words[1]
+	piece.at = Vector3(mid.x, level * STOREY, mid.y)
+	piece.span = a.distance_to(b)
+	piece.yaw = -(b - a).angle()
+	placements.append(piece)
+	return ""
+
+
+func _plate(words: PackedStringArray, kit: Kit) -> String:
+	if words.size() != 8:
+		return "plate takes module x level z w d yaw_deg"
+	if not kit.has(words[1]):
+		return "unknown module '%s'" % words[1]
+	for i: int in range(2, 8):
+		if not words[i].is_valid_float() or not is_finite(words[i].to_float()):
+			return "invalid plate value '%s'" % words[i]
+	var w: float = words[5].to_float() * CELL
+	var d: float = words[6].to_float() * CELL
+	if w <= 0.1 or d <= 0.1:
+		return "plate dimensions must be positive"
+	var piece := Placement.new()
+	piece.module = words[1]
+	piece.at = _position(words, 2)
+	piece.span = w
+	piece.depth = d
+	piece.yaw = deg_to_rad(words[7].to_float())
+	placements.append(piece)
+	return ""
+
+
+func _boundary(words: PackedStringArray, kit: Kit) -> String:
+	if not boundary.is_empty() or words.size() < 7 or words.size() % 2 == 0:
+		return "one boundary of at least three vertices required"
+	for i: int in range(1, words.size(), 2):
+		var j := i + 2 if i + 2 < words.size() else 1
+		var problem := _segment(
+			PackedStringArray(["segment", "berm", words[i], words[i + 1], words[j], words[j + 1]]),
+			kit
+		)
+		if problem != "":
+			return problem
+		boundary.append(Vector2(float(words[i]), float(words[i + 1])) * CELL)
+	if Geometry2D.triangulate_polygon(boundary).is_empty():
+		return "invalid boundary"
+	return ""

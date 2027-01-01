@@ -49,3 +49,10 @@ func test_ramps_meet_their_floor_in_every_direction() -> void:
 		assert_float(high.y).is_equal_approx(3.0, 0.001)
 		assert_float(low.y).is_equal_approx(0.0, 0.001)
 		assert_float(Vector2(low.x - piece.at.x, low.z - piece.at.z).length()).is_less(0.001)
+
+
+func test_a_repeat_fills_a_block_of_cells() -> void:
+	var layout: Layout = Layout.parse(HEAD + "mass 0.5 0 0.5 *3x2\nwall 0 0 0 *x", _kit)
+	assert_int(layout.placements.size()).is_equal(6)
+	assert_vector(layout.placements[5].at).is_equal(Vector3(10, 0, 6))
+	assert_array(layout.errors).is_equal(["line 5: '*x' is not a repeat"])

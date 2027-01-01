@@ -3,3 +3,5 @@
 reports/
 docs/api/
 .claude/settings.local.json
+# Compiled from the blueprint beside it.
+assets/layouts/drafts/*.layout

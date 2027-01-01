@@ -14,8 +14,10 @@ class Piece:
 	var material: StringName
 	## Box centre, or the foot of a ramp.
 	var at: Vector3
-	## Box size along the world axes. For a ramp: width, rise, run.
+	## Box size before the optional segment yaw. For a ramp: width, rise, run.
 	var size: Vector3
+	var yaw := 0.0
+	var segment := false
 	var turn: int = 0
 	var ramp: bool = false
 	var cover: bool = false
@@ -55,7 +57,7 @@ func pieces(module: String, origin: Vector3, turn: int) -> Array[Piece]:
 			piece.at = origin + facing * Vector3(0.0, 0.0, piece.size.z * 0.5)
 		else:
 			var size: Vector3 = _vector(entry["size"])
-			# Quarter turns keep boxes on the world axes, which cover points rely on.
+			# Legacy modules bake quarter turns into the box dimensions.
 			piece.size = Vector3(size.z, size.y, size.x) if turn % 2 != 0 else size
 			piece.at = origin + facing * _vector(entry["at"])
 		found.append(piece)

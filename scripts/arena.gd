@@ -80,17 +80,19 @@ func _ramp(
 	rise: float,
 	color: Color,
 	turn: int = 0,
-	width: float = 4.0
+	width: float = 4.0,
+	yaw_rad: float = NAN
 ) -> StaticBody3D:
 	var angle: float = atan2(rise, run)
 	var thickness: float = 0.4
 	# Placed so the top surface, not the middle of the slab, starts at the foot.
 	var center: Vector3 = Vector3(0.0, rise * 0.5, -run * 0.5)
 	center -= Vector3(0.0, cos(angle), sin(angle)) * thickness * 0.5
-	var facing: Basis = Basis(Vector3.UP, turn * PI * 0.5)
+	var facing_yaw: float = turn * PI * 0.5 if is_nan(yaw_rad) else yaw_rad
+	var facing: Basis = Basis(Vector3.UP, facing_yaw)
 	var size: Vector3 = Vector3(width, thickness, Vector2(run, rise).length())
 	var body: StaticBody3D = _block(node_name, size, foot + facing * center, color)
-	body.rotation = Vector3(angle, turn * PI * 0.5, 0.0)
+	body.rotation = Vector3(angle, facing_yaw, 0.0)
 	return body
 
 
@@ -99,7 +101,7 @@ func _build_layout(layout: Layout, kit: Kit, cover: CoverField) -> void:
 	var slope_color: Color = Color(0.45, 0.5, 0.58)
 	for i: int in layout.placements.size():
 		var placement: Layout.Placement = layout.placements[i]
-		for piece: Kit.Piece in kit.pieces(placement.module, placement.at, placement.turn):
+		for piece: Kit.Piece in placement.pieces(kit):
 			var node_name: String = "%s%d_%s" % [placement.module, i, piece.name]
 			if piece.ramp:
 				var slope: StaticBody3D = _ramp(
@@ -109,13 +111,15 @@ func _build_layout(layout: Layout, kit: Kit, cover: CoverField) -> void:
 					piece.size.y,
 					slope_color,
 					piece.turn,
-					piece.size.x
+					piece.size.x,
+					piece.yaw if piece.segment else NAN
 				)
 				slope.set_meta(&"material", piece.material)
 				continue
-			_cover(node_name, piece.size, piece.at, piece.material)
+			var body := _cover(node_name, piece.size, piece.at, piece.material)
+			body.rotation.y = piece.yaw
 			if piece.cover:
-				cover.add_wall(piece.at, piece.size)
+				cover.add_wall(piece.at, piece.size, piece.yaw, piece.segment)
 
 
 ## A block bullets can treat as a material: wood, concrete or steel.

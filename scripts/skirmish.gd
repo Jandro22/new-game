@@ -82,6 +82,8 @@ func floor_height(at: Vector3) -> float:
 ## True once this area's own navigation is live. A replaced area's can linger for a moment.
 func _navigation_ready() -> bool:
 	var map: RID = get_world_3d().navigation_map
+	if NavigationServer3D.map_get_iteration_id(map) == 0:
+		return false
 	var owner_of_spawn: RID = NavigationServer3D.map_get_closest_point_owner(map, _spawns[RED])
 	return owner_of_spawn == _region.get_rid() and reachable(_spawns[RED])
 

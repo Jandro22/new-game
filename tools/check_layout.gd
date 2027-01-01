@@ -1,6 +1,7 @@
 extends SceneTree
 ## Measures layouts without graphics. Exits 1 if any is broken.
 ## godot --headless --path . -s res://tools/check_layout.gd [-- res://assets/layouts/x.layout]
+## A .blueprint is compiled to the .layout beside it first.
 
 const FOLDER: String = "res://assets/layouts"
 ## Plan images go here; Git and the editor ignore it.
@@ -26,6 +27,10 @@ func _check_all(paths: PackedStringArray) -> void:
 ## Prints one layout's report. Returns true if it is broken.
 func _check(path: String) -> bool:
 	print("== ", path.get_file())
+	if path.get_extension() == "blueprint":
+		path = _compile(path)
+		if path.is_empty():
+			return true
 	var layout: Layout = Layout.load_file(path, Kit.load_file())
 	if not layout.errors.is_empty():
 		for problem: String in layout.errors:
@@ -50,9 +55,70 @@ func _check(path: String) -> bool:
 		print("ERROR ", problem)
 	for problem: String in check.warnings:
 		print("WARN ", problem)
-	_save_plan(path, PlanImage.draw(layout, Kit.load_file(), check))
+	var kit := Kit.load_file()
+	_save_plan(path, PlanImage.draw(layout, kit, check))
+	if (
+		path.ends_with(".layout")
+		and layout.placements.any(func(p: Layout.Placement) -> bool: return p.module == "floor")
+	):
+		_save_plan(
+			path.get_basename() + "_ground.layout",
+			PlanImage.draw(layout, kit, check, PlanImage.Layer.GROUND_ONLY)
+		)
+		_save_plan(
+			path.get_basename() + "_upper.layout",
+			PlanImage.draw(layout, kit, check, PlanImage.Layer.UPPER)
+		)
 	world.free()
 	return not check.errors.is_empty()
+
+
+## Writes the layout a blueprint describes and returns its path, or nothing if it is broken.
+func _compile(path: String) -> String:
+	var source: String = FileAccess.get_file_as_string(path)
+	var text: String = ""
+	var errs: Array[String] = []
+	if SpaceBlueprint.is_space_blueprint(source):
+		var sbp: SpaceBlueprint = SpaceBlueprint.new()
+		text = sbp.compile(source)
+		errs = sbp.errors
+		for warn: String in sbp.warnings:
+			print("WARN compile: ", warn)
+		if errs.is_empty():
+			var msg: String = (
+				"compiled space-first %s: %d bldgs, %d roads, %d plazas, "
+				+ "%d bridges (min %.0f m), %d upper, %d ramps, rej=%d, clip=%d"
+			)
+			print(
+				(
+					msg
+					% [
+						sbp.stats["base"],
+						sbp.stats["buildings"],
+						sbp.stats["roads"],
+						sbp.stats["plazas"],
+						sbp.stats["bridges"],
+						sbp.stats["bridge_min_width"],
+						sbp.stats["upper_slabs"],
+						sbp.stats["ramps"],
+						sbp.stats["rejected_void_walls"],
+						sbp.stats["upper_clipped"],
+					]
+				)
+			)
+	else:
+		var blueprint: Blueprint = Blueprint.new()
+		text = blueprint.compile(source)
+		errs = blueprint.errors
+	for problem: String in errs:
+		print("ERROR ", problem)
+	if not errs.is_empty():
+		return ""
+	var out: String = path.get_basename() + ".layout"
+	var file: FileAccess = FileAccess.open(out, FileAccess.WRITE)
+	file.store_string("# Compiled from %s. Edit that instead.\n%s" % [path.get_file(), text])
+	file.close()
+	return out
 
 
 func _save_plan(path: String, plan: Image) -> void:

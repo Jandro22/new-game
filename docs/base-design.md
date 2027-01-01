@@ -48,9 +48,10 @@ Layout lines (`#` starts a comment):
 ```
 ground <cells wide> <cells deep>
 spawn <blue|red> <x> <level> <z>
-<module> <x> <level> <z> [quarter turns anticlockwise]
+<module> <x> <level> <z> [quarter turns anticlockwise] [*across or *acrossxdown]
 ```
 
+A repeat places copies one cell apart toward +X and +Z. `mass` is a solid 4 m block, 3 m tall.
 A module's position is the centre of its floor. Walls run along X and ramps rise toward -Z until turned.
 Layout files are not Godot resources: an export preset must include `*.layout`.
 
@@ -73,6 +74,15 @@ Layout files are not Godot resources: an export preset must include `*.layout`.
 - **Loops, not dead ends.** Rooms have two exits.
 - **Contrast.** Tight interior, then open yard. Low passage, then tall hall.
 - **Asymmetry with balance.** Mirror nothing; compare run times and win rates instead.
+
+## Blueprint
+Large bases are written as a blueprint and compiled, never placed wall by wall. One line is a road, a building
+with its openings, a wall, a block or a deck; `cover` fills the open ground. Units are 4 m cells. The
+statements are listed at the top of `scripts/blueprint.gd`.
+
+- Roads are claimed first. Building on one, or on another building, is a compile error.
+- Check one with `check_layout.gd -- res://assets/layouts/drafts/depot.blueprint`; it writes the `.layout`.
+- Not there yet: upper floors, roofs, and any search that tunes positions by itself.
 
 ## Validator
 Run after every layout change (`tools/check.ps1` runs it too, and fails on errors):

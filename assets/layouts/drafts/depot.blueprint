@@ -1,0 +1,157 @@
+# Space-first rework (depot_v5): concave waisted boundary, asymmetric defender spawn,
+# integral welded L-vestibules, 10 bold structures, 3 wide Upper Hubs.
+base: depot_v5
+defender: red
+boundary: polygon_concave(radius=76m, sides=16, seed=42, pinch=0.74, waist=0.98)
+
+spawns:
+  blue:
+    pos: [0, 52]
+    angle: 0
+    size: [22, 12]
+  red:
+    pos: [0, -40]
+    angle: 0
+    size: [22, 12]
+
+cover:
+  road_barrier_spacing: 30
+
+voids:
+  roads:
+    - {id: west_spine, width: 12, pts: [[-18, 42], [-48, 30], [-48, -10]]}
+    - {id: east_loop, width: 12, pts: [[18, 42], [54, 30], [60, -10], [52, -38]]}
+  plazas:
+    - {id: south_yard, pos: [0, 35], size: [24, 10], angle: 0, cover_spacing: 12}
+    - {id: pumps_basin, pos: [-38, -8], size: [22, 22], angle: 0, objective: PUMPS, cover_spacing: 14}
+    - {id: mid_yard, pos: [0, 11], size: [22, 10], angle: 0, cover_spacing: 9}
+
+buildings:
+  # Three large parented 2-floor Upper Hubs (6m bridges, 8m ramps -> HUBS == 3, RAISED ~16%)
+  - id: pumps_deck
+    pos: [-16, -8]
+    size: [20, 22]
+    angle: 0
+    floors: 2
+    facade_low: [W]
+    doors:
+      - {side: W, offset: 4, width: 4.5}
+      - {side: S, offset: -4, width: 4.5}
+      - {side: N, offset: 4, width: 4.5}
+    ramps:
+      - {side: S, width: 8, offset: -4}
+      - {side: N, width: 8, offset: 4}
+    dividers:
+      - {axis: Z, offset: 0, gap: -4, gap_width: 4.5}
+    upper_bulkheads: []
+  - id: mid_hall
+    pos: [12, -8]
+    size: [20, 22]
+    angle: 0
+    floors: 2
+    facade_low: [S]
+    doors:
+      - {side: S, offset: 4, width: 4.5}
+      - {side: W, offset: -3, width: 4.5}
+      - {side: E, offset: 3, width: 4.5}
+      - {side: N, offset: -4, width: 4.5}
+    ramps:
+      - {side: S, width: 8, offset: 4}
+      - {side: N, width: 8, offset: -4}
+    dividers:
+      - {axis: X, offset: 0, gap: 4, gap_width: 4.5}
+    upper_bulkheads: []
+  - id: control_hq
+    pos: [40, -8]
+    size: [22, 22]
+    angle: 0
+    floors: 2
+    objective: CONTROL
+    upper_bulkheads: [S]
+    doors:
+      - {side: N, offset: -4, width: 4.5}
+      - {side: S, offset: 4, width: 4.5}
+      - {side: W, offset: 3, width: 4.5}
+      - {side: E, offset: -3, width: 4.5}
+    ramps:
+      - {side: S, width: 8, offset: -4}
+      - {side: E, width: 8, offset: 2}
+    dividers:
+      - {axis: X, offset: -4, gap: 0, gap_width: 8}
+      - {axis: X, offset: 4, gap: 0, gap_width: 8}
+  # Bold rotated/pinwheel ground structures blocking E-W & diagonal sightlines!
+  - id: sw_hall
+    pos: [-26, 12]
+    size: [20, 14]
+    angle: -16
+    floors: 1
+    facade_low: []
+    doors:
+      - {side: N, offset: -4, width: 4.5}
+      - {side: S, offset: 4, width: 4.5}
+      - {side: W, offset: 0, width: 4.5}
+    dividers:
+      - {axis: X, offset: 0, gap: -4, gap_width: 4.5}
+  - id: se_hall
+    pos: [26, 12]
+    size: [20, 14]
+    angle: 16
+    floors: 1
+    facade_low: []
+    doors:
+      - {side: N, offset: 4, width: 4.5}
+      - {side: S, offset: -4, width: 4.5}
+      - {side: E, offset: 0, width: 4.5}
+    dividers:
+      - {axis: X, offset: 0, gap: 4, gap_width: 4.5}
+  - id: west_silo
+    pos: [-60, 2]
+    size: [8, 36]
+    angle: 0
+    floors: 1
+    facade_low: []
+    doors:
+      - {side: E, offset: -6, width: 4.5}
+      - {side: E, offset: 6, width: 4.5}
+  - id: east_silo
+    pos: [68, 2]
+    size: [6, 36]
+    angle: 0
+    floors: 1
+    facade_low: []
+    doors:
+      - {side: W, offset: -6, width: 4.5}
+      - {side: W, offset: 6, width: 4.5}
+  - id: south_bastion
+    pos: [0, 24]
+    size: [16, 10]
+    angle: 0
+    floors: 1
+    facade_low: []
+    doors:
+      - {side: W, offset: 0, width: 4}
+      - {side: E, offset: 0, width: 4}
+    dividers:
+      - {axis: Z, offset: 0, gap: 0, gap_width: 0}
+  - id: nw_block
+    pos: [-36, -30]
+    size: [16, 12]
+    angle: 12
+    floors: 1
+    facade_low: []
+    doors:
+      - {side: S, offset: 0, width: 4.5}
+      - {side: E, offset: 0, width: 4.5}
+  - id: ne_block
+    pos: [30, -28]
+    size: [16, 12]
+    angle: -12
+    floors: 1
+    facade_low: []
+    doors:
+      - {side: S, offset: 0, width: 4.5}
+      - {side: W, offset: 0, width: 4.5}
+
+bridges:
+  - {from: pumps_deck.E, to: mid_hall.W, width: 6, railing: LOW_WALL}
+  - {from: mid_hall.E, to: control_hq.W, width: 6, railing: LOW_WALL}

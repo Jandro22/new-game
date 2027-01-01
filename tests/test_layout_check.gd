@@ -56,6 +56,8 @@ func _check(path: String) -> LayoutCheck:
 		if world.cover_checked:
 			break
 	world.set_physics_process(false)
+	if path == "user://depot_test.layout":
+		_check_crossing(world, Vector3(-40, 0, -8), Vector3(-40, 0, 8))
 	var check: LayoutCheck = LayoutCheck.run(world, Layout.load_file(path, Kit.load_file()))
 	remove_child(world)
 	return check
@@ -104,8 +106,46 @@ func test_the_plan_marks_routes_and_tells_full_walls_from_low() -> void:
 	assert_int(check.routes[0].size()).is_greater(0)
 	# Eleven pixels to the metre, blue's end at the bottom.
 	var window: Vector2i = Vector2i(14 + 6 * 11, 14 + 32 * 11)
-	assert_str(image.get_pixelv(window).to_html()).is_equal(PlanImage.HIGH.to_html())
+	assert_str(image.get_pixelv(window).to_html()).is_equal(PlanImage.LOW.to_html())
+	var jamb := window + Vector2i(16, 0)
+	assert_str(image.get_pixelv(jamb).to_html()).is_equal(PlanImage.HIGH.to_html())
 	var on_route: Vector3 = check.routes[0][0][8]
 	var at: Vector2i = Vector2i((Vector2(on_route.x, on_route.z) + Vector2(24, 32)) * 11.0)
 	var color: Color = image.get_pixelv(at + Vector2i(14, 14))
 	assert_str(color.to_html()).is_equal(PlanImage.TEAM[0].to_html())
+
+
+func test_depot_approaches_use_all_three_breaches() -> void:
+	var path := "user://depot_test.layout"
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	var sbp := SpaceBlueprint.new()
+	var source := FileAccess.get_file_as_string("res://assets/layouts/drafts/depot.blueprint")
+	file.store_string(sbp.compile(source))
+	file.close()
+	assert_array(sbp.errors).is_empty()
+	assert_int(int(sbp.stats["rejected_void_walls"])).is_equal(0)
+	assert_int(int(sbp.stats["upper_clipped"])).is_equal(0)
+	var check := await _check(path)
+	assert_int(check.interest.upper_floating).is_equal(0)
+	assert_int(check.interest.hub_count).is_equal(3)
+	assert_float(check.interest.coherence).is_greater_equal(0.90)
+	assert_int(check.interest.zones.size()).is_greater_equal(8)
+	assert_bool(check.transfer.is_empty()).is_false()
+	assert_int(check.interest.fingerprint.size()).is_equal(8)
+	assert_float(check.interest.low_share).is_between(0.15, 0.25)
+	assert_float(check.interest.divergence).is_greater_equal(1.0)
+	assert_float(check.interest.score).is_greater_equal(65.0)
+	assert_array(check.exposed[0]).is_empty()
+	assert_array(check.exposed[1]).is_empty()
+	assert_array(check.overlooks).is_empty()
+	assert_int(check.routes[0].size()).is_equal(6)
+	assert_int(check.routes[1].size()).is_greater_equal(4)
+
+
+func _check_crossing(world: Skirmish, start: Vector3, end: Vector3) -> void:
+	var path := world.path(start, end)
+	assert_bool(world.reachable(start)).is_true()
+	assert_bool(world.reachable(end)).is_true()
+	assert_bool(path.is_empty()).is_false()
+	for point: Vector3 in path:
+		assert_float(point.y).is_equal_approx(start.y, 0.6)

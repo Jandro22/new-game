@@ -30,19 +30,25 @@ const BASE_SPAN: float = 140.0
 const OVERLOOK_SHARE: float = 0.2
 
 ## The measurements, one line each.
+var interest := preload("res://scripts/layout_interest.gd").new()
 var lines: Array[String] = []
 var errors: Array[String] = []
 var warnings: Array[String] = []
 
 ## What the measurements found, for drawing. Routes are indexed by team.
 var routes: Array[Array] = [[], []]
+var firing_points: Array[Vector3] = []
 var covers: Array[Vector3] = []
 ## Both ends of the longest sightline.
 var sightline: Array[Vector3] = []
+var deck_views: Array[Vector3] = []
+var transfer := PackedVector3Array()
 var overlooks: Array[Vector3] = []
 ## Spots that can fire into each team's spawn.
 var exposed: Array[Array] = [[], []]
 
+var _entries: Array[int] = []
+var _visibility := Vector2.ZERO
 var _world: Skirmish
 var _grid: RouteGrid = RouteGrid.new()
 ## Floor points spread out, for sight measurements.
@@ -54,14 +60,36 @@ var _defender: int = -1
 static func run(world: Skirmish, layout: Layout) -> LayoutCheck:
 	var check: LayoutCheck = LayoutCheck.new()
 	check._world = world
+	# Thin walls can fall between two grid points that both count as floor.
+	check._grid.blocked = func(a: Vector3, b: Vector3) -> bool:
+		var chest: Vector3 = Vector3.UP * CHEST
+		return not (
+			world.clear_line(a + chest, b + chest) and world.clear_line(b + chest, a + chest)
+		)
 	check._defender = layout.defender
 	check.covers = world.cover.points.duplicate()
-	check._sample(layout.ground)
+	check.firing_points = world.cover.firing_points()
+	check._sample(layout.ground, layout.boundary)
 	check._size(layout)
 	check._massing(layout)
+	check._grid.prefer_cover(check.covers, COVER_REACH)
 	check._objectives(layout)
+	check._deck_views()
+	check._transfer(layout)
 	check._sightlines()
 	check._spawns(layout)
+	check.interest.measure(
+		layout,
+		check,
+		check._spots,
+		check._entries,
+		check._grid.sheltered_points(),
+		check._visibility
+	)
+	if check.interest.upper_floating > 0:
+		check._broken(
+			"%d upper wall segments extend outside floor slabs" % check.interest.upper_floating
+		)
 	return check
 
 
@@ -76,11 +104,13 @@ func _massing(layout: Layout) -> void:
 	var full: float = 0.0
 	var total: float = 0.0
 	for placement: Layout.Placement in layout.placements:
+		if placement.module == "berm":
+			continue
 		var tallest: float = 0.0
 		var length: float = 0.0
-		for piece: Kit.Piece in kit.pieces(placement.module, placement.at, placement.turn):
-			# Floors and ramps are ground, not walls.
-			if piece.ramp or minf(piece.size.x, piece.size.z) >= 2.0:
+		for piece: Kit.Piece in placement.pieces(kit):
+			# Floor slabs and ramps are ground, not walls.
+			if piece.ramp or piece.size.y < 1.0:
 				continue
 			tallest = maxf(tallest, piece.at.y + piece.size.y * 0.5 - placement.at.y)
 			length = maxf(length, maxf(piece.size.x, piece.size.z))
@@ -95,12 +125,14 @@ func _massing(layout: Layout) -> void:
 
 
 ## Finds every floor a soldier could stand on, on a one metre grid.
-func _sample(ground: Vector2) -> void:
+func _sample(ground: Vector2, boundary: PackedVector2Array) -> void:
 	var space: PhysicsDirectSpaceState3D = _world.get_world_3d().direct_space_state
 	var map: RID = _world.get_world_3d().navigation_map
 	var half: Vector2i = Vector2i(ground * 0.5)
 	for x: int in range(-half.x, half.x):
 		for z: int in range(-half.y, half.y):
+			if boundary and not Geometry2D.is_point_in_polygon(Vector2(x + 0.5, z + 0.5), boundary):
+				continue
 			var top: float = 30.0
 			while top > -0.5:
 				var from: Vector3 = Vector3(x + 0.5, top, z + 0.5)
@@ -147,6 +179,7 @@ func _objectives(layout: Layout) -> void:
 		for team: int in Layout.TEAMS.size():
 			_approach(objective, team, layout.spawns[team])
 		var entries: int = _grid.ways_out(objective.at, ENTRY_RADIUS, ENTRIES)
+		_entries.append(entries)
 		lines.append("%s: ways in %d" % [objective.name, entries])
 		if entries < ENTRIES:
 			_broken("%s: fewer than %d ways in" % [objective.name, ENTRIES])
@@ -156,12 +189,12 @@ func _approach(objective: Layout.Objective, team: int, spawn: Vector3) -> void:
 	var title: String = "%s from %s" % [objective.name, Layout.TEAMS[team]]
 	var found: Array[PackedVector3Array] = []
 	if _world.reachable(objective.at):
-		found = _grid.routes(spawn, objective.at)
+		found = _grid.routes(spawn, objective.at, MAX_COVER_GAP)
 	# The grid takes the nearest floor, so make sure the route really arrives.
 	if found.is_empty() or found[0][found[0].size() - 1].distance_to(objective.at) > 1.5:
 		errors.append("%s: no way there" % title)
 		return
-	var seconds: float = RouteGrid.length_of(found[0]) / Bot.RUN_SPEED
+	var seconds: float = _grid.shortest / Bot.RUN_SPEED
 	var gap: float = 0.0
 	routes[team].append_array(found)
 	for route: PackedVector3Array in found:
@@ -182,6 +215,75 @@ func _approach(objective: Layout.Objective, team: int, spawn: Vector3) -> void:
 		warnings.append("%s: cover gap over %.0f m" % [title, MAX_COVER_GAP])
 
 
+## Mark reachable elevated firing positions with a view down into a nearby fight.
+## The separate overlook warning measures dominance across the whole map.
+func _deck_views() -> void:
+	for spot: Vector3 in _spots:
+		if (
+			spot.y < 1.4
+			or deck_views.any(func(other: Vector3) -> bool: return other.distance_to(spot) < 10.0)
+		):
+			continue
+		for target: Vector3 in _spots:
+			var distance := spot.distance_to(target)
+			if spot.y - target.y < 1.4 or distance < 8.0 or distance > 20.0:
+				continue
+			if _world.clear_line(spot + Vector3.UP * EYE, target + Vector3.UP * CHEST):
+				deck_views.append(spot)
+				break
+	# Require actual fire onto a lower approach, a return angle and two ways out.
+	for spot: Vector3 in deck_views:
+		if interest.zones.any(func(other: Vector3) -> bool: return other.distance_to(spot) < 10.5):
+			continue
+		for team: Array in routes:
+			for route: PackedVector3Array in team:
+				for target: Vector3 in route:
+					if (
+						spot.y - target.y < 1.4
+						or spot.distance_to(target) > 28
+						or spot.distance_to(target) < 8
+					):
+						continue
+					if (
+						_world.clear_line(spot + Vector3.UP * EYE, target + Vector3.UP * CHEST)
+						and _world.clear_line(target + Vector3.UP * EYE, spot + Vector3.UP * CHEST)
+						and _grid.ways_out(spot, 10, 2) == 2
+					):
+						interest.zones.append(spot)
+						break
+				if spot in interest.zones:
+					break
+			if spot in interest.zones:
+				break
+	lines.append("deck views: %d" % deck_views.size())
+
+
+## Find an actual elevated path between two objective approaches.
+func _transfer(layout: Layout) -> void:
+	if layout.objectives.size() != 2:
+		return
+	var ends: Array[Vector3] = []
+	for objective: Layout.Objective in layout.objectives:
+		var nearest := 16.0
+		var best := Vector3.ZERO
+		for spot: Vector3 in _spots:
+			var distance := spot.distance_to(objective.at)
+			if spot.y >= 2.9 and distance < nearest:
+				best = spot
+				nearest = distance
+		if best == Vector3.ZERO:
+			return
+		ends.append(best)
+	var path := _world.path(ends[0], ends[1])
+	if path.is_empty() or path[-1].distance_to(ends[1]) > 1:
+		return
+	for point: Vector3 in path:
+		if point.y < 2.9:
+			return
+	transfer = path
+	lines.append("upper transfer: %.0f m" % RouteGrid.length_of(path))
+
+
 ## The longest sightline, and places that see much while being hard to see.
 func _sightlines() -> void:
 	var stride: int = maxi(ceili(float(_spots.size()) / MAX_PAIRED), 1)
@@ -192,6 +294,7 @@ func _sightlines() -> void:
 	var seen: PackedInt32Array = PackedInt32Array()
 	sees.resize(paired.size())
 	seen.resize(paired.size())
+	var distances := PackedFloat32Array()
 	var longest: float = 0.0
 	var ends: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
 	for i: int in paired.size():
@@ -201,12 +304,26 @@ func _sightlines() -> void:
 			var eye: Vector3 = paired[i] + Vector3.UP * EYE
 			if _world.clear_line(eye, paired[j] + Vector3.UP * CHEST):
 				sees[i] += 1
+				distances.append(paired[i].distance_to(paired[j]))
 			if _world.clear_line(eye, paired[j] + Vector3.UP * CROUCHED):
 				seen[j] += 1
 			var length: float = paired[i].distance_to(paired[j])
 			if length > longest and _world.clear_line(eye, paired[j] + Vector3.UP * EYE):
 				longest = length
 				ends = [paired[i], paired[j]]
+	distances.sort()
+	if distances:
+		_visibility.x = minf(1, distances[floori(0.9 * distances.size())] / MAX_SIGHTLINE)
+	var comparisons := 0
+	for i: int in paired.size():
+		for j: int in range(i):
+			if (
+				paired[i].distance_squared_to(paired[j]) <= 64
+				and absf(paired[i].y - paired[j].y) < 1
+			):
+				_visibility.y += absf(sees[i] - sees[j]) / maxf(1, maxi(sees[i], sees[j]))
+				comparisons += 1
+	_visibility.y /= maxi(1, comparisons)
 	sightline = ends
 	lines.append("longest sightline: %.0f m, %s to %s" % [longest, _spot(ends[0]), _spot(ends[1])])
 	if longest > MAX_SIGHTLINE:
@@ -248,8 +365,19 @@ func _spawns(layout: Layout) -> void:
 					firing += 1
 					exposed[team].append(spot)
 					break
-		lines.append(
-			"%s spawn: exposed to %d of %d spots" % [Layout.TEAMS[team], firing, _spots.size()]
+		(
+			lines
+			. append(
+				(
+					"%s spawn: exposed to %d of %d spots%s"
+					% [
+						Layout.TEAMS[team],
+						firing,
+						_spots.size(),
+						(" (e.g. %s)" % _spot(exposed[team][0])) if firing > 0 else "",
+					]
+				)
+			)
 		)
 		if firing > 0:
 			_broken("%s spawn can be fired into from outside" % Layout.TEAMS[team])
