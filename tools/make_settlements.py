@@ -172,6 +172,18 @@ def settlement(seed, corners, radius, names, flies=False):
     for x, z in ((0, 120), (0, 96), (0, 60), (0, 42), (0, 20)):
         site.keep(x, z, 9, 20)
 
+    # Side roads: narrow dirt tracks to the huts, the yards and back round the walls.
+    def track(*pts):
+        for (ax, az), (bx, bz) in zip(pts, pts[1:]):
+            site.lines.append(f"track {ax / CELL:.2f} {az / CELL:.2f} {bx / CELL:.2f} {bz / CELL:.2f}")
+
+    ox, oz = outer
+    track((outer[0] * 0.4, 70), (ox - side * 4, oz + 2), (ox, oz + 11), (ox + side * 10, oz + 9))
+    track((ox, oz + 11), (ox - side * 2, oz + 30), (side * 58, 104), (side * 40, 126))
+    track((0, 78), (-side * 22, 86), (-side * 40, 96), (-side * 62, 90), (-side * 78, 68))
+    track((-side * 78, 68), (-side * 98, 36), (-side * 96, -10), (-side * 90, -52), (-side * 66, -86), (-side * 30, -96), (0, -radius - 30))
+    track((side * 96, -36), (side * 92, 6), (side * 68, 30), (side * 46, 52), (ox + side * 10, oz + 9))
+
     # The keep: a hall of rooms with a fighting roof.
     site.building(*core, 7, 5, doors="nsew", climb=True)
     for dx in (-6, 6):

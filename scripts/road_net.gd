@@ -24,6 +24,7 @@ var pads: Array[Vector4] = []
 ## By grid point: [other point, trade], busiest first.
 var _joined: Dictionary[int, Array] = {}
 var _shapes: Dictionary[Vector2i, RoadShape] = {}
+var _spurs: Dictionary[RoadShape, Array] = {}
 var _lock: Mutex = Mutex.new()
 
 
@@ -48,6 +49,7 @@ func set_pads(level: Array[Vector4]) -> void:
 	_lock.lock()
 	pads = level
 	_shapes.clear()
+	_spurs.clear()
 	_lock.unlock()
 
 
@@ -139,6 +141,16 @@ func shapes_in(area: Rect2) -> Array[RoadShape]:
 	return found
 
 
+## The side tracks that leave a road.
+func tracks_off(road: RoadShape) -> Array:
+	_lock.lock()
+	if not _spurs.has(road):
+		_spurs[road] = TrackNet.off(road, rivers, pads)
+	var found: Array = _spurs[road]
+	_lock.unlock()
+	return found
+
+
 ## The line driven along a chain of grid points, measured from `origin`.
 func line(chain: PackedInt32Array, origin: Vector2) -> PackedVector3Array:
 	var found: PackedVector3Array = PackedVector3Array()
@@ -161,6 +173,9 @@ class Patch:
 	var stretches: Dictionary[Vector2i, Array] = {}
 	var origin: Vector2
 	var pads: Array[Vector4] = []
+	## By bucket: [start, end, distance along the track], y being the bed's height.
+	var tracks: Dictionary[Vector2i, Array] = {}
+	var segments: Array[Array] = []
 
 	func height(at: Vector2) -> float:
 		var high: float = net.rivers.ground(origin + at)
@@ -177,6 +192,43 @@ class Patch:
 				var slope: float = maxf(near.x - BED, 0.0) * REPOSE
 				high = clampf(high, near.y - 0.3 - slope, near.y - 0.3 + slope)
 		return high
+
+	## The ground with its small shape: what is drawn and stood on.
+	func detailed(at: Vector2) -> float:
+		var globe: Vector2 = origin + at
+		var high: float = height(at)
+		var clear: float = 1.0
+		for pad: Vector4 in pads:
+			clear = minf(clear, RoadNet.clear_of(globe, pad))
+		if clear == 0.0 or high < 1.0:
+			return high
+		var road: float = road_distance(at)
+		var track: Vector2 = track_near(at)
+		var rough: float = clear * smoothstep(7.5, 16.0, road) * smoothstep(1.5, 5.0, track.x)
+		rough *= smoothstep(0.0, 12.0, net.rivers.edge(globe).x)
+		if rough > 0.0:
+			var hard: float = net.land.field_at(net.land.hardness, globe)
+			rough *= GroundDetail.relief(globe, net.land.slope(globe), hard)
+		if track.x < 6.0 and road > RoadNet.BED:
+			high = lerpf(track.y - 0.1, high, smoothstep(2.0, 6.0, track.x))
+		return high + rough - GroundDetail.ditch(road) * clear
+
+	## Distance to the middle of the nearest road lying on the ground.
+	func road_distance(at: Vector2) -> float:
+		var best: float = INF
+		for stretch: Array in stretches.get(Vector2i((at / BUCKET).floor()), []):
+			if stretch[2] == RoadShape.Kind.GROUND:
+				best = minf(best, _near(at, stretch).x)
+		return best
+
+	## Distance to the nearest side track, and the height of its bed there.
+	func track_near(at: Vector2) -> Vector2:
+		var best := Vector2(INF, 0.0)
+		for segment: Array in tracks.get(Vector2i((at / BUCKET).floor()), []):
+			var near: Vector2 = _near(at, segment)
+			if near.x < best.x:
+				best = near
+		return best
 
 	## Whether ground here, between two heights, would fill a tunnel.
 	func in_bore(at: Vector2, low: float, high: float) -> bool:
@@ -211,6 +263,8 @@ func patch(area: Rect2, origin: Vector2) -> Patch:
 			made.pads.append(pad)
 	var wide: Rect2 = Rect2(area.position - origin, area.size).grow(REACH + BUCKET)
 	for road: RoadShape in shapes_in(area):
+		for track: TrackNet.Track in tracks_off(road):
+			_index_track(made, track, wide)
 		var shift: Vector2 = road.base - origin
 		var offset: Vector3 = Vector3(shift.x, 0.0, shift.y)
 		for i: int in road.points.size() - 1:
@@ -225,3 +279,19 @@ func patch(area: Rect2, origin: Vector2) -> Patch:
 				for y: int in range(first.y, last.y + 1):
 					made.stretches.get_or_add(Vector2i(x, y), []).append(stretch)
 	return made
+
+
+func _index_track(made: Patch, track: TrackNet.Track, wide: Rect2) -> void:
+	var offset := Vector3(made.origin.x, 0.0, made.origin.y)
+	for i: int in track.points.size() - 1:
+		var a: Vector3 = track.points[i] - offset
+		if not wide.has_point(Vector2(a.x, a.z)):
+			continue
+		var segment: Array = [a, track.points[i + 1] - offset, i]
+		made.segments.append(segment)
+		var around: Rect2 = Rect2(a.x, a.z, 0.0, 0.0).grow(12.0)
+		var first: Vector2i = Vector2i((around.position / BUCKET).floor())
+		var last: Vector2i = Vector2i((around.end / BUCKET).floor())
+		for x: int in range(first.x, last.x + 1):
+			for y: int in range(first.y, last.y + 1):
+				made.tracks.get_or_add(Vector2i(x, y), []).append(segment)

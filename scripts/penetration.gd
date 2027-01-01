@@ -21,7 +21,8 @@ const MATERIALS: Dictionary[StringName, float] = {
 	&"wood": 0.04,
 	&"flesh": 0.008,
 }
-const HARD: Array[StringName] = [&"steel", &"concrete"]
+## Rock is unlisted above: a bullet never gets through, but a grazing one glances off.
+const HARD: Array[StringName] = [&"steel", &"concrete", &"rock"]
 
 
 class Result:

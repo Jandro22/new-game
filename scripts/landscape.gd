@@ -6,7 +6,12 @@ extends Node3D
 ## a few centimetres at the far side of the continent.
 
 const CHUNK: float = 160.0
-const CELLS: int = 32
+## Cells along a chunk, near the player and farther out.
+const CELLS: Array[int] = [128, 32]
+## Chunks each way at the finer spacing.
+const FINE: int = 1
+## Points along a chunk's picture of where roads and tracks run.
+const MARKS: int = 320
 ## Chunks each way that are built in full.
 const NEAR: int = 4
 const FAR_SIZE: float = 9600.0
@@ -27,6 +32,7 @@ var approach_height: float = 0.0
 var approach_end: Vector3 = Vector3.INF
 
 var _chunks: Dictionary[Vector2i, Node3D] = {}
+var _levels: Dictionary[Vector2i, int] = {}
 var _road_nodes: Dictionary[RoadShape, Node3D] = {}
 var _roads_at: Vector2 = Vector2.INF
 var _far: Node3D
@@ -37,6 +43,7 @@ var _lock: Mutex = Mutex.new()
 ## Raised when everything is thrown away, so late results are ignored.
 var _age: int = 0
 var _material: ShaderMaterial = _ground_material("leafy_grass", "rock_face_03", 2.5)
+var _land: ShaderMaterial = _land_material()
 var _paving: ShaderMaterial = _ground_material("gravel_stones", "gravel_stones", 1.8)
 var _water: StandardMaterial3D = StandardMaterial3D.new()
 
@@ -65,6 +72,23 @@ static func _ground_material(level: String, steep: String, metres: float) -> Sha
 	return material
 
 
+static func _land_material() -> ShaderMaterial:
+	var material := ShaderMaterial.new()
+	material.shader = load("res://assets/shaders/ground.gdshader")
+	var pictures: Dictionary[String, String] = {
+		"grass": "leafy_grass",
+		"soil": "brown_mud_leaves_01",
+		"gravel": "sandy_gravel_02",
+		"rock": "rock_face_03",
+	}
+	for layer: String in pictures:
+		for map: String in ["col", "nor"]:
+			material.set_shader_parameter(
+				"%s_%s" % [layer, map], load(Surfaces.MAPS % [pictures[layer], map])
+			)
+	return material
+
+
 func _exit_tree() -> void:
 	for task: int in _pending.values():
 		WorkerThreadPool.wait_for_task_completion(task)
@@ -78,6 +102,7 @@ func move_to(at: Vector2) -> void:
 	for child: Node in get_children():
 		child.queue_free()
 	_chunks.clear()
+	_levels.clear()
 	_road_nodes.clear()
 	_roads_at = Vector2.INF
 	_far = null
@@ -101,8 +126,11 @@ func follow(at: Vector3) -> void:
 			for y: int in range(-ring, ring + 1):
 				if maxi(absi(x), absi(y)) == ring:
 					var key: Vector2i = middle + Vector2i(x, y)
-					if not _chunks.has(key):
-						_start(key, _build_chunk.bind(key, _age))
+					var level: int = 0 if ring <= FINE else 1
+					# A fine chunk is kept until well behind, so it is not rebuilt at every step.
+					var held: int = _levels.get(key, -1)
+					if held != level and not (held == 0 and ring <= FINE + 1):
+						_start(key, _build_chunk.bind(key, level, _age))
 	if maxi(absi(_far_at.x - middle.x), absi(_far_at.y - middle.y)) > 1:
 		_start(&"far", _build_far.bind(middle, _age))
 	_start_roads(place)
@@ -110,6 +138,7 @@ func follow(at: Vector3) -> void:
 		if maxi(absi(key.x - middle.x), absi(key.y - middle.y)) > NEAR + 1:
 			_chunks[key].queue_free()
 			_chunks.erase(key)
+			_levels.erase(key)
 
 
 ## Shapes a road in the background before anyone gets there.
@@ -164,14 +193,24 @@ func _collect() -> void:
 
 func _add(result: Dictionary) -> void:
 	if result["key"] is Vector2i:
+		if _chunks.has(result["key"]):
+			remove_child(_chunks[result["key"]])
+			_chunks[result["key"]].queue_free()
 		var body: Node3D = _solid(result["mesh"], result["shape"], &"dirt")
+		var material: ShaderMaterial = _land.duplicate()
+		if result["marks"] != null:
+			material.set_shader_parameter("marks", ImageTexture.create_from_image(result["marks"]))
+		(body.get_child(0) as MeshInstance3D).material_override = material
+		_levels[result["key"]] = result["level"]
+		if result["level"] == 0:
+			Scatter.build(body, result["scatter"], CHUNK)
 		body.name = "Ground_%d_%d" % [result["key"].x, result["key"].y]
 		_put(body, Vector2(result["key"]) * CHUNK)
 		_chunks[result["key"]] = body
 	elif result["key"] == &"far":
 		if _far != null:
 			_far.queue_free()
-		_far = _mesh(result["mesh"], _material)
+		_far = _mesh(result["mesh"], _land)
 		if result["water"] != null:
 			_far.add_child(_mesh(result["water"], _water))
 		_far_at = result["middle"]
@@ -216,12 +255,13 @@ func _mesh(mesh: Mesh, material: Material) -> MeshInstance3D:
 # Everything below runs on worker threads and touches no nodes.
 
 
-func _build_chunk(key: Vector2i, age: int) -> void:
+func _build_chunk(key: Vector2i, level: int, age: int) -> void:
 	var corner: Vector2 = Vector2(key) * CHUNK
 	var patch: RoadNet.Patch = roads.patch(Rect2(corner, Vector2.ONE * CHUNK), corner)
-	var step: float = CHUNK / CELLS
+	var cells: int = CELLS[level]
+	var step: float = CHUNK / cells
 	var height: Callable = func(at: Vector2) -> float:
-		var ground: float = patch.height(at)
+		var ground: float = patch.detailed(at)
 		var world_at: Vector2 = corner + at
 		if approach_start.is_finite():
 			var run: Vector2 = Vector2(approach_end.x, approach_end.z) - approach_start
@@ -233,8 +273,99 @@ func _build_chunk(key: Vector2i, age: int) -> void:
 		return ground
 	var skip: Callable = func(at: Vector2, low: float, high: float) -> bool:
 		return patch.in_bore(at, low, high)
-	var made: Array = _grid(CELLS, step, height, skip)
-	_finish({"key": key, "age": age, "mesh": made[0], "shape": _shape(made[1])})
+	var fields: Callable = func(at: Vector2) -> Vector4:
+		var globe: Vector2 = corner + at
+		var wet: float = 1.0 - smoothstep(0.0, 35.0, roads.rivers.edge(globe).x)
+		# Settlements are built on drained ground.
+		for pad: Vector4 in patch.pads:
+			wet *= RoadNet.clear_of(globe, pad)
+		var hard: float = roads.land.field_at(roads.land.hardness, globe)
+		var rain: float = clampf(roads.land.field_at(roads.land.rain, globe) / 2.4, 0.0, 1.0)
+		return Vector4(wet, hard, rain, 0.0)
+	var made: Array = _grid(cells, step, height, skip, fields)
+	var result: Dictionary = {
+		"key": key,
+		"age": age,
+		"level": level,
+		"mesh": made[0],
+		"shape": _shape(made[1]),
+		"marks": _marks(patch),
+	}
+	if level == 0:
+		result["scatter"] = Scatter.plan(key, CHUNK, _probe.bind(patch, made[2], cells, fields))
+	_finish(result)
+
+
+## For the scatter: [position, flatness, hardness, rain, distance from anything to keep clear].
+func _probe(
+	at: Vector2, patch: RoadNet.Patch, heights: PackedFloat32Array, cells: int, fields: Callable
+) -> Array:
+	var wide: int = cells + 3
+	var grid: Vector2 = (at / CHUNK * cells).clamp(Vector2.ZERO, Vector2.ONE * (cells - 0.001))
+	var cell := Vector2i(grid)
+	var part: Vector2 = grid - Vector2(cell)
+	var i: int = cell.x + 1 + (cell.y + 1) * wide
+	var high: float = lerpf(
+		lerpf(heights[i], heights[i + 1], part.x),
+		lerpf(heights[i + wide], heights[i + wide + 1], part.x),
+		part.y
+	)
+	var step: float = CHUNK / cells
+	var flat: float = (
+		Vector3(heights[i] - heights[i + 1], step, heights[i] - heights[i + wide]).normalized().y
+	)
+	var field: Vector4 = fields.call(at)
+	var clear: float = minf(patch.road_distance(at), patch.track_near(at).x)
+	var globe: Vector2 = patch.origin + at
+	for pad: Vector4 in patch.pads:
+		if RoadNet.clear_of(globe, pad) < 0.6:
+			clear = 0.0
+	if high < 1.2 or field.x > 0.9:
+		clear = 0.0
+	return [Vector3(at.x, high, at.y), flat, field.y, field.z, clear]
+
+
+## Red holds the distance to side tracks, green to roads, as far as 8 m and 16 m.
+func _marks(patch: RoadNet.Patch) -> Image:
+	var data := PackedByteArray()
+	data.resize(MARKS * MARKS * 2)
+	data.fill(255)
+	var used: bool = false
+	for segment: Array in patch.segments:
+		used = _draw_mark(data, 0, segment, 8.0, maxf(1.0 - segment[2] / 3.0, 0.0) * 1.4) or used
+	for list: Array in patch.stretches.values():
+		for stretch: Array in list:
+			if stretch[2] == RoadShape.Kind.GROUND:
+				used = _draw_mark(data, 1, stretch, 16.0, 0.0) or used
+	if not used:
+		return null
+	return Image.create_from_data(MARKS, MARKS, false, Image.FORMAT_RG8, data)
+
+
+## Writes one stretch's distances; `flare` widens a junction.
+func _draw_mark(
+	data: PackedByteArray, channel: int, stretch: Array, reach: float, flare: float
+) -> bool:
+	var a := Vector2(stretch[0].x, stretch[0].z)
+	var b := Vector2(stretch[1].x, stretch[1].z)
+	var texel: float = CHUNK / MARKS
+	var box: Rect2 = Rect2(a, Vector2.ZERO).expand(b).grow(minf(reach, 9.0))
+	var first := Vector2i((box.position / texel).floor()).clampi(0, MARKS - 1)
+	var last := Vector2i((box.end / texel).floor()).clampi(0, MARKS - 1)
+	if not box.intersects(Rect2(0.0, 0.0, CHUNK, CHUNK)):
+		return false
+	var along: Vector2 = b - a
+	var over: float = maxf(along.length_squared(), 0.001)
+	for y: int in range(first.y, last.y + 1):
+		for x: int in range(first.x, last.x + 1):
+			var at := Vector2(x + 0.5, y + 0.5) * texel
+			var share: float = clampf((at - a).dot(along) / over, 0.0, 1.0)
+			var away: float = maxf(at.distance_to(a + along * share) - flare, 0.0)
+			var value: int = int(minf(away / reach, 1.0) * 255.0)
+			var index: int = (x + y * MARKS) * 2 + channel
+			if value < data[index]:
+				data[index] = value
+	return true
 
 
 func _build_far(middle: Vector2i, age: int) -> void:
@@ -247,7 +378,12 @@ func _build_far(middle: Vector2i, age: int) -> void:
 	var skip: Callable = func(at: Vector2, _low: float, _high: float) -> bool:
 		var away: Vector2 = (at - half).abs()
 		return maxf(away.x, away.y) < FAR_FROM
-	var made: Array = _grid(FAR_CELLS, step, height, skip)
+	var fields: Callable = func(at: Vector2) -> Vector4:
+		var globe: Vector2 = corner + at
+		var hard: float = roads.land.field_at(roads.land.hardness, globe)
+		var rain: float = clampf(roads.land.field_at(roads.land.rain, globe) / 2.4, 0.0, 1.0)
+		return Vector4(0.0, hard, rain, 0.0)
+	var made: Array = _grid(FAR_CELLS, step, height, skip, fields)
 	_finish(
 		{
 			"key": &"far",
@@ -278,9 +414,9 @@ func _shape(faces: PackedVector3Array) -> ConcavePolygonShape3D:
 	return shape
 
 
-## A square of ground: its mesh, and its triangles for collision. Triangles that `skip` names are
-## left out.
-func _grid(cells: int, step: float, height: Callable, skip: Callable) -> Array:
+## A square of ground: its mesh, its triangles for collision and its heights. Triangles that `skip`
+## names are left out. `fields` gives (wetness, hardness, rain, -) for the shader.
+func _grid(cells: int, step: float, height: Callable, skip: Callable, fields: Callable) -> Array:
 	var wide: int = cells + 3
 	var heights: PackedFloat32Array = PackedFloat32Array()
 	heights.resize(wide * wide)
@@ -291,9 +427,25 @@ func _grid(cells: int, step: float, height: Callable, skip: Callable) -> Array:
 	var vertices: PackedVector3Array = PackedVector3Array()
 	var normals: PackedVector3Array = PackedVector3Array()
 	var colors: PackedColorArray = PackedColorArray()
+	var wetness := PackedVector2Array()
+	var weather := PackedVector2Array()
+	# Fields vary slowly, so they are read every few metres.
+	var every: int = maxi(roundi(8.0 / step), 1)
+	var read: Dictionary[Vector2i, Vector4] = {}
 	for y: int in side:
 		for x: int in side:
 			var i: int = x + 1 + (y + 1) * wide
+			@warning_ignore("integer_division")
+			var coarse := Vector2i(x / every, y / every)
+			if not read.has(coarse):
+				read[coarse] = fields.call(Vector2(coarse * every) * step)
+			var field: Vector4 = read[coarse]
+			var dip: float = (
+				(heights[i - 1] + heights[i + 1] + heights[i - wide] + heights[i + wide]) * 0.25
+				- heights[i]
+			)
+			wetness.append(Vector2(field.x, field.y))
+			weather.append(Vector2(field.z, clampf(dip / step * 6.0, 0.0, 1.0)))
 			var normal: Vector3 = Vector3(
 				heights[i - 1] - heights[i + 1], 2.0 * step, heights[i - wide] - heights[i + wide]
 			)
@@ -316,16 +468,39 @@ func _grid(cells: int, step: float, height: Callable, skip: Callable) -> Array:
 					continue
 				indices.append_array([corners[0], corners[1], corners[2]])
 				faces.append_array([a, b, c])
+	# A skirt hides the crack where chunks of different spacing meet.
+	if cells != FAR_CELLS:
+		var rim: PackedInt32Array = []
+		for x: int in side:
+			rim.append(x)
+		for y: int in range(1, side):
+			rim.append(y * side + cells)
+		for x: int in range(cells - 1, -1, -1):
+			rim.append(cells * side + x)
+		for y: int in range(cells - 1, -1, -1):
+			rim.append(y * side)
+		var below: int = vertices.size()
+		for id: int in rim:
+			vertices.append(vertices[id] + Vector3.DOWN * 3.0)
+			normals.append(normals[id])
+			colors.append(colors[id])
+			wetness.append(wetness[id])
+			weather.append(weather[id])
+		for k: int in rim.size() - 1:
+			indices.append_array([rim[k], below + k, below + k + 1])
+			indices.append_array([rim[k], below + k + 1, rim[k + 1]])
 	var arrays: Array = []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = vertices
 	arrays[Mesh.ARRAY_NORMAL] = normals
 	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_TEX_UV] = wetness
+	arrays[Mesh.ARRAY_TEX_UV2] = weather
 	arrays[Mesh.ARRAY_INDEX] = indices
 	var mesh: ArrayMesh = ArrayMesh.new()
 	if not indices.is_empty():
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	return [mesh, faces]
+	return [mesh, faces, heights]
 
 
 func _color(height: float, flat: float) -> Color:

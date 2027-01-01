@@ -123,3 +123,56 @@ static func runway(parent: Node3D, from: Vector3, to: Vector3) -> void:
 			Basis(Vector3.UP, atan2(along.x, along.z)),
 			from + along * (i * 16.0 + 8.0) + Vector3.UP * 0.08
 		)
+
+
+## A narrow dirt side road with two ruts, its edges fading into the ground.
+static func track(parent: Node3D, from: Vector3, to: Vector3) -> void:
+	var length: float = from.distance_to(to)
+	if length < 0.5:
+		return
+	var mesh := PlaneMesh.new()
+	mesh.size = Vector2(3.6, length + 1.5)
+	var material := ShaderMaterial.new()
+	material.shader = load("res://assets/shaders/track.gdshader")
+	material.set_shader_parameter("soil_col", load(Surfaces.MAPS % ["brown_mud_leaves_01", "col"]))
+	var visual := MeshInstance3D.new()
+	visual.mesh = mesh
+	visual.material_override = material
+	parent.add_child(visual)
+	var along: Vector3 = (to - from) / length
+	var lift: float = 0.03 + fmod(absf(from.x + to.z), 5.0) * 0.002
+	visual.transform = Transform3D(
+		Basis(Vector3.UP, atan2(along.x, along.z)), (from + to) * 0.5 + Vector3.UP * lift
+	)
+
+
+## The burnt patch a shell leaves. The oldest go first.
+static func scorch(parent: Node3D, at: Vector3) -> void:
+	var gradient := Gradient.new()
+	gradient.offsets = PackedFloat32Array([0.0, 0.45, 0.75, 1.0])
+	gradient.colors = PackedColorArray(
+		[
+			Color(0.03, 0.025, 0.02, 0.95),
+			Color(0.09, 0.065, 0.04, 0.9),
+			Color(0.16, 0.12, 0.08, 0.45),
+			Color(0.16, 0.12, 0.08, 0.0),
+		]
+	)
+	var picture := GradientTexture2D.new()
+	picture.gradient = gradient
+	picture.fill = GradientTexture2D.FILL_RADIAL
+	picture.fill_from = Vector2(0.5, 0.5)
+	picture.fill_to = Vector2(1.0, 0.5)
+	picture.width = 64
+	picture.height = 64
+	var mark := Decal.new()
+	var wide: float = randf_range(4.0, 7.0)
+	mark.size = Vector3(wide, 1.2, wide * randf_range(0.7, 1.0))
+	mark.texture_albedo = picture
+	mark.position = at
+	mark.rotation.y = randf() * TAU
+	mark.add_to_group(&"scorch")
+	parent.add_child(mark)
+	var marks: Array[Node] = parent.get_tree().get_nodes_in_group(&"scorch")
+	if marks.size() > 60:
+		marks[0].queue_free()

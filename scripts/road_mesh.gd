@@ -6,6 +6,8 @@ const ASPHALT: Color = Color(0.2, 0.2, 0.21)
 const PAINT: Color = Color(0.75, 0.73, 0.62)
 const CONCRETE: Color = Color(0.55, 0.55, 0.53)
 const LINING: Color = Color(0.36, 0.36, 0.38)
+## The gravel shoulder beside the asphalt.
+const SHOULDER: Color = Color(0.46, 0.4, 0.31)
 const DECK: float = 1.2
 const PARAPET: Vector2 = Vector2(0.35, 0.95)
 const PIER_EVERY: int = 4
@@ -52,8 +54,8 @@ func _surface(i: int) -> void:
 		_strip(i, Vector2(-0.08, 0.02), Vector2(0.08, 0.02), PAINT, false)
 	if _road.kinds[i] == RoadShape.Kind.GROUND:
 		# Edges reach down to the ground beside them.
-		_strip(i, Vector2(HALF, 0.0), Vector2(HALF + 1.0, -0.6), ASPHALT)
-		_strip(i, Vector2(-HALF - 1.0, -0.6), Vector2(-HALF, 0.0), ASPHALT)
+		_strip(i, Vector2(HALF, 0.0), Vector2(HALF + 1.0, -0.6), SHOULDER)
+		_strip(i, Vector2(-HALF - 1.0, -0.6), Vector2(-HALF, 0.0), SHOULDER)
 
 
 func _bridge(i: int) -> void:

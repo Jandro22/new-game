@@ -108,7 +108,7 @@ func hit(from: Vector3, to: Vector3, mask: int = 3) -> Dictionary:
 
 func allow_ragdoll(body: Soldier) -> bool:
 	_ragdolls = _ragdolls.filter(
-		func(other: Soldier) -> bool: return is_instance_valid(other) and other.is_inside_tree()
+		func(other: Variant) -> bool: return is_instance_valid(other) and other.is_inside_tree()
 	)
 	if _ragdolls.size() >= 16:
 		return false

@@ -120,6 +120,8 @@ func _build() -> void:
 	_build_layout(layout, kit, cover)
 	for road: PackedVector3Array in layout.roads:
 		SiteSkin.road(self, road[0], road[1])
+	for track: PackedVector3Array in layout.tracks:
+		SiteSkin.track(self, track[0], track[1])
 	for runway: PackedVector3Array in layout.runways:
 		SiteSkin.runway(self, runway[0], runway[1])
 	stands = layout.stands
@@ -486,6 +488,7 @@ func _detonate_shell(shell: Dictionary, impact_pos: Vector3, impact_speed: float
 	var azimuth: float = shell["azimuth"]
 	var origin: Vector3 = burst_pos + Vector3.UP * Ordnance.BURST_HEIGHT
 	_spawn_flash(burst_pos)
+	SiteSkin.scorch(self, burst_pos)
 	projectiles.audio.burst(burst_pos)
 	for bot: Bot in bots:
 		if not bot.soldier.is_alive():

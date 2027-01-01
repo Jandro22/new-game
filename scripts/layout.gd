@@ -16,6 +16,7 @@ var spawns: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
 var placements: Array[Placement] = []
 ## Strips of road to be drawn, as pairs of ends.
 var roads: Array[PackedVector3Array] = []
+var tracks: Array[PackedVector3Array] = []
 var runways: Array[PackedVector3Array] = []
 ## Places for aircraft to stand.
 var stands: Array[Stand] = []
@@ -38,6 +39,9 @@ func translate(offset: Vector3) -> void:
 	for road: int in roads.size():
 		for end: int in roads[road].size():
 			roads[road][end] += offset
+	for track: int in tracks.size():
+		for end: int in tracks[track].size():
+			tracks[track][end] += offset
 	for runway: int in runways.size():
 		for end: int in runways[runway].size():
 			runways[runway][end] += offset
@@ -59,6 +63,9 @@ func rotate_quarters(quarters: int) -> void:
 	for road: int in roads.size():
 		for end: int in roads[road].size():
 			roads[road][end] = turn * roads[road][end]
+	for track: int in tracks.size():
+		for end: int in tracks[track].size():
+			tracks[track][end] = turn * tracks[track][end]
 	for runway: int in runways.size():
 		for end: int in runways[runway].size():
 			runways[runway][end] = turn * runways[runway][end]
@@ -180,7 +187,7 @@ func _read(words: PackedStringArray, kit: Kit, spawned: Dictionary[int, bool]) -
 			stand.at = Vector3(words[2].to_float(), 0.0, words[3].to_float()) * CELL
 			stand.yaw = deg_to_rad(words[4].to_float())
 			stands.append(stand)
-		"road", "runway":
+		"road", "runway", "track":
 			if words.size() != 5:
 				return "%s takes x z of each end" % words[0]
 			var from := Vector3(words[1].to_float(), 0.0, words[2].to_float()) * CELL
@@ -188,6 +195,8 @@ func _read(words: PackedStringArray, kit: Kit, spawned: Dictionary[int, bool]) -
 			var strip := PackedVector3Array([from, to])
 			if words[0] == "road":
 				roads.append(strip)
+			elif words[0] == "track":
+				tracks.append(strip)
 			else:
 				runways.append(strip)
 		"plate":

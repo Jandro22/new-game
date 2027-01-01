@@ -124,6 +124,11 @@ func height(at: Vector2) -> float:
 	return ground
 
 
+## Any per-point field (hardness, rain) between the points.
+func field_at(field: PackedFloat32Array, at: Vector2) -> float:
+	return _sample(field, at)
+
+
 ## The grid's slope, as rise over run.
 func slope(at: Vector2) -> float:
 	var across: float = _sample(heights, at + Vector2(spacing, 0.0))

@@ -160,3 +160,9 @@ lines and voices written by `tools/make_radio.py`.
 Transports are the war's own cargo planes. Over a battle, attack jets, bombers and gunships (two per side at most) strike the other side, and
 anti-aircraft fire can bring down anything circling there; a loss is replaced after four hours.
 Fighters do not yet fight other aircraft, lift helicopters carry nobody, and the wing is not saved.
+
+## Ground detail
+The landscape near the player is built at 1.25 m spacing (5 m farther out) from the continent's own
+fields. `ground_detail.gd` adds swales, ledges and roadside ditches, `track_net.gd` the side tracks,
+`scatter.gd` boulders, grass and scrub, and `assets/shaders/ground.gdshader` paints it. What is drawn
+is what is collided with. Settlement ground stays flat, because the bot core only knows flat floors.
