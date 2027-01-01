@@ -24,6 +24,27 @@ A singleplayer RTS/FPS: a huge war with the feel of an MMOFPS such as PlanetSide
 | Forces (full game) | Ground vehicles, aircraft, artillery and drones, base building and logistics |
 | Visuals | Grounded semi-realism, tasteful and achievable |
 | First playable | Infantry firefight: movement, ballistics and a squad of good bots over one small base |
+| Sightlines | 60 m is normal; a base may keep up to 3 lanes of up to 90 m; spawns are never exposed |
+| Capture | Objectives fall in order, outer before inner |
+| Attacks | Any base can be attacked at any time; supply decides what can be sustained |
+| Supply | Real convoys on roads carrying ammunition, fuel, troops and building materials, using established equations |
+| Soldiers | Each has a compact record that follows them from training to the continent, a depot and combat |
+| Transport | A physical, grounded troop truck comes first, with a placeholder model until Blender |
+| Base types | Rail depot and industry, urban block, hill fort or outpost, airfield or open plant |
+| First continent | 20 or more bases |
+
+## Continent
+Grown from a seed, in order. `tools/grow_continent.gd -- <seed>` saves a map to `.screenshots/`.
+
+1. **Land** (`terrain.gd`): 512 km across, points 2 km apart. Uplift, river erosion and soil creep, with rain from
+   a west wind. `height()` adds finer detail where it is asked for.
+2. **Hubs** (`hub.gd`): ports, river towns, passes, mines and farm towns, chosen from flow, slope, rain and rock.
+3. **Transport** (`transport.gd`): roads, rivers and sea lanes in one graph. Trade is routed largest first and each
+   route makes its ground cheaper for the next, so trunk roads form. Modern settings: 7% grade, reuse 0.35.
+
+Not built yet: switchbacks and road shapes on fine tiles, stamping roads into the ground, sediment, convoys,
+bases on the map, and streaming. Godot's positions lose precision far from the origin, so streamed ground needs
+its own local origin.
 
 ## Technical direction (proposed)
 - **Layered simulation.** Only the area around the player is fully simulated (physics, per-soldier AI). Farther out, squads are simplified. The rest of the front is a strategic simulation with no scene nodes. Fighters move between layers without visible popping.
@@ -48,6 +69,7 @@ defend, infantry only, with room for vehicles later.
 - One small base can be attacked, captured and held.
 
 ## Open
+- How close bases stand. Hubs are about 30 km or more apart, far beyond a 20-base war fought in person.
 - Name, factions and their asymmetry.
 - Art pipeline (Blender, sculpting, art direction).
 - Mobility tools: sprint slide is in as a trial; jump jets and mantling are undecided.
