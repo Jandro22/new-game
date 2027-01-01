@@ -19,6 +19,7 @@ var distant_fights: PackedVector3Array = []
 var _report: AudioStreamWAV
 var _crack: AudioStreamWAV
 var _step: AudioStreamWAV
+var _gear: AudioStreamWAV
 var _arrival: Array[Dictionary] = []
 var _bed_wait: float = 4.0
 var _voices: int = 0
@@ -31,6 +32,7 @@ func _ready() -> void:
 	_report = WeaponView.make_shot()
 	_crack = _noise(0.07, 76)
 	_step = _noise(0.13, 24)
+	_gear = _noise(0.16, 42)
 	_add_indoor_bus()
 
 
@@ -57,6 +59,11 @@ func crack(at: Vector3) -> void:
 
 func footstep(at: Vector3, sprinting: bool, low: bool) -> void:
 	schedule(_step, at, 17.0, -14.0 if sprinting else (-24.0 if low else -19.0))
+
+
+func landing(at: Vector3, impact: float) -> void:
+	schedule(_step, at, 17.0, lerpf(-20.0, -11.0, impact))
+	schedule(_gear, at + Vector3.UP, 12.0, lerpf(-25.0, -17.0, impact))
 
 
 func burst(at: Vector3) -> void:

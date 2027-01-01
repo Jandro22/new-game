@@ -203,7 +203,7 @@ defend, infantry only, with room for vehicles later.
 - Where the dead come back without teleporting.
 - Name, factions and their asymmetry.
 - Art pipeline (Blender, sculpting, art direction).
-- Mobility tools: sprint slide is in as a trial; jump jets and mantling are undecided.
+- Mobility tools: sprint-crouch commits to a short dive to prone; vaulting handles obstacles.
 - What death costs, and where you respawn.
 - How rank is earned and lost, and whether a sandbox mode unlocks everything.
 - How persistent the war is: what ends a campaign, what happens while you are away.

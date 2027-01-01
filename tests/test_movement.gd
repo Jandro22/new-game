@@ -22,15 +22,7 @@ func test_air_steering_keeps_momentum_without_adding_speed() -> void:
 	assert_float(velocity.y).is_less(0.0)
 
 
-func test_slide_boosts_then_slows_on_flat_and_gains_downhill() -> void:
-	var start: Vector3 = MovementModel.start_slide(Vector3(0.0, 0.0, -7.0))
-	assert_float(start.length()).is_equal_approx(9.0, 0.001)
-	var flat: Vector3 = MovementModel.slide(start, Vector3.ZERO, Vector3.UP, 0.5)
-	assert_float(flat.length()).is_less(start.length())
-	var slope: Vector3 = Vector3(0.0, 1.0, -0.6).normalized()
-	var downhill: Vector3 = MovementModel.slide(start, Vector3.ZERO, slope, 0.5)
-	assert_float(downhill.length()).is_greater(start.length())
-
-
-func test_slow_player_cannot_slide() -> void:
-	assert_bool(MovementModel.can_start_slide(Vector3(0.0, 0.0, -4.5))).is_false()
+func test_hop_height_and_dive_distance() -> void:
+	var height: float = MovementModel.JUMP_SPEED ** 2 / (2.0 * MovementModel.GRAVITY)
+	assert_float(height).is_equal_approx(0.45, 0.01)
+	assert_float(MovementModel.DIVE_DISTANCE).is_equal_approx(1.5, 0.001)

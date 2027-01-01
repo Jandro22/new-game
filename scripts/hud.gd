@@ -5,9 +5,10 @@ extends CanvasLayer
 
 const HELP: String = (
 	"WASD Move   Shift Sprint   Space Jump   V Vault\n"
-	+ "Ctrl / C Crouch   Z Prone   H Hold to dress wound\n"
+	+ "Ctrl / C Crouch / sprint-dive   Z Prone   Q / E Lean   Alt Free-look\n"
+	+ "H Hold to dress wound\n"
 	+ "LMB Fire   RMB Aim   R Reload / clear jam   G Grenade   4 Smoke\n"
-	+ "Q Sidearm   X Sight   [ ] Zero   N Change primary (at spawn)\n"
+	+ "2 Sidearm   X Sight   [ ] Zero   N Change primary (at spawn)\n"
 )
 ## Half the arc the compass strip shows, and its width in pixels.
 const COMPASS_ARC: float = deg_to_rad(75.0)
@@ -59,7 +60,7 @@ func _ready() -> void:
 	FieldInterface.label(controls, guide, 13, FieldInterface.MUTED)
 	var binds: String = HELP.strip_edges()
 	if campaign_controls:
-		binds += "\nE Board / Dismount   F Change seat   T Sleep"
+		binds += "\nF Board / Dismount   J Change seat   T Sleep"
 		binds += "\nF2 Campaign map   B Orders   F5 Save   F9 Load"
 	_help = FieldInterface.label(controls, binds, 15)
 	_help.hide()
@@ -278,10 +279,10 @@ func _stance() -> String:
 		return "INCAPACITATED"
 	if _player.seat != null:
 		return "SEATED" if _player.hands_free else "DRIVING"
+	if _player.sliding:
+		return "DIVING"
 	if _player.prone:
 		return "PRONE"
-	if _player.sliding:
-		return "SLIDING"
 	return "CROUCHED" if _player.crouched else "STANDING"
 
 

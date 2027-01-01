@@ -22,6 +22,10 @@ const PRIMARIES: Array[Weapon.Kind] = [
 ]
 const PRONE_HEIGHT: float = RADIUS * 2.0
 const DOWN_TIME: float = 4.0
+const LEAN_DISTANCE: float = 0.31
+const LEAN_ROLL: float = deg_to_rad(9.0)
+const FREE_LOOK_LIMIT: float = deg_to_rad(85.0)
+const DIVE_STAMINA: float = 0.28
 
 var weapon: Weapon = Loadout.arm(Weapon.Kind.RIFLE, -1)
 ## The primary drawn again on coming back.
@@ -64,9 +68,21 @@ var _breath_t: float = 0.0
 var _down_left: float = 0.0
 var _vault_waypoints: Array[Vector3] = []
 var _step_distance: float = 0.0
+var _step_side: float = 1.0
+var _dive_left: float = 0.0
+var _dive_direction: Vector3 = Vector3.ZERO
+var _lean: float = 0.0
+var _free_yaw: float = 0.0
+## Spring components are vertical displacement, pitch and roll.
+var _camera_offset: Vector3 = Vector3.ZERO
+var _camera_speed: Vector3 = Vector3.ZERO
+var _last_strafe: float = 0.0
 var _eye: float = STAND_HEIGHT - EYE_BELOW_TOP
 var _capsule: CapsuleShape3D = CapsuleShape3D.new()
 var _collider: CollisionShape3D = CollisionShape3D.new()
+var _lower_capsule: CapsuleShape3D = CapsuleShape3D.new()
+var _upper_capsule: CapsuleShape3D = CapsuleShape3D.new()
+var _upper_collider: CollisionShape3D = CollisionShape3D.new()
 var _head: Node3D = Node3D.new()
 var _camera: Camera3D = Camera3D.new()
 var _view: WeaponView = WeaponView.new()
@@ -79,6 +95,11 @@ func _ready() -> void:
 	_collider.name = "Collider"
 	_collider.shape = _capsule
 	add_child(_collider)
+	_lower_capsule.radius = RADIUS
+	_upper_capsule.radius = RADIUS
+	_upper_collider.shape = _upper_capsule
+	_upper_collider.disabled = true
+	add_child(_upper_collider)
 	_set_height(STAND_HEIGHT)
 	# Living soldiers block the way; fallen ones do not.
 	collision_mask = 1 | Soldier.LIVE_LAYER
@@ -108,7 +129,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		var scale_by_zoom: float = _camera.fov / HIP_FOV
 		var dy: float = -motion.x * MOUSE_SENSITIVITY * scale_by_zoom
 		var dp: float = -motion.y * MOUSE_SENSITIVITY * scale_by_zoom
-		yaw += dy
+		if Input.is_action_pressed(&"free_look"):
+			_free_yaw = clampf(_free_yaw + dy, -FREE_LOOK_LIMIT, FREE_LOOK_LIMIT)
+		else:
+			yaw += dy
 		pitch = clampf(pitch + dp, -1.5, 1.5)
 		_view.add_look_sway(dy, dp)
 	elif event is InputEventMouseButton and event.is_pressed() and not captured:
@@ -130,6 +154,9 @@ func sit(where: Node3D, can_shoot: bool) -> void:
 	crouched = false
 	_set_height(STAND_HEIGHT)
 	_collider.disabled = true
+	_upper_collider.disabled = true
+	_lean = 0.0
+	_dive_left = 0.0
 	sliding = false
 	aiming = false
 	_view.visible = can_shoot
@@ -152,6 +179,7 @@ func restore_pose(is_prone: bool, is_crouched: bool) -> void:
 	prone = is_prone
 	crouched = is_crouched and not prone
 	sliding = false
+	_dive_left = 0.0
 	_set_height(CROUCH_HEIGHT if crouched else STAND_HEIGHT)
 
 
@@ -274,13 +302,9 @@ func _physics_process(delta: float) -> void:
 			hurt(health)
 			return
 		health -= blood_loss
-	var height: float = PRONE_HEIGHT if prone else _capsule.height
-	chest_marker.position = Vector3.UP * height * 0.7
-	head_marker.position = Vector3.UP * (height - EYE_BELOW_TOP)
-	if prone:
-		head_marker.position += _flat_forward() * 0.48
 	if seat != null:
 		_follow_seat()
+		_update_markers()
 		var looking: bool = hands_free and Input.is_action_pressed(&"binoculars")
 		aiming = hands_free and not looking and Input.is_action_pressed(&"aim")
 		if hands_free and not looking:
@@ -295,6 +319,8 @@ func _physics_process(delta: float) -> void:
 	var grounded: bool = is_on_floor()
 	aiming = Input.is_action_pressed(&"aim") and not sliding
 	_update_stance(grounded)
+	_update_lean(delta)
+	_update_markers()
 	if Input.is_action_just_pressed(&"vault") and grounded and not prone:
 		_begin_vault()
 	if not _vault_waypoints.is_empty():
@@ -308,8 +334,12 @@ func _physics_process(delta: float) -> void:
 	if Input.is_action_just_pressed(&"jump"):
 		_buffered_jump = JUMP_BUFFER
 
-	if sliding:
-		velocity = MovementModel.slide(velocity, wish, get_floor_normal(), delta)
+	if _dive_left > 0.0:
+		var speed: float = MovementModel.DIVE_DISTANCE / MovementModel.DIVE_DURATION
+		velocity.x = _dive_direction.x * speed
+		velocity.z = _dive_direction.z * speed
+		if not grounded:
+			velocity.y -= MovementModel.GRAVITY * delta
 	elif grounded:
 		velocity = MovementModel.ground(velocity, wish, _speed_limit(input), delta)
 	else:
@@ -323,18 +353,40 @@ func _physics_process(delta: float) -> void:
 
 	var incoming: Vector3 = velocity
 	move_and_slide()
-	if is_on_floor() and horizontal_speed() > 0.5:
+	if not grounded and is_on_floor() and incoming.y < -2.0:
+		var impact: float = clampf((-incoming.y - 2.0) / 8.0, 0.0, 1.0)
+		_camera_offset.x -= lerpf(0.06, 0.18, impact)
+		_camera_offset.y -= lerpf(0.008, 0.035, impact)
+		if projectiles != null:
+			projectiles.audio.landing(global_position, impact)
+	if is_on_floor() and horizontal_speed() > 0.5 and _dive_left <= 0.0:
 		_step_distance += MovementModel.horizontal(get_position_delta()).length()
 		if _step_distance >= (0.76 if sprinting else 0.61):
 			_step_distance = 0.0
+			_step_side = -_step_side
+			_camera_offset.z += _step_side * deg_to_rad(1.1 if sprinting else 0.4)
 			if projectiles != null:
 				projectiles.play_footstep(global_position, sprinting, prone or crouched)
 	_push_bodies(incoming)
+	var strafe: float = MovementModel.horizontal(velocity).dot(Basis(Vector3.UP, yaw).x)
+	_camera_speed.z -= clampf(strafe - _last_strafe, -1.0, 1.0) * 0.035
+	_last_strafe = strafe
+	if _dive_left > 0.0:
+		_dive_left = maxf(_dive_left - delta, 0.0)
+		if _dive_left == 0.0:
+			sliding = false
+		weapon.tick(delta, false)
+		return
 	_update_weapon(delta)
 
 
 func _process(delta: float) -> void:
+	if not Input.is_action_pressed(&"free_look"):
+		_free_yaw = move_toward(_free_yaw, 0.0, delta * 5.0)
+	_step_camera_spring(delta)
 	var target_fov: float = weapon.optic_fov() if aiming else HIP_FOV
+	if seat == null:
+		_view.visible = is_alive() and _dive_left <= 0.0
 	if seat != null and hands_free:
 		var looking: bool = is_alive() and Input.is_action_pressed(&"binoculars")
 		_view.visible = not looking and is_alive()
@@ -359,6 +411,9 @@ func _process(delta: float) -> void:
 		weapon.reload_left > 0.0,
 		sway
 	)
+	var body_turn: Basis = Basis(Vector3.UP, -_free_yaw)
+	_view.position = body_turn * _view.position
+	_view.basis = body_turn * _view.basis
 
 
 func look_direction() -> Vector3:
@@ -366,7 +421,7 @@ func look_direction() -> Vector3:
 
 
 func eye_position() -> Vector3:
-	return global_position + Vector3.UP * _eye
+	return global_position + Vector3.UP * _eye + Basis(Vector3.UP, yaw).x * _lean * LEAN_DISTANCE
 
 
 func horizontal_speed() -> float:
@@ -378,8 +433,69 @@ func _update_head(delta: float) -> void:
 	if not is_alive():
 		height = 0.35
 	_eye = height if delta == 0.0 else lerpf(_eye, height, 1.0 - exp(-14.0 * delta))
-	_head.global_position = get_global_transform_interpolated().origin + Vector3.UP * _eye
-	_head.rotation = Vector3(pitch + _recoil, yaw + _recoil_yaw, 0.0)
+	var side: Vector3 = Basis(Vector3.UP, yaw).x * _lean * LEAN_DISTANCE
+	_head.global_position = (
+		get_global_transform_interpolated().origin + Vector3.UP * (_eye + _camera_offset.x) + side
+	)
+	_head.rotation = Vector3(
+		pitch + _recoil + _camera_offset.y,
+		yaw + _free_yaw + _recoil_yaw,
+		-_lean * LEAN_ROLL + _camera_offset.z
+	)
+
+
+func _step_camera_spring(delta: float) -> void:
+	var left: float = minf(delta, 0.1)
+	while left > 0.0:
+		var step: float = minf(left, 1.0 / 120.0)
+		_camera_speed -= (_camera_offset * 90.0 + _camera_speed * 19.0) * step
+		_camera_offset += _camera_speed * step
+		left -= step
+
+
+func _update_markers() -> void:
+	var height: float = PRONE_HEIGHT if prone else _capsule.height
+	var side: Vector3 = Basis(Vector3.UP, yaw).x * _lean * LEAN_DISTANCE
+	chest_marker.position = Vector3.UP * height * 0.7 + side
+	head_marker.position = Vector3.UP * (height - EYE_BELOW_TOP) + side
+	if prone:
+		head_marker.position += _flat_forward() * 0.48
+
+
+func _update_lean(delta: float) -> void:
+	if prone:
+		return
+	var target: float = 0.0
+	if not prone and not sliding and _vault_waypoints.is_empty():
+		target = Input.get_axis(&"lean_left", &"lean_right")
+	var next: float = move_toward(_lean, target, delta * 6.0)
+	if absf(next) < 0.001:
+		_lean = 0.0
+		_collider.shape = _capsule
+		_collider.position.y = _capsule.height * 0.5
+		_upper_collider.disabled = true
+		return
+	var height: float = _capsule.height
+	_upper_capsule.height = maxf(height - 0.55, RADIUS * 2.0)
+	var centre: Vector3 = Vector3.UP * (0.55 + _upper_capsule.height * 0.5)
+	var side: Vector3 = Basis(Vector3.UP, yaw).x * next * LEAN_DISTANCE
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = _upper_capsule
+	query.transform = Transform3D(Basis.IDENTITY, global_position + centre + side)
+	query.collision_mask = collision_mask
+	query.exclude = [get_rid()]
+	if not get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty():
+		_lean = 0.0
+		_collider.shape = _capsule
+		_collider.position.y = height * 0.5
+		_upper_collider.disabled = true
+		return
+	_lean = next
+	_lower_capsule.height = maxf(height * 0.55, RADIUS * 2.0)
+	_collider.shape = _lower_capsule
+	_collider.position.y = _lower_capsule.height * 0.5
+	_upper_collider.position = centre + side
+	_upper_collider.disabled = false
 
 
 func _update_stance(grounded: bool) -> void:
@@ -389,6 +505,9 @@ func _update_stance(grounded: bool) -> void:
 		restore_pose(not was_prone, was_prone)
 		if _pose_blocked():
 			restore_pose(was_prone, was_crouched)
+		else:
+			_camera_offset.x -= 0.06
+			_camera_offset.z += deg_to_rad(1.5 if not was_prone else -1.0)
 	if prone:
 		var previous: float = _collider.rotation.y
 		_collider.rotation.y = yaw
@@ -399,13 +518,23 @@ func _update_stance(grounded: bool) -> void:
 	if (
 		Input.is_action_just_pressed(&"crouch")
 		and grounded
-		and MovementModel.can_start_slide(velocity)
+		and Input.is_action_pressed(&"sprint")
+		and horizontal_speed() >= MovementModel.DIVE_MIN_SPEED
+		and condition.stamina >= DIVE_STAMINA
 	):
-		sliding = true
-		velocity = MovementModel.start_slide(velocity)
-	if sliding and (not held or horizontal_speed() < MovementModel.SLIDE_END_SPEED):
-		sliding = false
-	var want: bool = held or sliding
+		var direction: Vector3 = _flat_forward()
+		restore_pose(true, false)
+		if _pose_blocked():
+			restore_pose(false, false)
+		else:
+			condition.stamina -= DIVE_STAMINA
+			_dive_direction = direction
+			_dive_left = MovementModel.DIVE_DURATION
+			sliding = true
+			_camera_offset.x -= 0.12
+			_camera_offset.z += deg_to_rad(2.0)
+			return
+	var want: bool = held
 	if want and not crouched:
 		crouched = true
 		_set_height(CROUCH_HEIGHT)
@@ -424,6 +553,8 @@ func _speed_limit(input: Vector2) -> float:
 		limit = MovementModel.AIM_SPEED
 	elif _wants_sprint(input):
 		limit = MovementModel.SPRINT_SPEED
+	if absf(_lean) > 0.01:
+		limit = minf(limit, 1.8)
 	return limit * condition.mobility(carried_kg())
 
 
@@ -437,6 +568,7 @@ func _wants_sprint(input: Vector2) -> bool:
 		and not crouched
 		and not aiming
 		and not sliding
+		and absf(_lean) < 0.01
 		and not condition.winded
 		and input.y < -0.5
 		and Input.is_action_pressed(&"sprint")
@@ -467,7 +599,7 @@ func _begin_vault() -> void:
 	if space.intersect_ray(obstacle).is_empty():
 		return
 	var across: Vector3 = start + forward * 1.7
-	var peak: Vector3 = Vector3.UP * 1.05
+	var peak: Vector3 = Vector3.UP * 1.35
 	var landing := PhysicsRayQueryParameters3D.create(across + peak, across - Vector3.UP * 0.55, 1)
 	var hit: Dictionary = space.intersect_ray(landing)
 	if (
@@ -480,6 +612,8 @@ func _begin_vault() -> void:
 	if test_move(global_transform, peak) or test_move(lift, across - start):
 		return
 	condition.stamina -= 0.24
+	_camera_offset.x -= 0.06
+	_camera_offset.z += deg_to_rad(1.5)
 	velocity = Vector3.ZERO
 	_vault_waypoints = [start + peak, across + peak, Vector3(hit.position) + Vector3.UP * 0.04]
 
@@ -515,6 +649,9 @@ func _respawn() -> void:
 ## The origin stays at the feet whatever the height.
 func _set_height(height: float) -> void:
 	_capsule.height = height
+	_collider.shape = _capsule
+	_upper_collider.disabled = true
+	_lean = 0.0
 	_collider.position.y = (PRONE_HEIGHT if prone else height) * 0.5 + (0.025 if prone else 0.0)
 	_collider.rotation = Vector3(PI * 0.5, yaw, 0.0) if prone else Vector3.ZERO
 
@@ -533,7 +670,7 @@ func _push_bodies(incoming: Vector3) -> void:
 
 
 func _update_weapon(delta: float) -> void:
-	if condition.treating:
+	if condition.treating or Input.is_action_pressed(&"free_look") or absf(_free_yaw) > 0.01:
 		weapon.tick(delta, false)
 		return
 	_handle_kit()
