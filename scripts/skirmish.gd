@@ -22,6 +22,7 @@ const WITHDRAWN_TIME: float = 20.0
 ## The pause between one fight and the next.
 const BREAK_TIME: float = 8.0
 const LAYOUT: String = "res://assets/layouts/skirmish.layout"
+const DEPOT_LAYOUT: String = "res://assets/layouts/drafts/depot.layout"
 const TINTS: Array[Color] = [Color(0.18, 0.32, 0.62), Color(0.62, 0.2, 0.16)]
 ## How close a steady fighter, or the player, must be to put heart into someone.
 const HEARTENING_RANGE: float = 12.0
@@ -38,6 +39,11 @@ var cover: CoverField = CoverField.new()
 var bots: Array[Bot] = []
 ## Set before adding to the tree to fight over another layout.
 var layout_path: String = LAYOUT
+## Objectives loaded from the layout, their current owner, and capture progress (s).
+var objectives: Array[Layout.Objective] = []
+var objective_owner: Array[int] = []
+var objective_progress: Array[float] = []
+var defender_team: int = -1
 ## How many cover points the layout offered, before unreachable ones were dropped.
 var cover_offered: int = 0
 ## True once navigation is up and the cover points have been checked.
@@ -93,6 +99,13 @@ func _build() -> void:
 	for problem: String in layout.errors:
 		push_error("%s %s" % [layout_path, problem])
 	_spawns = layout.spawns
+	defender_team = layout.defender
+	objectives = layout.objectives
+	objective_owner.clear()
+	objective_progress.clear()
+	for _obj: Layout.Objective in objectives:
+		objective_owner.append(defender_team if defender_team >= 0 else RED)
+		objective_progress.append(0.0)
 	_build_ground(layout.ground)
 	_build_layout(layout, kit, cover)
 	cover_offered = cover.points.size()
@@ -126,6 +139,7 @@ func _physics_process(delta: float) -> void:
 	_supply_player()
 	if _shots_this_tick == 0:
 		quiet_time += delta
+	_step_objectives(delta)
 	elapsed_time += delta
 	_judge(delta)
 
@@ -580,7 +594,15 @@ func _spawn(team: int, slot: int) -> void:
 	soldier.tint = TINTS[team]
 	soldier.armed = true
 	soldier.can_go_down = true
-	soldier.position = _spawns[team] + Vector3((slot - 1.5) * 4.0, 0.0, 0.0)
+	var cols: int = mini(squad_size, 8)
+	var col: int = slot % cols
+	var row: int = slot / cols
+	var offset: Vector3 = Vector3(
+		(float(col) - float(cols - 1) * 0.5) * 2.2,
+		0.0,
+		(float(row) - 0.5) * 2.2 * (1.0 if team == BLUE else -1.0)
+	)
+	soldier.position = _spawns[team] + offset
 	soldier.rotation.y = 0.0 if team == RED else PI
 	var sound: AudioStreamPlayer3D = AudioStreamPlayer3D.new()
 	sound.name = "Shot"
@@ -697,12 +719,64 @@ func _beaten(team: int, delta: float) -> bool:
 	return fit == 0 or spent or _withdrawn[team] >= WITHDRAWN_TIME
 
 
+## Updates attack/defend objectives from the outside in.
+func _step_objectives(delta: float) -> void:
+	if objectives.is_empty() or result != "":
+		return
+	var attacker: int = 1 - defender_team if defender_team >= 0 else BLUE
+	for i: int in objectives.size():
+		if objective_owner[i] == attacker:
+			continue
+		# Outside-in: require earlier objectives to be taken first.
+		if i > 0 and objective_owner[i - 1] != attacker:
+			break
+		var pos: Vector3 = objectives[i].at
+		var att_count: int = int(
+			attacker == BLUE and player.is_alive() and player.position.distance_to(pos) < 16.0
+		)
+		var def_count: int = int(
+			attacker != BLUE and player.is_alive() and player.position.distance_to(pos) < 16.0
+		)
+		for bot: Bot in bots:
+			if (
+				not bot.soldier.is_fit()
+				or bot.nerve.surrendered
+				or bot.soldier.position.distance_to(pos) > 16.0
+			):
+				continue
+			if bot.soldier.team == attacker:
+				att_count += 1
+			else:
+				def_count += 1
+		if att_count > def_count:
+			objective_progress[i] += delta
+			if objective_progress[i] >= 8.0:
+				objective_owner[i] = attacker
+				_banner.text = (
+					"Blue holds %s (%d/%d)" % [objectives[i].name, i + 1, objectives.size()]
+				)
+		else:
+			objective_progress[i] = maxf(objective_progress[i] - delta * 0.5, 0.0)
+
+
 func _judge(delta: float) -> void:
 	if result != "":
 		_break_left -= delta
 		if _break_left <= 0.0:
 			restart()
 		return
+	if not objectives.is_empty() and defender_team >= 0:
+		var attacker: int = 1 - defender_team
+		var all_taken: bool = true
+		for owner: int in objective_owner:
+			if owner != attacker:
+				all_taken = false
+				break
+		if all_taken:
+			result = "Blue takes the depot"
+			_break_left = BREAK_TIME
+			_banner.text = result
+			return
 	var blue: bool = _beaten(BLUE, delta)
 	var red: bool = _beaten(RED, delta)
 	if not blue and not red:
