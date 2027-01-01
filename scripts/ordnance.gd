@@ -218,3 +218,45 @@ static func make_burst_sound() -> AudioStreamWAV:
 	wav.mix_rate = SAMPLE_RATE
 	wav.data = data
 	return wav
+
+
+## Spawns a one-shot 3D sound at `at` that frees itself when done playing.
+static func play_sound_at(parent: Node, stream: AudioStreamWAV, at: Vector3, unit: float) -> void:
+	var p: AudioStreamPlayer3D = AudioStreamPlayer3D.new()
+	p.stream = stream
+	p.unit_size = unit
+	p.position = at
+	parent.add_child(p)
+	p.finished.connect(p.queue_free)
+	p.play()
+
+
+## Creates a brief glowing burst flash mesh at `at`.
+static func make_flash_mesh(at: Vector3) -> MeshInstance3D:
+	var flash: MeshInstance3D = MeshInstance3D.new()
+	var sphere: SphereMesh = SphereMesh.new()
+	sphere.radius = 1.6
+	sphere.height = 3.2
+	var mat: StandardMaterial3D = StandardMaterial3D.new()
+	mat.albedo_color = Color(1.0, 0.55, 0.15, 0.85)
+	mat.emission_enabled = true
+	mat.emission = Color(1.0, 0.45, 0.1)
+	sphere.material = mat
+	flash.mesh = sphere
+	flash.position = at + Vector3.UP * 0.6
+	return flash
+
+
+## Creates a vertical glowing beacon mesh for an objective marker.
+static func make_beacon_mesh(at: Vector3, tint: Color) -> MeshInstance3D:
+	var marker: MeshInstance3D = MeshInstance3D.new()
+	var box: BoxMesh = BoxMesh.new()
+	box.size = Vector3(0.6, 5.5, 0.6)
+	var mat: StandardMaterial3D = StandardMaterial3D.new()
+	mat.albedo_color = tint
+	mat.emission_enabled = true
+	mat.emission = tint
+	box.material = mat
+	marker.mesh = box
+	marker.position = at + Vector3.UP * 2.75
+	return marker

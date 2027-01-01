@@ -425,7 +425,7 @@ func call_mortar(
 	mesh.mesh = sphere
 	mesh.position = launch_pos
 	add_child(mesh)
-	_play_sound_at(_launch_sound, launch_pos, 35.0)
+	Ordnance.play_sound_at(self, _launch_sound, launch_pos, 35.0)
 	var shell_data: Dictionary = {
 		"pos": launch_pos,
 		"vel": velocity,
@@ -493,7 +493,7 @@ func _step_shells(delta: float) -> void:
 		var warning: float = Ordnance.warning_for_speed(vel.length(), dist_left)
 		if descending and not bool(shell["warned"]) and warning > 0.2 and dist_left < 220.0:
 			shell["warned"] = true
-			_play_sound_at(_whistle_sound, target_pos + Vector3.UP * 8.0, 28.0)
+			Ordnance.play_sound_at(self, _whistle_sound, target_pos + Vector3.UP * 8.0, 28.0)
 			for bot: Bot in bots:
 				if bot.soldier.is_fit() and bot.soldier.position.distance_to(target_pos) < 30.0:
 					bot.nerve.hear_shell(0.25)
@@ -506,28 +506,8 @@ func _step_shells(delta: float) -> void:
 	_incoming_shells = kept
 
 
-func _play_sound_at(stream: AudioStreamWAV, at: Vector3, unit_size: float) -> void:
-	var player_audio: AudioStreamPlayer3D = AudioStreamPlayer3D.new()
-	player_audio.stream = stream
-	player_audio.unit_size = unit_size
-	player_audio.position = at
-	add_child(player_audio)
-	player_audio.finished.connect(player_audio.queue_free)
-	player_audio.play()
-
-
 func _spawn_flash(at: Vector3) -> void:
-	var flash: MeshInstance3D = MeshInstance3D.new()
-	var sphere: SphereMesh = SphereMesh.new()
-	sphere.radius = 1.6
-	sphere.height = 3.2
-	var mat: StandardMaterial3D = StandardMaterial3D.new()
-	mat.albedo_color = Color(1.0, 0.55, 0.15, 0.85)
-	mat.emission_enabled = true
-	mat.emission = Color(1.0, 0.45, 0.1)
-	sphere.material = mat
-	flash.mesh = sphere
-	flash.position = at + Vector3.UP * 0.6
+	var flash: MeshInstance3D = Ordnance.make_flash_mesh(at)
 	add_child(flash)
 	_flash_meshes.append({"node": flash, "life": 0.25})
 
@@ -555,7 +535,7 @@ func _detonate_shell(shell: Dictionary, impact_pos: Vector3, impact_speed: float
 	var azimuth: float = shell["azimuth"]
 	var origin: Vector3 = burst_pos + Vector3.UP * Ordnance.BURST_HEIGHT
 	_spawn_flash(burst_pos)
-	_play_sound_at(_burst_sound, burst_pos, 45.0)
+	Ordnance.play_sound_at(self, _burst_sound, burst_pos, 45.0)
 	for bot: Bot in bots:
 		if not bot.soldier.is_alive():
 			continue
@@ -980,18 +960,11 @@ func _spawn_staging_truck() -> void:
 func _spawn_objective_markers() -> void:
 	_objective_markers.clear()
 	for i: int in objectives.size():
-		var marker: MeshInstance3D = MeshInstance3D.new()
-		var box: BoxMesh = BoxMesh.new()
-		box.size = Vector3(0.6, 5.5, 0.6)
-		var mat: StandardMaterial3D = StandardMaterial3D.new()
-		mat.albedo_color = TINTS[objective_owner[i]]
-		mat.emission_enabled = true
-		mat.emission = TINTS[objective_owner[i]]
-		box.material = mat
-		marker.mesh = box
-		marker.position = objectives[i].at + Vector3(0.0, 2.75, 0.0)
-		add_child(marker)
-		_objective_markers.append(marker)
+		var m: MeshInstance3D = Ordnance.make_beacon_mesh(
+			objectives[i].at, TINTS[objective_owner[i]]
+		)
+		add_child(m)
+		_objective_markers.append(m)
 
 
 func _update_objective_marker(index: int) -> void:
@@ -1000,9 +973,8 @@ func _update_objective_marker(index: int) -> void:
 	var mat: StandardMaterial3D = (
 		(_objective_markers[index].mesh as BoxMesh).material as StandardMaterial3D
 	)
-	if mat != null:
-		mat.albedo_color = TINTS[objective_owner[index]]
-		mat.emission = TINTS[objective_owner[index]]
+	mat.albedo_color = TINTS[objective_owner[index]]
+	mat.emission = TINTS[objective_owner[index]]
 
 
 func _add_facts_label() -> void:
