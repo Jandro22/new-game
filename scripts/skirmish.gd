@@ -25,6 +25,9 @@ const LAYOUT: String = "res://assets/layouts/skirmish.layout"
 const TINTS: Array[Color] = [Color(0.18, 0.32, 0.62), Color(0.62, 0.2, 0.16)]
 ## How close a steady fighter, or the player, must be to put heart into someone.
 const HEARTENING_RANGE: float = 12.0
+## How far back from spawn a mortar tube sits, and its dispersion radius (m).
+const MORTAR_RANGE: float = 420.0
+const MORTAR_CEP: float = 10.0
 ## The physics layer of walls, crates and the player.
 const WALL_LAYER: int = 1
 var rng: RandomNumberGenerator = RandomNumberGenerator.new()
@@ -54,12 +57,15 @@ var elapsed_time: float = 0.0
 ## Configurable squad size per side so larger fights can run low on ammunition.
 var squad_size: int = SQUAD_SIZE
 
-## Set true to let both squads call mortar fire during the skirmish.
-var mortars_enabled: bool = false
+## Set false only when a caller explicitly wants a rifle-only skirmish.
+var mortars_enabled: bool = true
 var _incoming_shells: Array[Dictionary] = []
 var _mortar_cooldown: Array[float] = [14.0, 14.0]
 var _flash_meshes: Array[Dictionary] = []
 var _shots_this_tick: int = 0
+var _launch_sound: AudioStreamWAV = Ordnance.make_launch_sound()
+var _whistle_sound: AudioStreamWAV = Ordnance.make_whistle_sound()
+var _burst_sound: AudioStreamWAV = Ordnance.make_burst_sound()
 
 var _region: NavigationRegion3D = NavigationRegion3D.new()
 var _sound: AudioStreamWAV = WeaponView.make_shot()
@@ -333,21 +339,21 @@ func shot(soldier: Soldier, muzzle: Vector3, velocity: Vector3, weapon: Weapon) 
 	sound.play()
 
 
-## Stage 3: Calls an indirect-fire shell onto `target_pos` with real ballistic flight.
+## Stage 3: Calls an indirect-fire shell from range onto `target_pos` along a full ballistic arc.
 ## Each shell's own speed decides whether it is heard before impact.
 func call_mortar(
 	target_pos: Vector3,
 	team: int,
 	kind: Ordnance.Kind = Ordnance.Kind.MORTAR_81,
-	flight_distance: float = 1500.0,
+	flight_distance: float = MORTAR_RANGE,
 	azimuth_rad: float = 0.0
 ) -> void:
-	var angle: float = Ordnance.IMPACT_ANGLE[kind]
-	var speed: float = Ordnance.TERMINAL_SPEED[kind]
 	var dir_h: Vector3 = Vector3(cos(azimuth_rad), 0.0, sin(azimuth_rad)).normalized()
-	var height: float = 65.0 if kind == Ordnance.Kind.MORTAR_81 else 45.0
-	var launch_pos: Vector3 = target_pos - dir_h * (height / tan(angle)) + Vector3.UP * height
-	var velocity: Vector3 = (dir_h * cos(angle) + Vector3.DOWN * sin(angle)).normalized() * speed
+	var launch_pos: Vector3 = target_pos - dir_h * flight_distance
+	var flight_time: float = clampf(flight_distance / 42.0, 4.0, 14.0)
+	var velocity: Vector3 = Ordnance.solve_arc_velocity(
+		launch_pos, target_pos, flight_time, Ordnance.SHELL_DRAG[kind]
+	)
 	var mesh: MeshInstance3D = MeshInstance3D.new()
 	var sphere: SphereMesh = SphereMesh.new()
 	sphere.radius = 0.16
@@ -355,6 +361,7 @@ func call_mortar(
 	mesh.mesh = sphere
 	mesh.position = launch_pos
 	add_child(mesh)
+	_play_sound_at(_launch_sound, launch_pos, 35.0)
 	var shell_data: Dictionary = {
 		"pos": launch_pos,
 		"vel": velocity,
@@ -377,13 +384,25 @@ func _step_mortar_calls(delta: float) -> void:
 		_mortar_cooldown[team] = rng.randf_range(16.0, 24.0)
 		var target_pos: Vector3 = _pick_mortar_target(team)
 		if target_pos != Vector3.INF:
-			call_mortar(target_pos, team, Ordnance.Kind.MORTAR_81, 1500.0, rng.randf() * TAU)
+			var scatter: Vector2 = Vector2.from_angle(rng.randf() * TAU) * rng.randf() * MORTAR_CEP
+			var aimed: Vector3 = target_pos + Vector3(scatter.x, 0.0, scatter.y)
+			var back: Vector3 = _spawns[team] - aimed
+			var az: float = atan2(-back.z, -back.x)
+			call_mortar(aimed, team, Ordnance.Kind.MORTAR_81, MORTAR_RANGE, az)
 
 
+## Requires a live spotter on `team` who currently sees an enemy.
 func _pick_mortar_target(team: int) -> Vector3:
 	for bot: Bot in bots:
-		if bot.soldier.team != team and bot.soldier.is_fit():
-			return bot.soldier.position
+		if (
+			bot.soldier.team == team
+			and bot.soldier.is_fit()
+			and not bot.nerve.broken
+			and not bot.nerve.surrendered
+			and bot.target != null
+			and is_instance_valid(bot.target)
+		):
+			return (bot.target.get_parent() as Node3D).global_position
 	return Vector3.INF
 
 
@@ -403,19 +422,31 @@ func _step_shells(delta: float) -> void:
 		if mesh != null and is_instance_valid(mesh):
 			mesh.position = pos
 		var dist_left: float = pos.distance_to(target_pos)
+		var descending: bool = vel.y < 0.0
 		var warning: float = Ordnance.warning_for_speed(vel.length(), dist_left)
-		if not bool(shell["warned"]) and warning > 0.05 and dist_left < 80.0:
+		if descending and not bool(shell["warned"]) and warning > 0.2 and dist_left < 220.0:
 			shell["warned"] = true
+			_play_sound_at(_whistle_sound, target_pos + Vector3.UP * 8.0, 28.0)
 			for bot: Bot in bots:
-				if bot.soldier.is_fit() and bot.soldier.position.distance_to(target_pos) < 25.0:
+				if bot.soldier.is_fit() and bot.soldier.position.distance_to(target_pos) < 30.0:
 					bot.nerve.hear_shell(0.25)
-		if pos.y <= target_pos.y:
+		if descending and pos.y <= target_pos.y:
 			if mesh != null and is_instance_valid(mesh):
 				mesh.queue_free()
-			_detonate_shell(shell, vel.length())
+			_detonate_shell(shell, pos, vel.length())
 		else:
 			kept.append(shell)
 	_incoming_shells = kept
+
+
+func _play_sound_at(stream: AudioStreamWAV, at: Vector3, unit_size: float) -> void:
+	var player_audio: AudioStreamPlayer3D = AudioStreamPlayer3D.new()
+	player_audio.stream = stream
+	player_audio.unit_size = unit_size
+	player_audio.position = at
+	add_child(player_audio)
+	player_audio.finished.connect(player_audio.queue_free)
+	player_audio.play()
 
 
 func _spawn_flash(at: Vector3) -> void:
@@ -450,13 +481,14 @@ func _step_flashes(delta: float) -> void:
 	_flash_meshes = kept
 
 
-func _detonate_shell(shell: Dictionary, impact_speed: float) -> void:
-	var burst_pos: Vector3 = shell["target"]
+func _detonate_shell(shell: Dictionary, impact_pos: Vector3, impact_speed: float) -> void:
+	var burst_pos: Vector3 = impact_pos
 	var kind: Ordnance.Kind = shell["kind"]
 	var flight_distance: float = shell["distance"]
 	var azimuth: float = shell["azimuth"]
 	var origin: Vector3 = burst_pos + Vector3.UP * Ordnance.BURST_HEIGHT
 	_spawn_flash(burst_pos)
+	_play_sound_at(_burst_sound, burst_pos, 45.0)
 	for bot: Bot in bots:
 		if not bot.soldier.is_alive():
 			continue
@@ -609,7 +641,25 @@ func _supply_player() -> void:
 		weapon.spares += _draw(BLUE, MAGAZINES - weapon.spares)
 
 
-## Whether a side can no longer hold: nobody fit, all fallen back for good, or out of rounds.
+## True when enemies are closer to a soldier's own spawn side than they are, or on opposite sides.
+func is_encircled(soldier: Soldier) -> bool:
+	var home: Vector3 = _spawns[soldier.team]
+	var to_home: Vector3 = home - soldier.position
+	to_home.y = 0.0
+	if to_home.length() < 1.0:
+		return false
+	var home_dir: Vector3 = to_home.normalized()
+	for bot: Bot in bots:
+		if bot.soldier.team == soldier.team or not bot.soldier.is_fit():
+			continue
+		var to_enemy: Vector3 = bot.soldier.position - soldier.position
+		to_enemy.y = 0.0
+		if to_enemy.length() < 18.0 and to_enemy.normalized().dot(home_dir) > 0.35:
+			return true
+	return false
+
+
+## Whether a side can no longer hold: nobody fit, all fallen back/surrendered, or out of rounds.
 func _beaten(team: int, delta: float) -> bool:
 	var fit: int = 0
 	var broken: int = 0
@@ -617,7 +667,7 @@ func _beaten(team: int, delta: float) -> bool:
 	for bot: Bot in bots:
 		if bot.soldier.team == team and bot.soldier.is_fit():
 			fit += 1
-			broken += int(bot.nerve.broken)
+			broken += int(bot.nerve.broken or bot.nerve.surrendered)
 			dry += int(bot.weapon.is_dry())
 	if team == BLUE and player.is_alive():
 		fit += 1

@@ -59,6 +59,8 @@ const SEA_EXPEDITIONS: int = 5
 const BEACH: float = 4.0
 ## When planning who supplies whom, a tonne of fuel burnt for each delivered counts as this long.
 const FUEL_WEIGHT: float = 100.0 * HOUR
+## Finite production rate at landing zones (tonnes/second) so supply never comes from nothing.
+const LANDING_RATE: Array[float] = [0.008, 0.025, 0.02, 0.006]
 
 
 class Base:
@@ -112,7 +114,7 @@ var now: float = 0.0
 var bases: Array[Base] = []
 var vehicles: Array[Vehicle] = []
 var expanding: bool = true
-## Stage 5-9 live integration hooks. Attacks stay off until Section E integrates supply/morale.
+## Stage 5-9 live integration hooks. Attacks stay off until Section E conservation is signed off.
 var attacks_enabled: bool = false
 var use_intel: bool = false
 var intel: Array[Intel] = []
@@ -244,6 +246,15 @@ func hours_left(node: int) -> float:
 	for good: int in [Good.SUPPLIES, Good.FUEL]:
 		least = minf(least, base.stock[good] / maxf(base.use[good], 1e-9) / HOUR)
 	return least
+
+
+## Total living + downed + dead soldiers tracked across all base ledgers (conservation check).
+func total_ledger_soldiers() -> int:
+	var total: int = 0
+	for base: Base in bases:
+		if base.ledger != null:
+			total += base.ledger.entries.size()
+	return total
 
 
 ## The best way for a faction to send a vehicle between two nodes, or an empty array.
@@ -468,9 +479,18 @@ func _resolve_attacks(faction: int) -> void:
 				base.stock[Good.SUPPLIES] = maxf(
 					base.stock[Good.SUPPLIES] - float(given) * 0.05, 0.0
 				)
+			if enemy.stock[Good.SUPPLIES] > 1.0:
+				var def_given: int = enemy.ledger.resupply_mags(
+					int(minf(enemy.stock[Good.SUPPLIES], 20.0))
+				)
+				enemy.stock[Good.SUPPLIES] = maxf(
+					enemy.stock[Good.SUPPLIES] - float(def_given) * 0.05, 0.0
+				)
 			battles += 1
 			if step.broken_b and not step.broken_a:
 				capture(enemy_node, faction, node)
+			elif step.broken_a and not step.broken_b:
+				base.ledger.recover_morale(2.0)
 			break
 
 

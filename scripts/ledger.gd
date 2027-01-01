@@ -112,20 +112,30 @@ func pick_fit_weighted(rng: RandomNumberGenerator) -> Entry:
 	return null
 
 
-## Applies a casualty to a specific ledger entry and drops squad morale slightly.
+## Applies a casualty to a specific ledger entry and drops squad morale realistically.
 func inflict_casualty(entry: Entry, lethal: bool) -> void:
 	if entry == null or not entry.is_fit():
 		return
+	var fit_before: int = maxi(fit_count(), 1)
 	if lethal:
 		entry.health_state = HealthState.DEAD
 		entry.health = 0.0
 	else:
 		entry.health_state = HealthState.DOWN
 		entry.health = 45.0
-	var loss_shock: float = 1.0 / float(maxi(entries.size(), 1))
+	var loss_shock: float = maxf(1.2 / float(fit_before), 0.08)
 	for e: Entry in entries:
 		if e.is_fit():
-			e.morale = clampf(e.morale - loss_shock * 0.6, -1.0, 1.0)
+			e.morale = clampf(e.morale - loss_shock, -1.0, 1.0)
+
+
+## Gradually recovers fit soldiers' morale toward their baseline temper nerve during quiet hours.
+func recover_morale(hours: float) -> void:
+	var rate: float = 1.0 - exp(-0.12 * maxf(hours, 0.0))
+	for e: Entry in entries:
+		if e.is_fit():
+			var base: float = Nerve.NERVE[e.temper]
+			e.morale = lerpf(e.morale, base, rate)
 
 
 ## Spends magazines across fit soldiers, redistributing from casualties when needed.

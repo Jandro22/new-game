@@ -13,20 +13,21 @@ const SPEED_OF_SOUND: float = 343.0
 const GURNEY_CONSTANT: float = 2400.0
 ## Exposed cross-sectional area facing a low-angle fragment burst, in m^2.
 const EXPOSED_AREA: Array[float] = [0.70, 0.15, 0.02]
-## Fragment data grounded in published munition references:
-## - 81mm HE (M821): ~3.1-4.1 kg body, ~0.95 kg Comp B, ~600 effective steel splinters (~4g avg).
-## - 105mm HE (M107): ~10.5-11.8 kg body, ~2.1 kg Comp B, ~1400 effective splinters (~12g avg).
-## Drag decay k_d = rho * Cd * A / (2 * m) with rho = 1.225 kg/m^3, Cd ~ 1.3 (jagged steel):
-##   4g splinter (A ~ 7e-5 m^2) -> k_d ~ 0.014 / m
-##   12g splinter (A ~ 1.4e-4 m^2) -> k_d ~ 0.009 / m
-## Ref: NATO STANAG 4170 / US Army TM 43-0001-28 (Artillery Ammunition) & Gurney (1943).
+## Munition masses from US Army TM 43-0001-28 (Artillery Ammunition):
+## - 81mm HE (M821): complete round ~4.06 kg, Comp B filler ~0.95 kg.
+## - 105mm HE (M1): complete round ~14.5-15.0 kg, Comp B filler ~2.3 kg. (M107 is 155mm.)
+## NOTE: TM 43-0001-28 does not publish fixed fragment counts or drag decay constants.
+## FRAG_COUNT, FRAG_MASS, and FRAG_DRAG below are engineering approximations from
+## k_d = rho * Cd * A / (2 * m) with rho = 1.225 kg/m^3 and estimated Cd ~ 1.3 (jagged steel).
+## Gurney equation velocity is from Gurney (1943).
 const FRAG_MASS: Array[float] = [0.004, 0.012]
 const FRAG_DRAG: Array[float] = [0.014, 0.009]
 const CASE_MASS: Array[float] = [2.2, 10.5]
-const CHARGE_MASS: Array[float] = [0.95, 2.1]
+const CHARGE_MASS: Array[float] = [0.95, 2.3]
 const FRAG_COUNT: Array[int] = [600, 1400]
-## Aerodynamic drag factor for Ballistics.advance() on whole shells (1/m).
+## Aerodynamic drag factor for Ballistics.advance() on whole shells (1/m, approximation).
 const SHELL_DRAG: Array[float] = [0.00045, 0.00025]
+const SAMPLE_RATE: int = 22050
 ## Typical terminal impact speeds, in m/s (mortar subsonic, howitzer supersonic).
 const TERMINAL_SPEED: Array[float] = [210.0, 480.0]
 ## Typical impact angle from horizontal, in radians (steep mortar, shallow howitzer).
@@ -139,3 +140,81 @@ static func evaluate_hit(
 		"suppression_energy": energy,
 		"warning": warning,
 	}
+
+
+## Solves a high-angle ballistic launch velocity from `from` to `to` for a target flight time.
+static func solve_arc_velocity(
+	from: Vector3, to: Vector3, flight_time: float, drag: float
+) -> Vector3:
+	var t: float = maxf(flight_time, 1.0)
+	var diff: Vector3 = to - from
+	var vx: float = diff.x / t
+	var vz: float = diff.z / t
+	var vy: float = (diff.y + 0.5 * Ballistics.GRAVITY * t * t) / t
+	# Compensate roughly for aerodynamic drag so the full arc lands near `to`.
+	var vel: Vector3 = Vector3(vx, vy, vz)
+	var speed: float = vel.length()
+	var drag_boost: float = 1.0 + clampf(drag * speed * t * 0.55, 0.0, 0.45)
+	return Vector3(vx * drag_boost, vy * (1.0 + (drag_boost - 1.0) * 0.45), vz * drag_boost)
+
+
+## Synthesizes a deep mortar tube launch thump.
+static func make_launch_sound() -> AudioStreamWAV:
+	var count: int = int(SAMPLE_RATE * 0.35)
+	var data: PackedByteArray = PackedByteArray()
+	data.resize(count * 2)
+	for i: int in count:
+		var time: float = float(i) / SAMPLE_RATE
+		var thump: float = sin(TAU * lerpf(110.0, 42.0, time / 0.35) * time) * exp(-time * 12.0)
+		data.encode_s16(i * 2, int(clampf(thump, -1.0, 1.0) * 30000.0))
+	var wav: AudioStreamWAV = AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = SAMPLE_RATE
+	wav.data = data
+	return wav
+
+
+## Synthesizes a descending incoming shell whistle.
+static func make_whistle_sound() -> AudioStreamWAV:
+	var count: int = int(SAMPLE_RATE * 1.4)
+	var data: PackedByteArray = PackedByteArray()
+	data.resize(count * 2)
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = 7
+	var phase: float = 0.0
+	for i: int in count:
+		var time: float = float(i) / SAMPLE_RATE
+		var frac: float = time / 1.4
+		var freq: float = lerpf(1100.0, 380.0, frac)
+		phase += TAU * freq / SAMPLE_RATE
+		var env: float = sin(frac * PI)
+		var hiss: float = rng.randf_range(-0.15, 0.15)
+		var sample: float = (sin(phase) * 0.5 + hiss) * env
+		data.encode_s16(i * 2, int(clampf(sample, -1.0, 1.0) * 24000.0))
+	var wav: AudioStreamWAV = AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = SAMPLE_RATE
+	wav.data = data
+	return wav
+
+
+## Synthesizes a sharp shell burst over low rumble.
+static func make_burst_sound() -> AudioStreamWAV:
+	var count: int = int(SAMPLE_RATE * 0.9)
+	var data: PackedByteArray = PackedByteArray()
+	data.resize(count * 2)
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = 13
+	var smooth: float = 0.0
+	for i: int in count:
+		var time: float = float(i) / SAMPLE_RATE
+		smooth = lerpf(smooth, rng.randf_range(-1.0, 1.0), 0.35)
+		var blast: float = smooth * exp(-time * 6.5)
+		var rumble: float = sin(TAU * 52.0 * time) * exp(-time * 4.5)
+		var sample: float = clampf(blast * 0.8 + rumble * 0.65, -1.0, 1.0)
+		data.encode_s16(i * 2, int(sample * 32000.0))
+	var wav: AudioStreamWAV = AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = SAMPLE_RATE
+	wav.data = data
+	return wav

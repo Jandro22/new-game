@@ -89,12 +89,20 @@ func step(delta: float) -> void:
 	if not soldier.is_fit():
 		casualty = null
 		return
+	if nerve.surrendered:
+		_crouch = move_toward(_crouch, 1.0, CROUCH_RATE * delta)
+		soldier.set_motion(_crouch, _stride, 0.0)
+		soldier.set_aim(0.0)
+		weapon.tick(delta, false)
+		return
 	_age += delta
 	nerve.tick(delta)
 	_think -= delta
 	if _think <= 0.0:
 		_think = THINK_INTERVAL
 		nerve.heart = _skirmish.heart(soldier)
+		nerve.low_supply = weapon.spares <= 1
+		nerve.encircled = _skirmish.is_encircled(soldier)
 		_look()
 		_resupply()
 		_consider_rescue()
