@@ -3,7 +3,7 @@
 Godot 4.8, GDScript, 3D game. Game design not decided yet; record it in `docs/design.md` once it is.
 
 ## Commands
-- Verify (format, lint, load all scripts/scenes, check layouts, tests): `powershell -ExecutionPolicy Bypass -File tools/check.ps1`. Run before calling work done.
+- Full check (format, lint, load all scripts/scenes, check layouts, all tests): `powershell -ExecutionPolicy Bypass -File tools/check.ps1`. Slow: see Testing and pace before running it.
 - Screenshot the running game: `powershell -ExecutionPolicy Bypass -File tools/screenshot.ps1 [-Scene res://scenes/x.tscn]`, then read the printed `layout.json` first (node paths and pixel rects); open the PNG only when looks matter. Opens a window briefly.
 - Godot: `%LOCALAPPDATA%\Programs\Godot\4.8\godot.cmd`
 
@@ -18,8 +18,8 @@ Godot 4.8, GDScript, 3D game. Game design not decided yet; record it in `docs/de
 Before any visual debugging or critique, read `docs/visual-checks.md`.
 
 ## Testing and pace
-- Run the tests for what you changed, once: `& "$env:LOCALAPPDATA\Programs\Godot\4.8\godot.cmd" --headless --path . -s res://addons/gdUnit4/bin/GdUnitCmdTool.gd -a res://tests/test_x.gd --ignoreHeadlessMode`
-- Run the full suite (`tools/check.ps1`) once at the end.
+- Before calling work done, run only the tests affected by your change (plus `gdformat` and `gdlint` on changed code), once: `& "$env:LOCALAPPDATA\Programs\Godot\4.8\godot.cmd" --headless --path . -s res://addons/gdUnit4/bin/GdUnitCmdTool.gd -a res://tests/test_x.gd --ignoreHeadlessMode`
+- Don't run the full check unless there is a strong reason, such as a change to something widely shared. Say why first, and say which tests you skipped otherwise.
 - Don't benchmark, compare old and new, or re-run passing tests unless asked.
 - Prioritize iteration speed and quality equally and precisely at all times.
 
