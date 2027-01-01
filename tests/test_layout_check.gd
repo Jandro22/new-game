@@ -61,6 +61,30 @@ func _check(path: String) -> LayoutCheck:
 	return check
 
 
+func test_ways_out_of_a_room_match_its_doors() -> void:
+	# A walled square in a wide floor, with doors in the named sides.
+	for doors: int in [1, 3]:
+		var grid: RouteGrid = RouteGrid.new()
+		for x: int in range(-20, 21):
+			for z: int in range(-20, 21):
+				var wall: bool = maxi(absi(x), absi(z)) == 9
+				var door: bool = (x == 0 and z == 9) or (doors > 1 and z == 0 and absi(x) == 9)
+				if not wall or door:
+					grid.add(Vector3(x, 0, z))
+		assert_int(grid.ways_out(Vector3.ZERO, 16.0, 4)).is_equal(doors)
+
+
+func test_declaring_a_defender_turns_broken_rules_into_errors() -> void:
+	var path: String = "user://as_base.layout"
+	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+	file.store_string(FileAccess.get_file_as_string(Skirmish.LAYOUT) + "\ndefender red\n")
+	file.close()
+	var check: LayoutCheck = await _check(path)
+	assert_array(check.errors).contains(
+		["fewer than 2 objectives", "red spawn can be fired into from outside"]
+	)
+
+
 ## A 20 by 30 metre floor, keeping the cells `open` allows.
 func _grid(open: Callable) -> RouteGrid:
 	var grid: RouteGrid = RouteGrid.new()

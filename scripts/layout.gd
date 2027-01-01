@@ -13,6 +13,8 @@ var ground: Vector2 = Vector2.ZERO
 var spawns: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
 var placements: Array[Placement] = []
 var objectives: Array[Objective] = []
+## The defending team of a real base, or -1 for a test field.
+var defender: int = -1
 ## One message for each line that could not be read.
 var errors: Array[String] = []
 
@@ -63,6 +65,9 @@ func _read(words: PackedStringArray, kit: Kit, spawned: Dictionary[int, bool]) -
 			return _read_spawn(words, spawned)
 		"objective":
 			return _read_objective(words)
+		"defender":
+			defender = TEAMS.find(words[1]) if words.size() == 2 else -1
+			return "" if defender >= 0 else "defender takes blue or red"
 		_:
 			return _read_module(words, kit)
 

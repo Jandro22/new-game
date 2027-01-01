@@ -54,7 +54,7 @@ func _build() -> void:
 
 func _physics_process(delta: float) -> void:
 	# The navigation map is ready a frame or two after baking.
-	if not cover_checked and reachable(_spawns[RED]):
+	if not cover_checked and _navigation_ready():
 		cover_checked = true
 		cover.prune(reachable)
 	for bot: Bot in bots:
@@ -77,6 +77,13 @@ func floor_height(at: Vector3) -> float:
 	)
 	var result: Dictionary = get_world_3d().direct_space_state.intersect_ray(query)
 	return (result["position"] as Vector3).y if result else NAN
+
+
+## True once this area's own navigation is live. A replaced area's can linger for a moment.
+func _navigation_ready() -> bool:
+	var map: RID = get_world_3d().navigation_map
+	var owner_of_spawn: RID = NavigationServer3D.map_get_closest_point_owner(map, _spawns[RED])
+	return owner_of_spawn == _region.get_rid() and reachable(_spawns[RED])
 
 
 ## Whether a soldier can walk from blue's spawn to stand at a point.

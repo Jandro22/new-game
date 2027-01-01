@@ -33,7 +33,8 @@ A singleplayer RTS/FPS: a huge war with the feel of an MMOFPS such as PlanetSide
 - **One protection scale.** Armor and cover are measured in millimetres of steel, so any bullet can be checked against any surface.
 - **Jolt physics** for bodies and ragdolls.
 
-Base construction rules are in [base-design.md](base-design.md).
+Base construction rules are in [base-design.md](base-design.md). The first real base is 32 v 32, attack and
+defend, infantry only, with room for vehicles later.
 
 ## Risks
 - Thousands of fighters plus destruction is the hardest combination here. Battle size near the player and destruction detail are the likely limits; measure both early.
