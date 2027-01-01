@@ -3,6 +3,7 @@ extends Node3D
 ## Flies every bullet in code and ray-tests each tick's travel, so none tunnel through walls.
 
 signal impacted(hit: Impact)
+signal launched(bullet: Projectile)
 ## One straight stretch of a bullet's flight, for whoever it passes. `side` is the shooter's team,
 ## or -1 if not given.
 signal passed(from: Vector3, to: Vector3, energy: float, shooter: RID, side: int)
@@ -15,6 +16,8 @@ const MAX_SURFACES_PER_TICK: int = 4
 const SKIN: float = 0.002
 
 var active_battle: Skirmish
+var audio: CombatAudio = CombatAudio.new()
+var grenades: Grenades = Grenades.new()
 var _live: Array[Projectile] = []
 ## Untyped so that freed marks can still be held and replaced.
 var _marks: Array = []
@@ -24,6 +27,7 @@ var _mark_mesh: SphereMesh = SphereMesh.new()
 
 
 func _ready() -> void:
+	add_child(audio)
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	var tracers: MeshInstance3D = MeshInstance3D.new()
 	tracers.name = "Tracers"
@@ -38,7 +42,14 @@ func _ready() -> void:
 	_mark_mesh.material = _unshaded(Color(0.05, 0.05, 0.05))
 
 
-func fire(origin: Vector3, velocity: Vector3, weapon: Weapon, shooter: RID, side: int = -1) -> void:
+func fire(
+	origin: Vector3,
+	velocity: Vector3,
+	weapon: Weapon,
+	shooter: RID,
+	side: int = -1,
+	aim_range: float = -1.0
+) -> void:
 	var bullet: Projectile = Projectile.new()
 	bullet.origin = origin
 	bullet.position = origin
@@ -48,14 +59,29 @@ func fire(origin: Vector3, velocity: Vector3, weapon: Weapon, shooter: RID, side
 	bullet.mass = weapon.bullet_mass
 	bullet.shooter = shooter
 	bullet.side = side
+	bullet.aim_range = aim_range
 	_live.append(bullet)
+	if launched.has_connections():
+		launched.emit(bullet)
+	if not shooter.is_valid():
+		audio.report(origin)
 
 
 func live_count() -> int:
 	return _live.size()
 
 
+func play_footstep(at: Vector3, sprinting: bool, low: bool) -> void:
+	audio.footstep(at, sprinting, low)
+
+
+func throw_grenade(at: Vector3, direction: Vector3) -> bool:
+	return grenades.throw_from(at, direction)
+
+
 func _physics_process(delta: float) -> void:
+	if not grenades.live.is_empty():
+		grenades.step(self, get_world_3d().direct_space_state, delta)
 	if _live.is_empty():
 		return
 	if is_instance_valid(active_battle):
@@ -84,6 +110,7 @@ func _fly(bullet: Projectile, space: PhysicsDirectSpaceState3D, delta: float) ->
 		var result: Dictionary = _trace(space, query)
 		var end: Vector3 = next[0] if result.is_empty() else result["position"]
 		var energy: float = 0.5 * bullet.mass * bullet.velocity.length_squared()
+		_near_crack(bullet, end)
 		passed.emit(bullet.position, end, energy, bullet.shooter, bullet.side)
 		if result.is_empty():
 			bullet.age += left
@@ -98,6 +125,20 @@ func _fly(bullet: Projectile, space: PhysicsDirectSpaceState3D, delta: float) ->
 		if not _strike(bullet, result):
 			return false
 	return false
+
+
+func _near_crack(bullet: Projectile, end: Vector3) -> void:
+	if not audio.is_processing() or bullet.cracked or not is_instance_valid(audio.listener):
+		return
+	if bullet.shooter == audio.listener.get_rid():
+		return
+	if bullet.velocity.length_squared() <= Ordnance.SPEED_OF_SOUND * Ordnance.SPEED_OF_SOUND:
+		return
+	var eye: Vector3 = audio.listener.eye_position()
+	var closest: Vector3 = Geometry3D.get_closest_point_to_segment(eye, bullet.position, end)
+	if closest.distance_squared_to(eye) < 16.0:
+		bullet.cracked = true
+		audio.crack(closest)
 
 
 func _trace(space: PhysicsDirectSpaceState3D, query: PhysicsRayQueryParameters3D) -> Dictionary:
@@ -190,7 +231,7 @@ func _strike(bullet: Projectile, result: Dictionary) -> bool:
 		if player != null:
 			var energy: float = pow(hit.speed / Penetration.REFERENCE_SPEED, 2.0)
 			hit.damage = Player.BULLET_DAMAGE * energy
-			player.hurt(hit.damage)
+			player.hurt_at(hit.damage, hit.position)
 
 	# Mark before any damage, so the mark rides along with a falling body.
 	if not object is Player:
@@ -269,6 +310,8 @@ class Projectile:
 	var age: float = 0.0
 	var shooter: RID
 	var side: int = -1
+	var cracked: bool = false
+	var aim_range: float = -1.0
 
 
 class Impact:

@@ -10,6 +10,7 @@ var _list: ItemList
 var _plot: Plot
 var _summary: Label
 var _site_detail: Label
+var _route: Button
 var _selected: int = -1
 var _mouse_mode: Input.MouseMode
 var _until_refresh: float = 0.0
@@ -17,8 +18,12 @@ var _until_refresh: float = 0.0
 
 class Plot:
 	extends Control
+
+	signal site_clicked(index: int)
+
 	var war: War
 	var selected: int = -1
+	var _points: PackedVector2Array = []
 
 	func _draw() -> void:
 		if war == null:
@@ -28,35 +33,58 @@ class Plot:
 		for hub: Hub in war.net.nodes:
 			bounds = bounds.expand(hub.at)
 		bounds = bounds.grow(15000)
-		var points: PackedVector2Array = []
+		_points.clear()
 		for hub: Hub in war.net.nodes:
-			points.append((hub.at - bounds.position) / bounds.size * size)
-		for node: int in points.size():
+			_points.append((hub.at - bounds.position) / bounds.size * size)
+		for node: int in _points.size():
 			for trip: SupplyNet.Trip in war.net.trips[Journey.Ride.TRUCK][node]:
 				if trip.to > node:
-					draw_line(points[node], points[trip.to], Color("53616a"), 1.0, true)
+					draw_line(_points[node], _points[trip.to], Color("53616a"), 1.0, true)
 		for operation: Battle in war.operations.values():
 			if operation.phase != Battle.Phase.RETURN:
 				draw_line(
-					points[operation.from_node], points[operation.node], Color("e69954"), 2.0, true
+					_points[operation.from_node],
+					_points[operation.node],
+					Color("e69954"),
+					2.0,
+					true
 				)
 		for vehicle: War.Vehicle in war.vehicles:
 			if vehicle.state in [War.State.MOVING, War.State.ASSAULT]:
 				var at: Vector2 = (war.where(vehicle) - bounds.position) / bounds.size * size
 				draw_circle(at, 2.0, Theatre.COLORS[vehicle.faction].lightened(0.45))
-		for node: int in points.size():
+		for node: int in _points.size():
 			var faction: int = war.bases[node].faction
 			var tint: Color = Color("b7bcc2")
 			if faction >= 0:
 				tint = Theatre.COLORS[faction].lerp(Color.WHITE, 0.28)
 			if node == selected:
-				draw_arc(points[node], 10.0, 0.0, TAU, 20, Color.WHITE, 2.0, true)
-			draw_circle(points[node], 5.0 if not war.is_landing(node) else 7.0, tint)
+				draw_arc(_points[node], 10.0, 0.0, TAU, 20, Color.WHITE, 2.0, true)
+			draw_circle(_points[node], 5.0 if not war.is_landing(node) else 7.0, tint)
+
+	func _gui_input(event: InputEvent) -> void:
+		if (
+			not event is InputEventMouseButton
+			or not event.pressed
+			or event.button_index != MOUSE_BUTTON_LEFT
+		):
+			return
+		var nearest: int = -1
+		var radius: float = 12.0
+		for index: int in _points.size():
+			var distance: float = event.position.distance_to(_points[index])
+			if distance < radius:
+				nearest = index
+				radius = distance
+		if nearest >= 0:
+			site_clicked.emit(nearest)
+			accept_event()
 
 
 func _ready() -> void:
 	layer = 12
 	_panel = PanelContainer.new()
+	_panel.add_theme_stylebox_override(&"panel", FieldInterface.card())
 	_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_panel.offset_left = 22
 	_panel.offset_top = 22
@@ -65,26 +93,28 @@ func _ready() -> void:
 	add_child(_panel)
 	var sections: HBoxContainer = HBoxContainer.new()
 	_panel.add_child(sections)
+	sections.add_theme_constant_override(&"separation", 16)
 	_plot = Plot.new()
 	_plot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_plot.site_clicked.connect(_select)
 	sections.add_child(_plot)
 	var details: VBoxContainer = VBoxContainer.new()
 	details.custom_minimum_size.x = 265
 	sections.add_child(details)
-	_summary = Label.new()
-	details.add_child(_summary)
-	_site_detail = Label.new()
-	details.add_child(_site_detail)
+	FieldInterface.label(details, "Campaign map", 24, FieldInterface.ACCENT)
+	_summary = FieldInterface.label(details, "", 14)
+	_site_detail = FieldInterface.label(details, "", 14, FieldInterface.MUTED)
 	_list = ItemList.new()
 	_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_list.item_selected.connect(_select)
 	details.add_child(_list)
-	var route: Button = Button.new()
-	route.text = "Plan truck route"
-	route.pressed.connect(_route_selected)
-	details.add_child(route)
+	_route = Button.new()
+	_route.text = "Route truck to selected base"
+	_route.disabled = true
+	_route.pressed.connect(_route_selected)
+	details.add_child(_route)
 	var close: Button = Button.new()
-	close.text = "Close"
+	close.text = "Return to world  ·  F2"
 	close.pressed.connect(toggle)
 	details.add_child(close)
 	hide()
@@ -114,11 +144,14 @@ func refresh() -> void:
 		return
 	_plot.war = war
 	_plot.queue_redraw()
-	_list.clear()
+	if _list.item_count != war.bases.size():
+		_list.clear()
+		for node: int in war.bases.size():
+			_list.add_item("")
 	for node: int in war.bases.size():
 		var holder: int = war.bases[node].faction
 		var name: String = Theatre.NAMES[holder] if holder >= 0 else "Neutral"
-		_list.add_item("%s  |  %s" % [war.net.name_of(node).capitalize(), name])
+		_list.set_item_text(node, "%s  |  %s" % [war.net.name_of(node).capitalize(), name])
 	if _selected >= 0:
 		_list.select(_selected)
 		var base: War.Base = war.bases[_selected]
@@ -132,8 +165,10 @@ func refresh() -> void:
 
 func _select(index: int) -> void:
 	_selected = index
+	_route.disabled = false
 	_plot.selected = index
 	refresh()
+	_list.ensure_current_is_visible()
 
 
 func _route_selected() -> void:

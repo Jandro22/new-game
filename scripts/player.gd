@@ -17,8 +17,7 @@ const MASS: float = 90.0
 const MAX_HEALTH: float = 100.0
 ## Damage from a rifle round at muzzle speed.
 const BULLET_DAMAGE: float = 28.0
-const REGEN_DELAY: float = 5.0
-const REGEN_RATE: float = 25.0
+const PRONE_HEIGHT: float = RADIUS * 2.0
 const DOWN_TIME: float = 4.0
 
 var weapon: Weapon = Weapon.new()
@@ -28,6 +27,8 @@ var projectiles: ProjectileWorld
 var yaw: float = 0.0
 var pitch: float = 0.0
 var crouched: bool = false
+var prone: bool = false
+var condition: InfantryCondition = InfantryCondition.new()
 var sliding: bool = false
 var aiming: bool = false
 var health: float = MAX_HEALTH
@@ -51,7 +52,8 @@ var _recoil_yaw: float = 0.0
 var _suppression: float = 0.0
 var _breath_t: float = 0.0
 var _down_left: float = 0.0
-var _unhurt_for: float = 0.0
+var _vault_waypoints: Array[Vector3] = []
+var _step_distance: float = 0.0
 var _eye: float = STAND_HEIGHT - EYE_BELOW_TOP
 var _capsule: CapsuleShape3D = CapsuleShape3D.new()
 var _collider: CollisionShape3D = CollisionShape3D.new()
@@ -113,6 +115,10 @@ func sit(where: Node3D, can_shoot: bool) -> void:
 	seat = where
 	hands_free = can_shoot
 	_seat_yaw = where.global_rotation.y
+	_vault_waypoints.clear()
+	prone = false
+	crouched = false
+	_set_height(STAND_HEIGHT)
 	_collider.disabled = true
 	sliding = false
 	aiming = false
@@ -129,6 +135,14 @@ func stand_up(at: Vector3) -> void:
 	global_position = at
 	velocity = Vector3.ZERO
 	reset_physics_interpolation()
+
+
+func restore_pose(is_prone: bool, is_crouched: bool) -> void:
+	_vault_waypoints.clear()
+	prone = is_prone
+	crouched = is_crouched and not prone
+	sliding = false
+	_set_height(CROUCH_HEIGHT if crouched else STAND_HEIGHT)
 
 
 func _follow_seat() -> void:
@@ -150,7 +164,6 @@ func hurt(damage: float) -> void:
 	if not is_alive():
 		return
 	health = maxf(health - damage, 0.0)
-	_unhurt_for = 0.0
 	_recoil += clampf(damage * 0.0012, 0.015, 0.07)
 	_recoil_yaw += randf_range(-0.025, 0.025)
 	suppress(clampf(damage * 0.012, 0.15, 0.5))
@@ -172,8 +185,20 @@ func suppress(amount: float) -> void:
 	_recoil_yaw += randf_range(-1.0, 1.0) * amount * 0.012
 
 
+func hurt_at(damage: float, point: Vector3) -> void:
+	if not is_alive():
+		return
+	var height: float = _capsule.height
+	var offset: float = point.y - global_position.y
+	if prone:
+		offset = 0.5 * height + (point - global_position).dot(_flat_forward())
+	var fraction: float = offset / height
+	if seat != null:
+		fraction = 1.0 if point.y >= eye_position().y - 0.12 else 0.65
+	hurt(condition.wound(fraction, damage))
+
+
 func _physics_process(delta: float) -> void:
-	_unhurt_for += delta
 	if not is_alive():
 		if no_respawn:
 			return
@@ -181,10 +206,17 @@ func _physics_process(delta: float) -> void:
 		if _down_left <= 0.0:
 			_respawn()
 		return
-	if _unhurt_for > REGEN_DELAY:
-		health = minf(health + REGEN_RATE * delta, MAX_HEALTH)
-	chest_marker.position.y = _capsule.height * 0.7
-	head_marker.position.y = _capsule.height - EYE_BELOW_TOP
+	var blood_loss: float = condition.step(delta, Input.is_action_pressed(&"bandage"))
+	if blood_loss > 0.0:
+		if blood_loss >= health:
+			hurt(health)
+			return
+		health -= blood_loss
+	var height: float = PRONE_HEIGHT if prone else _capsule.height
+	chest_marker.position = Vector3.UP * height * 0.7
+	head_marker.position = Vector3.UP * (height - EYE_BELOW_TOP)
+	if prone:
+		head_marker.position += _flat_forward() * 0.48
 	if seat != null:
 		_follow_seat()
 		aiming = hands_free and Input.is_action_pressed(&"aim")
@@ -198,6 +230,13 @@ func _physics_process(delta: float) -> void:
 	var grounded: bool = is_on_floor()
 	aiming = Input.is_action_pressed(&"aim") and not sliding
 	_update_stance(grounded)
+	if Input.is_action_just_pressed(&"vault") and grounded and not prone:
+		_begin_vault()
+	if not _vault_waypoints.is_empty():
+		_step_vault(delta)
+		return
+	var sprinting: bool = _wants_sprint(input) and grounded
+	condition.exert(delta, sprinting, carried_kg())
 
 	_coyote = COYOTE_TIME if grounded else maxf(_coyote - delta, 0.0)
 	_buffered_jump = maxf(_buffered_jump - delta, 0.0)
@@ -211,7 +250,7 @@ func _physics_process(delta: float) -> void:
 	else:
 		velocity = MovementModel.air(velocity, wish, delta)
 
-	if _buffered_jump > 0.0 and _coyote > 0.0 and not _blocked_above():
+	if _buffered_jump > 0.0 and _coyote > 0.0 and not prone and not _blocked_above():
 		velocity.y = MovementModel.JUMP_SPEED
 		_buffered_jump = 0.0
 		_coyote = 0.0
@@ -219,6 +258,12 @@ func _physics_process(delta: float) -> void:
 
 	var incoming: Vector3 = velocity
 	move_and_slide()
+	if is_on_floor() and horizontal_speed() > 0.5:
+		_step_distance += MovementModel.horizontal(get_position_delta()).length()
+		if _step_distance >= (0.76 if sprinting else 0.61):
+			_step_distance = 0.0
+			if projectiles != null:
+				projectiles.play_footstep(global_position, sprinting, prone or crouched)
 	_push_bodies(incoming)
 	_update_weapon(delta)
 
@@ -258,13 +303,27 @@ func horizontal_speed() -> float:
 
 
 func _update_head(delta: float) -> void:
-	var height: float = _capsule.height - EYE_BELOW_TOP if is_alive() else 0.35
+	var height: float = (PRONE_HEIGHT if prone else _capsule.height) - EYE_BELOW_TOP
+	if not is_alive():
+		height = 0.35
 	_eye = height if delta == 0.0 else lerpf(_eye, height, 1.0 - exp(-14.0 * delta))
 	_head.global_position = get_global_transform_interpolated().origin + Vector3.UP * _eye
 	_head.rotation = Vector3(pitch + _recoil, yaw + _recoil_yaw, 0.0)
 
 
 func _update_stance(grounded: bool) -> void:
+	if grounded and Input.is_action_just_pressed(&"prone") and not sliding:
+		var was_prone: bool = prone
+		var was_crouched: bool = crouched
+		restore_pose(not was_prone, was_prone)
+		if _pose_blocked():
+			restore_pose(was_prone, was_crouched)
+	if prone:
+		var previous: float = _collider.rotation.y
+		_collider.rotation.y = yaw
+		if _pose_blocked():
+			_collider.rotation.y = previous
+		return
 	var held: bool = Input.is_action_pressed(&"crouch")
 	if (
 		Input.is_action_just_pressed(&"crouch")
@@ -285,13 +344,81 @@ func _update_stance(grounded: bool) -> void:
 
 
 func _speed_limit(input: Vector2) -> float:
-	if crouched:
-		return MovementModel.CROUCH_SPEED
-	if aiming:
-		return MovementModel.AIM_SPEED
-	if Input.is_action_pressed(&"sprint") and input.y < -0.5:
-		return MovementModel.SPRINT_SPEED
-	return MovementModel.WALK_SPEED
+	var limit: float = MovementModel.WALK_SPEED
+	if prone:
+		limit = 1.1
+	elif crouched:
+		limit = MovementModel.CROUCH_SPEED
+	elif aiming:
+		limit = MovementModel.AIM_SPEED
+	elif _wants_sprint(input):
+		limit = MovementModel.SPRINT_SPEED
+	return limit * condition.mobility(carried_kg())
+
+
+func carried_kg() -> float:
+	return 14.0 + maxf(weapon.spares, 0) * 0.48 + condition.grenades * 0.4
+
+
+func _wants_sprint(input: Vector2) -> bool:
+	return (
+		not prone
+		and not crouched
+		and not aiming
+		and not sliding
+		and not condition.winded
+		and input.y < -0.5
+		and Input.is_action_pressed(&"sprint")
+	)
+
+
+func _flat_forward() -> Vector3:
+	return Basis(Vector3.UP, yaw) * Vector3.FORWARD
+
+
+func _pose_blocked() -> bool:
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = _capsule
+	query.transform = _collider.global_transform.translated(Vector3.UP * 0.045)
+	query.collision_mask = collision_mask
+	query.exclude = [get_rid()]
+	return not get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty()
+
+
+func _begin_vault() -> void:
+	if crouched or sliding or condition.stamina < 0.25:
+		return
+	var forward: Vector3 = _flat_forward()
+	var start: Vector3 = global_position
+	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
+	var lower: Vector3 = start + Vector3.UP * 0.4
+	var obstacle := PhysicsRayQueryParameters3D.create(lower, lower + forward * 1.05, 1)
+	if space.intersect_ray(obstacle).is_empty():
+		return
+	var across: Vector3 = start + forward * 1.7
+	var peak: Vector3 = Vector3.UP * 1.05
+	var landing := PhysicsRayQueryParameters3D.create(across + peak, across - Vector3.UP * 0.55, 1)
+	var hit: Dictionary = space.intersect_ray(landing)
+	if (
+		hit.is_empty()
+		or Vector3(hit.normal).y < 0.7
+		or absf(Vector3(hit.position).y - start.y) > 0.55
+	):
+		return
+	var lift: Transform3D = global_transform.translated(peak)
+	if test_move(global_transform, peak) or test_move(lift, across - start):
+		return
+	condition.stamina -= 0.24
+	velocity = Vector3.ZERO
+	_vault_waypoints = [start + peak, across + peak, Vector3(hit.position) + Vector3.UP * 0.04]
+
+
+func _step_vault(delta: float) -> void:
+	var travel: Vector3 = (_vault_waypoints[0] - global_position).limit_length(6.0 * delta)
+	if move_and_collide(travel) != null:
+		_vault_waypoints.clear()
+	elif global_position.distance_squared_to(_vault_waypoints[0]) < 0.0001:
+		_vault_waypoints.pop_front()
 
 
 func _blocked_above() -> bool:
@@ -300,6 +427,11 @@ func _blocked_above() -> bool:
 
 func _respawn() -> void:
 	health = MAX_HEALTH
+	condition = InfantryCondition.new()
+	prone = false
+	crouched = false
+	_set_height(STAND_HEIGHT)
+	_vault_waypoints.clear()
 	collision_layer = 1 | BotWorldQueries.DYNAMIC_LAYER
 	position = spawn_point
 	reset_physics_interpolation()
@@ -311,7 +443,8 @@ func _respawn() -> void:
 ## The origin stays at the feet whatever the height.
 func _set_height(height: float) -> void:
 	_capsule.height = height
-	_collider.position.y = height * 0.5
+	_collider.position.y = (PRONE_HEIGHT if prone else height) * 0.5 + (0.025 if prone else 0.0)
+	_collider.rotation = Vector3(PI * 0.5, yaw, 0.0) if prone else Vector3.ZERO
 
 
 func _push_bodies(incoming: Vector3) -> void:
@@ -328,6 +461,16 @@ func _push_bodies(incoming: Vector3) -> void:
 
 
 func _update_weapon(delta: float) -> void:
+	if condition.treating:
+		weapon.tick(delta, false)
+		return
+	if (
+		projectiles != null
+		and condition.grenades > 0
+		and Input.is_action_just_pressed(&"grenade")
+		and projectiles.throw_grenade(eye_position(), look_direction())
+	):
+		condition.grenades -= 1
 	var held: bool = Input.is_action_pressed(&"fire")
 	if not held:
 		_swallow_fire = false
@@ -339,6 +482,7 @@ func _update_weapon(delta: float) -> void:
 		return
 	var moving: float = clampf(horizontal_speed() / MovementModel.SPRINT_SPEED, 0.0, 1.0)
 	var spread: float = weapon.spread(aiming, moving, is_on_floor()) * (1.0 + _suppression * 1.8)
+	spread *= 1.0 + condition.arms * 0.6 + (1.0 - condition.stamina) * 0.3
 	var aim: Basis = Basis.from_euler(Vector3(pitch + _recoil, yaw + _recoil_yaw, 0.0))
 	var offset: Vector2 = Vector2.from_angle(randf() * TAU) * sqrt(randf()) * spread
 	var direction: Vector3 = (

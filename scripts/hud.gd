@@ -1,25 +1,25 @@
 class_name Hud
 extends CanvasLayer
-## Crosshair, ammo, speed and a readout of the last bullet to land.
+## Infantry status and contextual controls. Ballistics diagnostics are for the test range.
 
-const OUTCOMES: Dictionary[Penetration.Outcome, String] = {
-	Penetration.Outcome.STOPPED: "stopped",
-	Penetration.Outcome.PENETRATED: "went through",
-	Penetration.Outcome.RICOCHET: "ricochet",
-}
 const HELP: String = (
-	"Click to capture mouse, Esc to release\n"
-	+ "WASD move   Shift sprint   Space jump\n"
-	+ "Ctrl/C crouch (while sprinting: slide)\n"
-	+ "Left fire   Right aim   R reload\n"
-	+ "F2 campaign map  |  F5 save  |  F9 load"
+	"WASD Move   Shift Sprint   Space Jump   V Vault\n"
+	+ "Ctrl / C Crouch   Z Prone   H Hold to dress wound\n"
+	+ "LMB Fire   RMB Aim   R Reload   G Grenade\n"
 )
 
+var diagnostics: bool = false
+var campaign_controls: bool = false
 var _player: Player
 var _ammo: Label
-var _speed: Label
+var _reserve: Label
+var _stance: Label
+var _condition: Label
+var _stamina: ProgressBar
+var _health: ProgressBar
+var _help: Label
 var _hit: Label
-var _health: Label
+var _arms_panel: Control
 var _crosshair: Control = Control.new()
 var _hit_left: float = 0.0
 
@@ -30,11 +30,31 @@ func setup(player: Player, projectiles: ProjectileWorld) -> void:
 
 
 func _ready() -> void:
-	_label("Help", Control.PRESET_TOP_LEFT, HELP, 15)
-	_ammo = _label("Ammo", Control.PRESET_BOTTOM_RIGHT, "", 32)
-	_speed = _label("Speed", Control.PRESET_BOTTOM_LEFT, "", 18)
-	_hit = _label("LastHit", Control.PRESET_CENTER_TOP, "", 18)
-	_health = _label("Health", Control.PRESET_CENTER_BOTTOM, "", 28)
+	var body: VBoxContainer = FieldInterface.panel(self, Control.PRESET_BOTTOM_LEFT, "Condition")
+	body.custom_minimum_size.x = 175.0
+	_stance = FieldInterface.label(body, "", 17, FieldInterface.ACCENT)
+	FieldInterface.label(body, "Health", 12, FieldInterface.MUTED)
+	_health = FieldInterface.bar(body, Color("#d68b79"))
+	FieldInterface.label(body, "Stamina", 12, FieldInterface.MUTED)
+	_stamina = FieldInterface.bar(body, Color("#bace90"))
+	_condition = FieldInterface.label(body, "", 13)
+	var arms: VBoxContainer = FieldInterface.panel(self, Control.PRESET_BOTTOM_RIGHT, "Weapon")
+	arms.custom_minimum_size.x = 134.0
+	_arms_panel = arms.get_parent() as Control
+	_ammo = FieldInterface.label(arms, "", 29, FieldInterface.ACCENT)
+	_reserve = FieldInterface.label(arms, "", 13, FieldInterface.MUTED)
+	var controls: VBoxContainer = FieldInterface.panel(self, Control.PRESET_TOP_LEFT, "Controls")
+	var guide: String = "F1 Controls   ·   F2 Map" if campaign_controls else "F1 Controls"
+	FieldInterface.label(controls, guide, 13, FieldInterface.ACCENT)
+	var binds: String = HELP.strip_edges()
+	if campaign_controls:
+		binds += "\nE Board / Dismount   F Change seat   T Sleep"
+		binds += "\nF2 Campaign map   F5 Save   F9 Load"
+	_help = FieldInterface.label(controls, binds, 14)
+	_help.hide()
+	var telemetry: VBoxContainer = FieldInterface.panel(self, Control.PRESET_CENTER_TOP, "Impact")
+	_hit = FieldInterface.label(telemetry, "", 14)
+	telemetry.get_parent().hide()
 	_crosshair.name = "Crosshair"
 	_crosshair.set_anchors_preset(Control.PRESET_CENTER)
 	_crosshair.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -42,60 +62,75 @@ func _ready() -> void:
 	add_child(_crosshair)
 
 
+func _unhandled_key_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F1:
+		_help.visible = not _help.visible
+		get_viewport().set_input_as_handled()
+
+
 func _process(delta: float) -> void:
 	if _player == null:
 		return
 	var weapon: Weapon = _player.weapon
-	var rounds: String = "%d / %d" % [weapon.ammo, weapon.magazine_size]
-	if weapon.spares >= 0:
-		rounds = "%d   %d mags" % [weapon.ammo, weapon.spares]
-	_ammo.text = "Reloading" if weapon.reload_left > 0.0 else rounds
-	var stance: String = "slide" if _player.sliding else ("crouch" if _player.crouched else "")
-	_speed.text = "%.1f m/s  %s" % [_player.horizontal_speed(), stance]
-	_health.text = "%.0f" % _player.health if _player.is_alive() else "You are down"
-	_health.modulate = Color.WHITE.lerp(Color.RED, 1.0 - _player.health / Player.MAX_HEALTH)
+	var condition: InfantryCondition = _player.condition
+	_ammo.text = (
+		"Reloading"
+		if weapon.reload_left > 0.0
+		else "%02d / %02d" % [weapon.ammo, weapon.magazine_size]
+	)
+	var mags: String = "∞" if weapon.spares < 0 else str(weapon.spares)
+	_reserve.text = "%s mags   ·   %d grenades" % [mags, condition.grenades]
+	var stance: String = "Standing"
+	if _player.seat != null:
+		stance = "Seated" if _player.hands_free else "Driving"
+	elif _player.prone:
+		stance = "Prone"
+	elif _player.sliding:
+		stance = "Sliding"
+	elif _player.crouched:
+		stance = "Crouched"
+	_stance.text = "%s   %.1f kg" % [stance, _player.carried_kg()]
+	_health.value = _player.health / Player.MAX_HEALTH
+	_stamina.value = condition.stamina
+	_condition.text = "%d field dressings" % condition.dressings
+	if not _player.is_alive():
+		_stance.text = "Incapacitated"
+		_condition.text = "F3 Deploy replacement" if _player.no_respawn else "Awaiting respawn"
+	elif condition.bleeding > 0.0:
+		_condition.text = (
+			"Applying dressing…"
+			if condition.treating
+			else (
+				"%s wound · %s"
+				% [condition.last_wound, "Hold H" if condition.dressings else "Bleeding"]
+			)
+		)
+	elif not condition.last_wound.is_empty():
+		_condition.text = "%s wound · dressed" % condition.last_wound
+	_condition.modulate = FieldInterface.ALERT if condition.bleeding > 0.0 else Color.WHITE
+	_arms_panel.visible = _player.is_alive() and _player.hands_free
+	_crosshair.visible = _arms_panel.visible and not _player.aiming and not condition.treating
 	_hit_left -= delta
-	_hit.visible = _hit_left > 0.0
-	_crosshair.visible = not _player.aiming
+	_hit.get_parent().get_parent().visible = _hit_left > 0.0
 
 
 func _on_impact(hit: ProjectileWorld.Impact) -> void:
-	# Only your own rounds are reported.
-	if hit.shooter != _player.get_rid():
+	if not diagnostics or hit.shooter != _player.get_rid():
 		return
-	var text: String = "%.0f m   %.3f s   %.0f m/s" % [hit.distance, hit.flight_time, hit.speed]
+	var outcome: String = ["Stopped", "Penetrated", "Ricochet"][hit.outcome]
 	var part: SoldierPart = hit.collider as SoldierPart
-	var what: String = OUTCOMES[hit.outcome]
 	if part != null:
-		var layer: String = " armor" if hit.armored else ""
-		what = "%s%s: %s, %.0f damage" % [part.name, layer, what, hit.damage]
-		if hit.killed:
-			what += ", KILLED"
-	_hit.text = text + "\n" + what
+		outcome += (
+			"   %s%s   %.0f damage" % [part.name, " armor" if hit.armored else "", hit.damage]
+		)
+	if hit.killed:
+		outcome += "   Killed"
+	_hit.text = (
+		"%.0f m   %.3f s   %.0f m/s\n%s" % [hit.distance, hit.flight_time, hit.speed, outcome]
+	)
 	_hit_left = 2.5
 
 
 func _draw_crosshair() -> void:
 	for direction: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
-		_crosshair.draw_line(direction * 5.0, direction * 11.0, Color(1.0, 1.0, 1.0, 0.85), 2.0)
-
-
-func _label(node_name: String, preset: Control.LayoutPreset, text: String, size: int) -> Label:
-	var label: Label = Label.new()
-	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	label.name = node_name
-	label.text = text
-	label.add_theme_font_size_override(&"font_size", size)
-	label.add_theme_color_override(&"font_outline_color", Color.BLACK)
-	label.add_theme_constant_override(&"outline_size", 4)
-	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	label.set_anchors_and_offsets_preset(preset, Control.PRESET_MODE_MINSIZE, 16)
-	# Grow away from the screen edge as the text changes.
-	if label.anchor_left == 1.0:
-		label.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	elif label.anchor_left == 0.5:
-		label.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	if label.anchor_top == 1.0:
-		label.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	add_child(label)
-	return label
+		_crosshair.draw_line(direction * 5.0, direction * 10.0, Color(1.0, 1.0, 1.0, 0.85), 1.5)

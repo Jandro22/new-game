@@ -124,4 +124,19 @@ Use the existing nerve, squad orders, ballistics and skirmish tests as acceptanc
 | Time to pin and time to break | Median within **15% or 0.25 s**, whichever is larger, in controlled exposure and morale scenarios. Compare trigger rates as well, with a **5 percentage point** tolerance by the scenario cutoff. |
 | Hit rate | Within **3 percentage points** for shots that hit enemy soldiers, with the same weapon and range bands |
 
-Report per-scenario estimates and paired 95% confidence intervals. Increase the seed count when the interval straddles the tolerance. Include a deterministic replay check across worker counts with recorded world replies. Include handoffs during a reload, retreat and incoming projectile, plus a sustained query-cap workload. The realism work stays behind the performance and behaviour gates.
+Report per-scenario estimates and paired 95% confidence intervals. Increase the seed count when the interval straddles the tolerance. Include a deterministic replay check across worker counts with recorded world replies. Include handoffs during a reload, retreat and incoming projectile, plus a sustained query-cap workload.
+
+## Realism pass
+
+The requested realism work now runs in the persistent campaign while the bot-core performance and behavior gates remain open. Player wounds, dressings, carried grenades and stamina are saved with the world. The tactical layer uses existing soldier IDs for mortar and artillery crews, and draws their ammunition from battle supply.
+
+The 6 Hz local distant encounter now uses rifle hit odds sampled from real 3D skirmishes. To reproduce the capture, run Godot 4.8 with `--headless --path . --fixed-fps 60 -s res://tools/fit_distant_rifle.gd`. The tool runs the skirmish and depot layouts at up to 100 seconds with 12 slots per side, no active player and indirect fire disabled. It counts the first damaging enemy hit per rifle round by intended aim range. Seeds 27 through 29 per layout fit the odds with Jeffreys smoothing. Seed 30 per layout is held out.
+
+| Aim range | Fit hits / rounds | Fitted chance | Holdout hits / rounds | Expected holdout hits |
+|---|---:|---:|---:|---:|
+| Under 18 m | 5 / 62 | 8.73% | 0 / 10 | 0.87 |
+| 18 to under 34 m | 12 / 657 | 1.90% | 8 / 470 | 8.93 |
+| 34 to under 55 m | 21 / 784 | 2.74% | 9 / 418 | 11.45 |
+| 55 m and up | 0 / 12,310 | 0.0041% | 0 / 4,827 | 0.20 |
+
+The holdout exercises rifle hit rate only. Close-range samples remain small, and the depot fights produced zero damaging rifle hits in the sampled window. The hourly strategic attrition model, indirect-fire outcomes, per-side casualty rates and time to pin or break still need a separate paired milestone comparison. The fitted odds alone cannot establish those tolerances.

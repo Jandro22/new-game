@@ -55,6 +55,8 @@ var target: Node3D
 var casualty: Soldier
 ## Set once this soldier has been counted as lost.
 var counted: bool = false
+var support_post: bool = false
+var grenades: int = 1
 var reserve_until: float = 0.0
 var detail: Detail = Detail.FULL
 var planned_tactics: Vector3 = Vector3.INF
@@ -64,6 +66,8 @@ var planned_start: Vector3
 var planned_motion: Vector3
 var planned_spacing: Vector3
 var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+var _was_pinned: bool = false
+var _grenade_after: float = 6.0
 var _pending_path: Vector3 = Vector3.INF
 
 var _field: CoverField
@@ -80,6 +84,7 @@ var _age: float = INF
 var _health: float = 100.0
 var _crouch: float = 0.0
 var _stride: float = 0.0
+var _footstep_distance: float = 0.0
 var _fired: bool = false
 var _peeks: int = 0
 var _treat_left: float = 0.0
@@ -117,6 +122,12 @@ func step(delta: float) -> void:
 		run_to(_pending_path)
 	_age += delta
 	nerve.tick(delta)
+	if support_post and not nerve.broken and not nerve.is_pinned():
+		return
+	var pinned: bool = nerve.is_pinned()
+	if pinned and not _was_pinned:
+		_skirmish.callout(self, 1)
+	_was_pinned = pinned
 	_think -= delta
 	if _think <= 0.0:
 		_think = THINK_INTERVAL if detail == Detail.FULL else THINK_INTERVAL + 0.20
@@ -126,7 +137,9 @@ func step(delta: float) -> void:
 		_look()
 		_resupply()
 		_consider_rescue()
+		_try_grenade()
 	if nerve.breaks(rng, delta):
+		_skirmish.callout(self, 2)
 		casualty = null
 		fall_back()
 	if casualty != null:
@@ -138,6 +151,7 @@ func step(delta: float) -> void:
 
 	_timer -= delta
 	var running: bool = false
+	var previous: Vector3 = soldier.position
 	match state:
 		State.MOVE:
 			running = _follow_path(delta, RUN_SPEED)
@@ -152,6 +166,7 @@ func step(delta: float) -> void:
 				3:
 					_end_peek()
 	planned_tactics = Vector3.INF
+	_footsteps(previous)
 
 	_crouch = move_toward(_crouch, 1.0 if state == State.HIDE else 0.0, CROUCH_RATE * delta)
 	_stride += delta * RUN_SPEED * 2.4 if running else 0.0
@@ -181,6 +196,15 @@ func step(delta: float) -> void:
 		weapon.tick(delta, false)
 
 
+func _footsteps(previous: Vector3) -> void:
+	if detail != Detail.FULL or not _skirmish.projectiles.audio.is_processing():
+		return
+	_footstep_distance += soldier.position.distance_to(previous)
+	if _footstep_distance >= 0.72:
+		_footstep_distance = 0.0
+		_skirmish.projectiles.play_footstep(soldier.position, true, false)
+
+
 func _tactical_action() -> int:
 	var suppressed: int = int(nerve.is_pinned() or nerve.broken)
 	if (
@@ -204,6 +228,43 @@ func run_to(goal: Vector3) -> void:
 	_path = _skirmish.path(soldier.position, goal)
 	_step = 0
 	_enter(State.MOVE, MAX_RUN_TIME)
+
+
+func _try_grenade() -> void:
+	if (
+		grenades <= 0
+		or _age > 3.0
+		or _skirmish.elapsed_time < _grenade_after
+		or nerve.is_pinned()
+		or nerve.broken
+		or state != State.PEEK
+	):
+		return
+	_grenade_after = _skirmish.elapsed_time + 4.0
+	var at: Vector3 = soldier.position + Vector3.UP * 1.5
+	var gap: Vector3 = _last_seen - soldier.position
+	if gap.length_squared() < 64.0 or gap.length_squared() > 240.0:
+		return
+	var back: Vector3 = _last_seen + Vector3.UP
+	if _skirmish.friend_in_the_way(soldier, at, back):
+		return
+	for slot: int in _skirmish._neighbours.slots_at(_last_seen, 8.0, _skirmish.bots.size()):
+		var ally: Soldier = _skirmish.bots[slot].soldier
+		if (
+			ally.team == soldier.team
+			and ally.is_fit()
+			and ally.position.distance_to(_last_seen) < 8.0
+		):
+			return
+	if (
+		soldier.team == _skirmish.player_team
+		and _skirmish.player.position.distance_to(_last_seen) < 8.0
+	):
+		return
+	var direction: Vector3 = MovementModel.horizontal(gap).normalized()
+	if _skirmish.projectiles.throw_grenade(at + direction * 0.55, direction):
+		grenades -= 1
+		_skirmish.callout(self, 3)
 
 
 func _pitch_to_target() -> float:
@@ -324,6 +385,7 @@ func _look() -> void:
 		_last_seen = (target.get_parent() as Node3D).global_position
 		_age = 0.0
 		_skirmish.orders.report_contact(soldier.soldier_id(), _last_seen)
+		_skirmish.callout(self, 0)
 	else:
 		var shared: Vector3 = _skirmish.orders.shared_contact(soldier.soldier_id())
 		if shared != Vector3.INF:
@@ -423,7 +485,11 @@ func _follow_path(delta: float, speed: float) -> bool:
 
 
 func _walk(motion: Vector3) -> void:
+	if motion.is_zero_approx():
+		return
 	var next: Vector3 = soldier.position + motion
+	if not _skirmish._neighbours.can_occupy(soldier, next, _skirmish.bots, _skirmish.player):
+		return
 	var height: float = _skirmish.floor_height(next)
 	if is_nan(height) or absf(height - next.y) > MAX_STEP:
 		return
@@ -464,7 +530,7 @@ func _shoot_at(delta: float, aim_pos: Vector3, spread_scale: float) -> void:
 	wobble *= SPREAD * spread_scale
 	var direction: Vector3 = (aim + side * wobble.x + up * wobble.y).normalized()
 	direction = direction.rotated(side, weapon.zero_angle())
-	_skirmish.shot(soldier, muzzle, direction * weapon.muzzle_velocity, weapon)
+	_skirmish.shot(soldier, muzzle, direction * weapon.muzzle_velocity, weapon, aim_pos)
 	_burst_left -= 1
 	if _burst_left <= 0:
 		_burst_left = BURST

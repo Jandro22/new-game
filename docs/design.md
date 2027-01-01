@@ -152,11 +152,11 @@ and breakpoints.
 - **One protection scale.** Armor and cover are measured in millimetres of steel, so any bullet can be checked against any surface.
 - **Jolt physics** for bodies and ragdolls.
 
-### Realism after the bot-core gate
+### Realism pass
 
 - **Body** — Track player wounds by location. Remove fast health regeneration. Add prone movement, vaulting, stamina and carried weight.
 - **Bots** — Give walking soldiers physical contact, grenades, suppressive fire and spoken callouts. Add platoon and company leaders above the four-man teams.
-- **Sound** — Separate the bullet crack from the weapon report, account for travel delay, and add footsteps. Start here once the gate passes.
+- **Sound** — Separate the bullet crack from the weapon report, account for travel delay, and add footsteps.
 - **Fire support** — Put mortar crews and their ammunition in the world. Add artillery and drones after mortar crews work.
 - **Proof** — Fit distant combat to actual bot fights using the Stage 4 scenarios. Compare casualty rates, time to pin and break, and hit rate on held-out seeds before adopting the fit.
 

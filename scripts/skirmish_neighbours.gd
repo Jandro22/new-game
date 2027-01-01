@@ -116,6 +116,30 @@ func _nearby(center: Vector3, radius: float, count: int) -> PackedInt32Array:
 	return PackedInt32Array(range(count))
 
 
+func can_occupy(body: Soldier, next: Vector3, bots: Array[Bot], player: Player) -> bool:
+	for slot: int in _nearby(next, 0.75, bots.size()):
+		var other: Soldier = bots[slot].soldier
+		if (
+			other != body
+			and other.is_fit()
+			and _closes_overlap(body.position, next, other.position)
+		):
+			return false
+	return (
+		not player.is_alive()
+		or player.seat != null
+		or not _closes_overlap(body.position, next, player.position)
+	)
+
+
+static func _closes_overlap(from: Vector3, to: Vector3, center: Vector3) -> bool:
+	if absf(to.y - center.y) > 0.95:
+		return false
+	var prior: float = Vector2(from.x - center.x, from.z - center.z).length_squared()
+	var next: float = Vector2(to.x - center.x, to.z - center.z).length_squared()
+	return next < 0.55 * 0.55 and next < prior
+
+
 func slots_at(center: Vector3, radius: float, count: int) -> PackedInt32Array:
 	return _nearby(center, radius, count)
 

@@ -7,6 +7,8 @@ extends RefCounted
 enum Role { ATTACK, DEFEND, RESERVE, FLANK }
 
 const TEAM_SIZE: int = 4
+const PLATOON_TEAMS: int = 4
+const COMPANY_PLATOONS: int = 3
 const SPACING: float = 4.6
 const BOUND_INTERVAL: float = 6.0
 const CONTACT_DELAY: float = 1.5
@@ -31,6 +33,8 @@ class FireTeam:
 	var contacts: Array[Dictionary] = []
 
 
+var platoons: Array[Dictionary] = []
+var companies: Array[Dictionary] = []
 var route_offset: Vector3
 var teams: Array[FireTeam] = []
 var _member_team: Dictionary[int, FireTeam] = {}
@@ -41,8 +45,9 @@ var _now: float = 0.0
 func restore_progress(previous: SquadOrders) -> void:
 	_now = previous._now
 	for team: FireTeam in teams:
-		var old: FireTeam = previous.team_of(team.leader_id)
+		var old: FireTeam = previous.team_of(team.member_ids[0])
 		if old != null and old.member_ids == team.member_ids:
+			team.leader_id = old.leader_id
 			team.role = old.role
 			team.objective = old.objective
 			team.waypoints = old.waypoints.duplicate()
@@ -54,9 +59,12 @@ func restore_progress(previous: SquadOrders) -> void:
 
 func set_pinning(bots: Array[Bot]) -> void:
 	var counts: Dictionary[int, Vector2i] = {}
+	var available: Dictionary[int, bool] = {}
 	for bot: Bot in bots:
 		if not bot.soldier.is_fit():
 			continue
+		if not bot.nerve.surrendered and not bot.nerve.broken and not bot.support_post:
+			available[bot.soldier.soldier_id()] = true
 		var team: FireTeam = team_of(bot.soldier.soldier_id())
 		if team != null:
 			counts[team.id] = (
@@ -65,6 +73,24 @@ func set_pinning(bots: Array[Bot]) -> void:
 	for team: FireTeam in teams:
 		var count: Vector2i = counts.get(team.id, Vector2i.ZERO)
 		team.pinned = count.x > 0 and count.y * 2 >= count.x
+		if not available.has(team.leader_id):
+			team.leader_id = -1
+			for id: int in team.member_ids:
+				if available.has(id):
+					team.leader_id = id
+					break
+	for platoon: Dictionary in platoons:
+		platoon.leader = -1
+		for index: int in platoon.teams:
+			if teams[index].leader_id >= 0:
+				platoon.leader = teams[index].leader_id
+				break
+	for company: Dictionary in companies:
+		company.leader = -1
+		for index: int in company.platoons:
+			if platoons[index].leader >= 0:
+				company.leader = platoons[index].leader
+				break
 
 
 ## Forms fire teams of 4 for `faction`, assigning distinct route lanes from `layout_routes`.
@@ -78,6 +104,7 @@ func form_teams(
 	var team_name: String = Layout.TEAMS[faction] if faction < Layout.TEAMS.size() else "blue"
 	var lanes_by_obj: Array[Dictionary] = _collect_lanes(layout_routes, team_name, objectives)
 	var team_count: int = ceili(float(member_ids.size()) / float(TEAM_SIZE))
+	var first: int = teams.size()
 	for t: int in team_count:
 		var ft: FireTeam = FireTeam.new()
 		ft.id = teams.size()
@@ -103,6 +130,37 @@ func form_teams(
 			ft.objective = obj.name.to_lower()
 			ft.waypoints = [obj.at]
 		teams.append(ft)
+	_form_command(first, teams.size(), faction)
+
+
+func ensure_command() -> void:
+	if not platoons.is_empty() or teams.is_empty():
+		return
+	var first: int = 0
+	for stop: int in range(1, teams.size()):
+		if teams[stop].faction != teams[first].faction:
+			_form_command(first, stop, teams[first].faction)
+			first = stop
+	_form_command(first, teams.size(), teams[first].faction)
+
+
+func _form_command(first: int, stop: int, faction: int) -> void:
+	var first_platoon: int = platoons.size()
+	for start: int in range(first, stop, PLATOON_TEAMS):
+		var indices: Array = range(start, mini(start + PLATOON_TEAMS, stop))
+		platoons.append({"faction": faction, "teams": indices, "leader": teams[start].leader_id})
+	for start: int in range(first_platoon, platoons.size(), COMPANY_PLATOONS):
+		var indices: Array = range(start, mini(start + COMPANY_PLATOONS, platoons.size()))
+		(
+			companies
+			. append(
+				{
+					"faction": faction,
+					"platoons": indices,
+					"leader": platoons[start].leader,
+				}
+			)
+		)
 
 
 func team_of(member_id: int) -> FireTeam:
@@ -126,7 +184,7 @@ func tick(delta: float, contested_objective: String = "") -> void:
 			if float(c["expires_at"]) > _now:
 				kept.append(c)
 		ft.contacts = kept
-		if ft.role == Role.RESERVE and contested_objective != "":
+		if ft.role == Role.RESERVE and contested_objective != "" and _has_command(ft):
 			ft.role = Role.ATTACK
 			ft.objective = contested_objective
 	# Flanking: if an attacking team is pinned on its lane, an unpinned peer shifts role to FLANK.
@@ -147,6 +205,17 @@ func tick(delta: float, contested_objective: String = "") -> void:
 			):
 				ft.role = Role.FLANK
 				break
+
+
+func _has_command(team: FireTeam) -> bool:
+	for company: Dictionary in companies:
+		if company.faction != team.faction or company.leader < 0:
+			continue
+		for index: int in company.platoons:
+			var platoon: Dictionary = platoons[index]
+			if platoon.leader >= 0 and team.id in platoon.teams:
+				return true
+	return false
 
 
 ## Shares an enemy sighting with the reporter's fire team after CONTACT_DELAY seconds.

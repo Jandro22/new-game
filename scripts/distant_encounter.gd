@@ -77,7 +77,7 @@ func _step(operation: Battle, site: CampaignDepot, war: War) -> void:
 		if entry.weapon.tick(STEP, target.x >= 0.0 and not entry.nerve.is_pinned()):
 			var enemy: int = int(target.x)
 			misses.append(Vector2(enemy, maxf(0.6, target.z / 35.0)))
-			hit_counts[enemy] += int(target.y)
+			hit_counts[enemy] += int(rolls[slot] < DistantRifleFit.probability(target.z))
 	for event: Vector2 in misses:
 		roster[int(event.x)].nerve.near_miss(event.y, 650.0)
 	for slot: int in roster.size():

@@ -4,9 +4,6 @@ extends CanvasLayer
 
 signal sleep_chosen(seconds: float)
 
-const HELP: String = (
-	"E get in or out   F change seat   T sleep\n" + "Driving: WASD, Space hand brake"
-)
 ## Hours offered, then "until we arrive".
 const LONGEST: int = 12
 
@@ -26,20 +23,24 @@ func _ready() -> void:
 	_dark.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_dark.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(_dark)
-	_place(_status, "Status", Control.PRESET_TOP_RIGHT)
+	var status: VBoxContainer = FieldInterface.panel(self, Control.PRESET_TOP_RIGHT, "Journey")
+	FieldInterface.label(status, "Journey", 14, FieldInterface.ACCENT)
+	status.add_child(_status)
 	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_status.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	_place(_prompt, "Prompt", Control.PRESET_CENTER)
+	var sleep: VBoxContainer = FieldInterface.panel(self, Control.PRESET_CENTER, "Sleep")
+	sleep.add_child(_prompt)
 	_place(_message, "Message", Control.PRESET_CENTER)
 	for label: Label in [_prompt, _message]:
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		label.grow_horizontal = Control.GROW_DIRECTION_BOTH
 		label.grow_vertical = Control.GROW_DIRECTION_BOTH
-	_prompt.visible = false
+	_prompt.get_parent().get_parent().hide()
+	FieldInterface.label(status, "E Dismount   ·   F Seat   ·   T Sleep", 12, FieldInterface.MUTED)
 
 
 func show_status(text: String) -> void:
-	_status.text = text + "\n" + HELP
+	_status.text = text
 
 
 func say(text: String, seconds: float = 5.0) -> void:
@@ -82,11 +83,11 @@ func _process(delta: float) -> void:
 
 func _close() -> void:
 	choosing = false
-	_prompt.visible = false
+	_prompt.get_parent().get_parent().hide()
 
 
 func _show_choice() -> void:
-	_prompt.visible = choosing
+	_prompt.get_parent().get_parent().visible = choosing
 	var choice: String = (
 		"Wake me when we get there"
 		if hours == 0

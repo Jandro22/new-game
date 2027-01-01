@@ -83,3 +83,20 @@ func test_casualty_shock_uses_real_squad_size() -> void:
 	assert_float(mate.nerve.lost - lost_before).is_equal_approx(1.0 / 16.0, 0.001)
 	skirmish.queue_free()
 	await get_tree().physics_frame
+
+
+func test_command_hierarchy_rebuilds_older_orders_by_side() -> void:
+	var orders := SquadOrders.new()
+	var blue: Array[int] = []
+	var red: Array[int] = []
+	blue.assign(range(1, 49))
+	red.assign(range(100, 104))
+	orders.form_teams(0, blue, {}, [], false)
+	orders.form_teams(1, red, {}, [], true)
+	orders.platoons.clear()
+	orders.companies.clear()
+	orders.ensure_command()
+	assert_int(orders.platoons.size()).is_equal(4)
+	assert_int(orders.companies.size()).is_equal(2)
+	assert_int(orders.companies[0].leader).is_equal(1)
+	assert_int(orders.companies[1].leader).is_equal(100)

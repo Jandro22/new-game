@@ -427,6 +427,7 @@ func _release_distant() -> void:
 func _combat_in_flight() -> bool:
 	return (
 		not depot._incoming_shells.is_empty()
+		or not projectiles.grenades.live.is_empty()
 		or projectiles._live.any(
 			func(bullet: ProjectileWorld.Projectile) -> bool: return bullet.side >= 0
 		)
@@ -540,6 +541,7 @@ func save_game(path_name: String = SAVE_PATH) -> Error:
 					"age": bullet.age,
 					"player": bullet.shooter == player.get_rid(),
 					"side": bullet.side,
+					"cracked": bullet.cracked,
 				}
 			)
 		)
@@ -579,6 +581,9 @@ func save_game(path_name: String = SAVE_PATH) -> Error:
 				"player": player.transform,
 				"velocity": player.velocity,
 				"health": player.health,
+				"condition": player.condition.snapshot(),
+				"prone": player.prone,
+				"crouched": player.crouched,
 				"yaw": player.yaw,
 				"pitch": player.pitch,
 				"weapon": player.weapon,
@@ -592,12 +597,13 @@ func save_game(path_name: String = SAVE_PATH) -> Error:
 				"brake": truck.hand_brake,
 				"bullets": bullets,
 				"shells": shells,
+				"grenades": depot.projectiles.grenades.live,
 				"rng": depot.rng,
 				"objectives": depot.objective_owner,
 				"progress_by_objective": depot.objective_progress,
 				"orders": depot.orders,
 				"elapsed": depot.elapsed_time,
-				"cooldowns": depot._mortar_cooldown,
+				"support": depot.fire_support.snapshot(),
 				"cover_claims": depot.cover._claims,
 				"withdrawn": depot._withdrawn,
 			}
@@ -659,6 +665,7 @@ func load_game(path_name: String = SAVE_PATH) -> Error:
 	player.transform = state["player"]
 	player.velocity = state["velocity"]
 	player.health = state["health"]
+	player.condition.restore(state.get("condition", {}))
 	player_record = war.soldiers.get(state.get("player_id", -1))
 	if player_record == null:
 		_enlist_player()
@@ -689,6 +696,8 @@ func load_game(path_name: String = SAVE_PATH) -> Error:
 		_take_seat(seat)
 	player.yaw = state["yaw"]
 	player.pitch = state["pitch"]
+	if seat < 0:
+		player.restore_pose(state.get("prone", false), state.get("crouched", false))
 	_settled = false
 	player.set_physics_process(false)
 	player.reset_physics_interpolation()
@@ -703,9 +712,10 @@ func load_game(path_name: String = SAVE_PATH) -> Error:
 	if operation != null:
 		_focus_encounter(operation)
 	depot.orders = state["orders"]
+	depot.orders.ensure_command()
 	depot.rng = state["rng"]
 	depot.elapsed_time = state["elapsed"]
-	depot._mortar_cooldown.assign(state["cooldowns"])
+	depot.fire_support.restore(state.get("support", {}))
 	depot._withdrawn.assign(state["withdrawn"])
 	depot.cover._claims.assign(state["cover_claims"])
 	depot.objective_owner.assign(state["objectives"])
@@ -717,6 +727,7 @@ func load_game(path_name: String = SAVE_PATH) -> Error:
 		if is_instance_valid(mesh):
 			mesh.queue_free()
 	depot._incoming_shells.assign(state["shells"])
+	depot.projectiles.grenades.restore(state.get("grenades", []))
 	projectiles._live.clear()
 	for values: Dictionary in state["bullets"]:
 		var bullet: ProjectileWorld.Projectile = ProjectileWorld.Projectile.new()

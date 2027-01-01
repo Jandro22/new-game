@@ -20,7 +20,6 @@ const DEPOT_LAYOUT: String = "res://assets/layouts/drafts/depot.layout"
 const TINTS: Array[Color] = [Color(0.18, 0.32, 0.62), Color(0.62, 0.2, 0.16)]
 const HEARTENING_RANGE: float = 12.0
 const MORTAR_RANGE: float = 420.0
-const MORTAR_CEP: float = 10.0
 const MORTAR_BOMBS: int = 4
 const WALL_LAYER: int = 1
 var rng: RandomNumberGenerator = RandomNumberGenerator.new()
@@ -50,6 +49,7 @@ var elapsed_time: float = 0.0
 var squad_size: int = SQUAD_SIZE
 
 var mortars_enabled: bool = true
+var fire_support: FieldSupport = FieldSupport.new()
 var mortar_bombs: Array[int] = [MORTAR_BOMBS, MORTAR_BOMBS]
 var battle: Battle = null
 var campaign_war: War
@@ -57,20 +57,18 @@ var site_offset: Vector3
 var player_team: int = BLUE
 var campaign_draining: bool = false
 var world_queries: BotWorldQueries = BotWorldQueries.new()
+var _callout_next: Dictionary[Vector2i, float] = {}
 var _incoming_shells: Array[Dictionary] = []
 var _last_hit_by_mortar: Dictionary[int, bool] = {}
-var _mortar_cooldown: Array[float] = [14.0, 14.0]
 var _flash_meshes: Array[Dictionary] = []
 var _shots_this_tick: int = 0
 var _launch_sound: AudioStreamWAV = Ordnance.make_launch_sound()
 var _whistle_sound: AudioStreamWAV = Ordnance.make_whistle_sound()
-var _burst_sound: AudioStreamWAV = Ordnance.make_burst_sound()
 
 var _battle_committed: bool = false
 var _instances: BotInstances = BotInstances.new()
 var _neighbours: SkirmishNeighbours = SkirmishNeighbours.new()
 var _region: NavigationRegion3D = NavigationRegion3D.new()
-var _sound: AudioStreamWAV = WeaponView.make_shot()
 var _spawns: Array[Vector3] = []
 var _banner: Label = Label.new()
 var _break_left: float = 0.0
@@ -78,7 +76,7 @@ var _withdrawn: Array[float] = [0.0, 0.0]
 var _bot_ledger_ids: Dictionary[int, int] = {}
 var _att_wave_queue: Array[Ledger.Entry] = []
 var _def_wave_queue: Array[Ledger.Entry] = []
-var _facts_label: Label = Label.new()
+var _facts_label: Label
 var _objective_markers: Array[MeshInstance3D] = []
 var _layout_routes: Dictionary[String, Array] = {}
 
@@ -166,8 +164,8 @@ func _physics_process(delta: float) -> void:
 			bot.soldier.record.morale = bot.nerve.morale()
 	_step_shells(delta)
 	_step_flashes(delta)
-	if mortars_enabled and result == "":
-		_step_mortar_calls(delta)
+	if mortars_enabled and result == "" and not campaign_draining:
+		fire_support.step(self, delta)
 	_supply_player()
 	if _shots_this_tick == 0:
 		quiet_time += delta
@@ -179,6 +177,8 @@ func _physics_process(delta: float) -> void:
 
 
 func restart() -> void:
+	fire_support.clear()
+	_callout_next.clear()
 	world_queries.invalidate()
 	for bot: Bot in bots:
 		cover.release(bot.soldier.soldier_id())
@@ -194,7 +194,6 @@ func restart() -> void:
 	_incoming_shells.clear()
 	_last_hit_by_mortar.clear()
 	mortar_bombs = [MORTAR_BOMBS, MORTAR_BOMBS]
-	_mortar_cooldown = [14.0, 14.0]
 	shots_fired = [0, 0]
 	casualties_count = [0, 0]
 	rifle_casualties = [0, 0]
@@ -331,13 +330,12 @@ func crowding(soldier: Soldier, spacing: float) -> Vector3:
 	return _neighbours.crowding(soldier, spacing, bots, player)
 
 
-func shot(soldier: Soldier, muzzle: Vector3, velocity: Vector3, weapon: Weapon) -> void:
+func shot(
+	soldier: Soldier, muzzle: Vector3, velocity: Vector3, weapon: Weapon, aim_pos: Vector3
+) -> void:
 	shots_fired[soldier.team] += 1
 	_shots_this_tick += 1
-	projectiles.fire(muzzle, velocity, weapon, RID(), soldier.team)
-	var sound: AudioStreamPlayer3D = soldier.get_node("Shot") as AudioStreamPlayer3D
-	sound.pitch_scale = rng.randf_range(0.9, 1.1)
-	sound.play()
+	projectiles.fire(muzzle, velocity, weapon, RID(), soldier.team, muzzle.distance_to(aim_pos))
 
 
 ## Stage 3: Calls an indirect-fire shell from range onto `target_pos` along a full ballistic arc.
@@ -347,11 +345,14 @@ func call_mortar(
 	team: int,
 	kind: Ordnance.Kind = Ordnance.Kind.MORTAR_81,
 	flight_distance: float = MORTAR_RANGE,
-	azimuth_rad: float = 0.0
+	azimuth_rad: float = 0.0,
+	launch_origin: Vector3 = Vector3.INF
 ) -> void:
 	var dir_h: Vector3 = Vector3(cos(azimuth_rad), 0.0, sin(azimuth_rad)).normalized()
 	var launch_pos: Vector3 = target_pos - dir_h * flight_distance
-	var flight_time: float = clampf(flight_distance / 42.0, 4.0, 14.0)
+	if launch_origin.is_finite():
+		launch_pos = launch_origin
+	var flight_time: float = clampf(flight_distance / 42.0, 2.6, 14.0)
 	var velocity: Vector3 = Ordnance.solve_arc_velocity(
 		launch_pos, target_pos, flight_time, Ordnance.SHELL_DRAG[kind]
 	)
@@ -362,7 +363,7 @@ func call_mortar(
 	mesh.mesh = sphere
 	mesh.position = launch_pos
 	add_child(mesh)
-	Ordnance.play_sound_at(self, _launch_sound, launch_pos, 35.0)
+	projectiles.audio.schedule(_launch_sound, launch_pos, 180.0, -2.0)
 	var shell_data: Dictionary = {
 		"pos": launch_pos,
 		"vel": velocity,
@@ -373,26 +374,23 @@ func call_mortar(
 		"azimuth": azimuth_rad,
 		"warned": false,
 		"mesh": mesh,
+		"physical": launch_origin.is_finite(),
 	}
 	_incoming_shells.append(shell_data)
 
 
-func _step_mortar_calls(delta: float) -> void:
-	for team: int in 2:
-		if _supply_count(team, true) <= 0:
-			continue
-		_mortar_cooldown[team] -= delta
-		if _mortar_cooldown[team] > 0.0:
-			continue
-		_mortar_cooldown[team] = rng.randf_range(16.0, 24.0)
-		var target_pos: Vector3 = _pick_mortar_target(team)
-		if target_pos != Vector3.INF:
-			_draw(team, 1, true)
-			var scatter: Vector2 = Vector2.from_angle(rng.randf() * TAU) * rng.randf() * MORTAR_CEP
-			var aimed: Vector3 = target_pos + Vector3(scatter.x, 0.0, scatter.y)
-			var back: Vector3 = _spawns[team] - aimed
-			var az: float = atan2(-back.z, -back.x)
-			call_mortar(aimed, team, Ordnance.Kind.MORTAR_81, MORTAR_RANGE, az)
+func callout(bot: Bot, cue: int) -> void:
+	if not projectiles.audio.is_processing():
+		return
+	var team: SquadOrders.FireTeam = orders.team_of(bot.soldier.soldier_id())
+	if team == null:
+		return
+	var key := Vector2i(team.id, cue)
+	if elapsed_time < _callout_next.get(key, 0.0):
+		return
+	_callout_next[key] = elapsed_time + 7.0
+	var clip: AudioStream = CombatAudio.CALLOUTS[cue]
+	projectiles.audio.schedule(clip, bot.soldier.position + Vector3.UP, 29.0, -8.0)
 
 
 func _pick_mortar_target(team: int) -> Vector3:
@@ -400,6 +398,7 @@ func _pick_mortar_target(team: int) -> Vector3:
 		if (
 			bot.soldier.team == team
 			and bot.soldier.is_fit()
+			and not bot.support_post
 			and not bot.nerve.broken
 			and not bot.nerve.surrendered
 			and bot.target != null
@@ -417,6 +416,7 @@ func _step_shells(delta: float) -> void:
 		var vel: Vector3 = shell["vel"]
 		var target_pos: Vector3 = shell["target"]
 		var next: Array[Vector3] = Ballistics.advance(pos, vel, Ordnance.SHELL_DRAG[kind], delta)
+		var previous: Vector3 = pos
 		pos = next[0]
 		vel = next[1]
 		shell["pos"] = pos
@@ -433,7 +433,8 @@ func _step_shells(delta: float) -> void:
 			for bot: Bot in bots:
 				if bot.soldier.is_fit() and bot.soldier.position.distance_to(target_pos) < 30.0:
 					bot.nerve.hear_shell(0.25)
-		if descending and pos.y <= target_pos.y:
+		var blocked: bool = bool(shell.get("physical", false)) and not clear_line(previous, pos)
+		if blocked or (descending and pos.y <= target_pos.y):
 			if mesh != null and is_instance_valid(mesh):
 				mesh.queue_free()
 			_detonate_shell(shell, pos, vel.length())
@@ -471,7 +472,7 @@ func _detonate_shell(shell: Dictionary, impact_pos: Vector3, impact_speed: float
 	var azimuth: float = shell["azimuth"]
 	var origin: Vector3 = burst_pos + Vector3.UP * Ordnance.BURST_HEIGHT
 	_spawn_flash(burst_pos)
-	Ordnance.play_sound_at(self, _burst_sound, burst_pos, 45.0)
+	projectiles.audio.burst(burst_pos)
 	for bot: Bot in bots:
 		if not bot.soldier.is_alive():
 			continue
@@ -523,7 +524,7 @@ func _detonate_shell(shell: Dictionary, impact_pos: Vector3, impact_speed: float
 				kind,
 				burst_pos,
 				player.position,
-				Ordnance.Posture.STANDING,
+				Ordnance.Posture.PRONE if player.prone else Ordnance.Posture.STANDING,
 				true,
 				flight_distance,
 				azimuth,
@@ -531,7 +532,7 @@ func _detonate_shell(shell: Dictionary, impact_pos: Vector3, impact_speed: float
 			)
 			var p_hits: float = float(p_res["hits"])
 			if p_hits > 0.0 and rng.randf() < (1.0 - exp(-p_hits)):
-				player.hurt(float(p_res["damage"]))
+				player.hurt_at(float(p_res["damage"]), p_chest)
 	shell_burst.emit(burst_pos, kind)
 
 
@@ -577,13 +578,6 @@ func _spawn(team: int, slot: int) -> void:
 		)
 	soldier.position = _spawns[team] + offset
 	soldier.rotation.y = 0.0 if team == RED else PI
-	var sound: AudioStreamPlayer3D = AudioStreamPlayer3D.new()
-	sound.name = "Shot"
-	sound.stream = _sound
-	sound.unit_size = 12.0
-	sound.max_polyphony = 3
-	sound.position = Vector3(0.0, 1.6, 0.4)
-	soldier.add_child(sound)
 	add_child(soldier)
 	if world_queries.active():
 		soldier.detach_hit_parts(world_queries.allow_ragdoll.bind(soldier))
@@ -670,6 +664,9 @@ func _form_squads() -> void:
 					bots[-1].soldier.restore_down_pose()
 	orders.form_teams(BLUE, blue_ids, _layout_routes, objectives, defender_team == BLUE)
 	orders.form_teams(RED, red_ids, _layout_routes, objectives, defender_team == RED)
+	fire_support.form(self)
+	if battle != null:
+		fire_support.restore(battle.runtime.get("support", {}))
 
 
 func _apply_entry(bot: Bot, entry: Ledger.Entry) -> void:
@@ -798,6 +795,8 @@ func _beaten(team: int, delta: float) -> bool:
 	var dry: int = 0
 	for bot: Bot in bots:
 		if bot.soldier.team == team and bot.soldier.is_fit() and not bot.nerve.surrendered:
+			if bot.support_post and _supply_count(team, true) == 0:
+				continue
 			fit += 1
 			broken += int(bot.nerve.broken)
 			dry += int(bot.weapon.is_dry())
@@ -967,16 +966,15 @@ func _update_objective_marker(index: int) -> void:
 
 func _add_facts_label() -> void:
 	var layer: CanvasLayer = CanvasLayer.new()
-	_facts_label.name = "Facts"
-	_facts_label.add_theme_font_size_override(&"font_size", 16)
-	_facts_label.add_theme_color_override(&"font_outline_color", Color.BLACK)
-	_facts_label.add_theme_constant_override(&"outline_size", 4)
-	_facts_label.position = Vector2(16.0, 16.0)
-	layer.add_child(_facts_label)
 	add_child(layer)
+	var panel: VBoxContainer = FieldInterface.panel(layer, Control.PRESET_CENTER_TOP, "Fight")
+	_facts_label = FieldInterface.label(panel, "", 13, FieldInterface.ACCENT)
+	if campaign_war != null:
+		layer.hide()
 
 
 func _update_facts() -> void:
+	_facts_label.get_parent().get_parent().get_parent().show()
 	var attacker: String = Theatre.NAMES[_side_faction(BLUE)]
 	var defender: String = Theatre.NAMES[_side_faction(RED)]
 	_facts_label.text = (

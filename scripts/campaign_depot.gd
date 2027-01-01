@@ -20,6 +20,8 @@ func focus_campaign(on: bool) -> void:
 	if on:
 		_form_squads()
 	else:
+		fire_support.clear()
+		_facts_label.get_parent().get_parent().get_parent().hide()
 		for bot: Bot in bots:
 			var body: Soldier = bot.soldier
 			remember_bot(bot)
@@ -38,6 +40,8 @@ func remember_bot(bot: Bot) -> void:
 	entry.tactics = {
 		"state": bot.state,
 		"reserve_until": bot.reserve_until,
+		"grenades": bot.grenades,
+		"_grenade_after": bot._grenade_after,
 		"_path": bot._path,
 		"_step": bot._step,
 		"_timer": bot._timer,
@@ -62,7 +66,7 @@ func encounter_state() -> Dictionary:
 		"owners": objective_owner.duplicate(),
 		"progress": objective_progress.duplicate(),
 		"withdrawn": _withdrawn.duplicate(),
-		"cooldowns": _mortar_cooldown.duplicate(),
+		"support": fire_support.snapshot(),
 		"claims": cover._claims.duplicate(),
 	}
 
@@ -71,7 +75,6 @@ func restore_encounter(state: Dictionary) -> void:
 	if state.is_empty():
 		elapsed_time = 0.0
 		_withdrawn = [0.0, 0.0]
-		_mortar_cooldown = [14.0, 14.0]
 		cover._claims.clear()
 		objective_owner.fill(defender_team)
 		objective_progress.fill(0.0)
@@ -81,7 +84,6 @@ func restore_encounter(state: Dictionary) -> void:
 		objective_owner.assign(state["owners"])
 		objective_progress.assign(state["progress"])
 		_withdrawn.assign(state["withdrawn"])
-		_mortar_cooldown.assign(state["cooldowns"])
 		cover._claims.assign(state["claims"])
 	for i: int in objective_owner.size():
 		_update_objective_marker(i)

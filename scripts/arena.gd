@@ -38,6 +38,9 @@ func _ready() -> void:
 	var hud: Hud = Hud.new()
 	hud.name = "Hud"
 	hud.setup(player, projectiles)
+	hud.diagnostics = self is TestRange
+	hud.campaign_controls = self is CampaignWorld
+	projectiles.audio.listener = player
 	add_child(hud)
 
 

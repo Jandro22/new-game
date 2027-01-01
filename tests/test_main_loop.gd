@@ -107,10 +107,17 @@ func test_save_load_restores_world_and_shared_soldier_references() -> void:
 	var entry: Ledger.Entry = world.depot.bots[0].soldier.record
 	var id: int = entry.id
 	entry.weapon.ammo = 11
+	world.player.condition.wound(0.2, 15.0)
+	world.player.condition.grenades = 1
+	world.player.restore_pose(true, false)
+	assert_bool(world.projectiles.throw_grenade(foot, Vector3.FORWARD)).is_true()
 	var clock: float = world.war.now
 	var queue: PackedInt32Array = world.war._events._items.duplicate()
 	assert_int(world.save_game(SAVE_FILE)).is_equal(OK)
 	entry.weapon.ammo = 2
+	world.player.condition = InfantryCondition.new()
+	world.player.restore_pose(false, false)
+	world.projectiles.grenades.restore([])
 	world.war.advance(clock + 3600.0)
 	assert_int(world.load_game(SAVE_FILE)).is_equal(OK)
 	assert_float(world.war.now).is_equal(clock)
@@ -118,6 +125,10 @@ func test_save_load_restores_world_and_shared_soldier_references() -> void:
 	assert_int(world.war.soldiers[id].weapon.ammo).is_equal(11)
 	assert_object(world.war.soldiers[id]).is_same(world.depot.bots[0].soldier.record)
 	assert_vector(world.player.position).is_equal(foot)
+	assert_bool(world.player.prone).is_true()
+	assert_str(world.player.condition.last_wound).is_equal("Legs")
+	assert_int(world.player.condition.grenades).is_equal(1)
+	assert_int(world.projectiles.grenades.live.size()).is_equal(1)
 	DirAccess.remove_absolute(SAVE_FILE)
 
 
