@@ -48,6 +48,13 @@ func test_place_and_progress_agree() -> void:
 	assert_vector(passage.place()).is_equal_approx(Vector2(3.0, 0.25), Vector2.ONE * 0.01)
 
 
+func test_base_loss_takes_precedence_over_arrival_on_the_last_step() -> void:
+	var passage: Passage = _passage()
+	passage.progress = passage.times[-1] - 10.0
+	passage.war.capture(passage.target, 1)
+	assert_int(passage.sleep(INF)).is_equal(Passage.Wake.BASE_LOST)
+
+
 func test_ride_then_take_the_wheel_then_sleep_to_the_end() -> void:
 	var trip: RoadTrip = auto_free(RoadTrip.new())
 	add_child(trip)

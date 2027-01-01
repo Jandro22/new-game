@@ -56,6 +56,7 @@ func test_sleeping_to_arrival_loads_depot_fight() -> void:
 	var trip: RoadTrip = main_node._area as RoadTrip
 	assert_object(trip.passage).is_not_null()
 	assert_float(trip.passage.seconds_left()).is_less_equal(241.0)
+	assert_int(trip.passage.start_owner).is_not_equal(trip.passage.faction)
 	var wake: Passage.Wake = trip.passage.sleep(INF)
 	assert_int(wake).is_equal(Passage.Wake.ARRIVED)
 	for _i: int in 3:

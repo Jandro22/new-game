@@ -74,11 +74,11 @@ func sleep(seconds: float) -> Wake:
 		var step: float = minf(minf(GLANCE, wake_at - war.now), seconds_left())
 		war.advance(war.now + step)
 		progress += step
+		if war.bases[target].faction != start_owner:
+			return Wake.BASE_LOST
 		if seconds_left() < 1.0:
 			progress = times[-1]
 			return Wake.ARRIVED
-		if war.bases[target].faction != start_owner:
-			return Wake.BASE_LOST
 		if war.route(faction, Journey.Ride.TRUCK, faction, target).is_empty():
 			return Wake.ROAD_CLOSED
 		if war.now >= wake_at - 0.5:
