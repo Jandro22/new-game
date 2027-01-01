@@ -64,6 +64,7 @@ const FUEL_WEIGHT: float = 100.0 * HOUR
 class Base:
 	extends RefCounted
 	var faction: int = -1
+	var ledger: Ledger = null
 	var stock: PackedFloat64Array = [0.0, 0.0, 0.0, 0.0]
 	var inbound: PackedFloat64Array = [0.0, 0.0, 0.0, 0.0]
 	## Use each second here, and here plus everywhere supplied from here.
@@ -111,6 +112,12 @@ var now: float = 0.0
 var bases: Array[Base] = []
 var vehicles: Array[Vehicle] = []
 var expanding: bool = true
+## Stage 5-9 live integration hooks. Attacks stay off until Section E integrates supply/morale.
+var attacks_enabled: bool = false
+var use_intel: bool = false
+var intel: Array[Intel] = []
+var mutations: MapMutation = MapMutation.new()
+var battles: int = 0
 ## By faction.
 var delivered: Array[PackedFloat64Array] = []
 var burnt: PackedFloat64Array = PackedFloat64Array()
@@ -135,6 +142,8 @@ static func start(on: SupplyNet, seed_value: int = 1) -> War:
 		war.bases.append(Base.new())
 	for faction: int in Theatre.FACTIONS:
 		war.bases[faction].faction = faction
+		war.bases[faction].ledger = Ledger.create(GARRISON[0] / 20, seed_value + faction * 31, 7)
+		war.intel.append(Intel.new())
 		war.delivered.append(PackedFloat64Array([0.0, 0.0, 0.0, 0.0]))
 		war.burnt.append(0.0)
 		war.lost.append(0)
@@ -179,9 +188,13 @@ func advance(until: float) -> void:
 func capture(node: int, faction: int) -> void:
 	var base: Base = bases[node]
 	_settle(base)
+	var kept: float = SPOILS * mutations.scorched_multiplier(node)
 	for good: int in Good.size():
-		base.stock[good] *= 0.0 if good == Good.TROOPS else SPOILS
+		base.stock[good] *= 0.0 if good == Good.TROOPS else kept
 	base.faction = faction
+	base.ledger = Ledger.create(
+		maxi(GARRISON[net.types[node] + 1] / 20, 8), int(now) + node * 17, 7
+	)
 	base.ordering = false
 	base.busy = [0, 0, 0, 0]
 	base.queue = [[], [], [], []]
@@ -273,7 +286,7 @@ func _routes_from(faction: int, mode: Journey.Ride, from: int) -> Dictionary:
 		if heap.key > cost[node] or (node != from and _blocks(node, faction)):
 			continue
 		for trip: SupplyNet.Trip in net.trips[mode][node]:
-			if _blocks(trip.to, faction):
+			if _blocks(trip.to, faction) or mutations.is_edge_closed(node, trip.to):
 				continue
 			if mode == Journey.Ride.PLANE and bases[trip.to].faction != faction:
 				continue
@@ -365,8 +378,13 @@ func _set_use(node: int) -> void:
 	var fighting: bool = false
 	for trip: SupplyNet.Trip in net.trips[Journey.Ride.TRUCK][node]:
 		fighting = fighting or _is_enemy(trip.to, base.faction)
+	var upkeep: float = 1.0
+	if base.faction >= 0 and base.faction < Faction.Id.size():
+		upkeep = Faction.profile(base.faction as Faction.Id).upkeep_burn
 	for good: int in Good.size():
 		var daily: float = DAILY[good] * GARRISON[net.types[node] + 1]
+		if good == Good.SUPPLIES:
+			daily *= upkeep
 		base.use[good] = daily / DAY * (FIGHTING[good] if fighting else 1.0)
 		base.demand[good] = base.use[good]
 
@@ -395,6 +413,50 @@ func _review(faction: int) -> void:
 			_reorder(node)
 	if expanding:
 		_expand(faction)
+	if attacks_enabled:
+		_resolve_attacks(faction)
+
+
+## Stage 5-9: Connects persistent ledgers, macro attrition, faction doctrine, and intel directly
+## into the strategic war loop.
+func _resolve_attacks(faction: int) -> void:
+	var fa: Faction.Profile = Faction.profile(faction as Faction.Id)
+	for node: int in bases.size():
+		var base: Base = bases[node]
+		if base.faction != faction or base.ledger == null or base.ledger.fit_count() < 6:
+			continue
+		for trip: SupplyNet.Trip in net.trips[Journey.Ride.TRUCK][node]:
+			var enemy_node: int = trip.to
+			if not _is_enemy(enemy_node, faction) or mutations.is_edge_closed(node, enemy_node):
+				continue
+			var enemy: Base = bases[enemy_node]
+			if enemy.ledger == null:
+				continue
+			if use_intel:
+				intel[faction].observe(
+					enemy_node, enemy.faction, enemy.ledger.fit_count(), now, fa.recon_skill, _rng
+				)
+				var report: Intel.Report = intel[faction].get_report(enemy_node, now)
+				if report != null and report.estimated_strength > base.ledger.fit_count() * 2:
+					continue
+			var fb: Faction.Profile = Faction.profile(enemy.faction as Faction.Id)
+			var frontage: int = 8 if net.types[enemy_node] == Theatre.Type.FORT else 14
+			var cfg: Attrition.Config = Attrition.Config.new()
+			cfg.frontage_a = frontage
+			cfg.frontage_b = frontage
+			cfg.exposure_a = 0.42
+			cfg.exposure_b = 0.26 if net.types[enemy_node] == Theatre.Type.FORT else 0.36
+			cfg.break_loss_a = fa.break_loss_pct
+			cfg.break_loss_b = fb.break_loss_pct
+			cfg.fire_discipline_a = fa.fire_discipline
+			cfg.fire_discipline_b = fb.fire_discipline
+			var step: Attrition.StepResult = Attrition.step_hour(
+				base.ledger, enemy.ledger, cfg, _rng
+			)
+			battles += 1
+			if step.broken_b and not step.broken_a:
+				capture(enemy_node, faction)
+			break
 
 
 ## Whether a base has the room to supply others and launch attacks.

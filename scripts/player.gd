@@ -20,6 +20,8 @@ const REGEN_RATE: float = 25.0
 const DOWN_TIME: float = 4.0
 
 var weapon: Weapon = Weapon.new()
+## Magazines carried on coming back, or -1 for no limit.
+var spare_magazines: int = -1
 var projectiles: ProjectileWorld
 var yaw: float = 0.0
 var pitch: float = 0.0
@@ -126,6 +128,11 @@ func _follow_seat() -> void:
 
 func is_alive() -> bool:
 	return health > 0.0
+
+
+## Back on your feet at the spawn with a full load, wherever you were.
+func revive() -> void:
+	_respawn()
 
 
 func hurt(damage: float) -> void:
@@ -259,6 +266,7 @@ func _respawn() -> void:
 	position = spawn_point
 	reset_physics_interpolation()
 	weapon = Weapon.new()
+	weapon.spares = spare_magazines
 	_view.visible = true
 
 

@@ -46,9 +46,10 @@ func _process(delta: float) -> void:
 	if _player == null:
 		return
 	var weapon: Weapon = _player.weapon
-	_ammo.text = (
-		"Reloading" if weapon.reload_left > 0.0 else "%d / %d" % [weapon.ammo, weapon.magazine_size]
-	)
+	var rounds: String = "%d / %d" % [weapon.ammo, weapon.magazine_size]
+	if weapon.spares >= 0:
+		rounds = "%d   %d mags" % [weapon.ammo, weapon.spares]
+	_ammo.text = "Reloading" if weapon.reload_left > 0.0 else rounds
 	var stance: String = "slide" if _player.sliding else ("crouch" if _player.crouched else "")
 	_speed.text = "%.1f m/s  %s" % [_player.horizontal_speed(), stance]
 	_health.text = "%.0f" % _player.health if _player.is_alive() else "You are down"

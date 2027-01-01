@@ -60,13 +60,14 @@ func test_squads_take_cover_and_shoot_each_other() -> void:
 			on_the_field = on_the_field and absf(bot.soldier.position.x) < 24.0
 		if i % 60 == 0:
 			for bot: Bot in _skirmish.bots:
-				if bot.state == Bot.State.HIDE and bot.soldier.is_alive():
+				if bot.state == Bot.State.HIDE and bot.soldier.is_fit():
 					var safe: bool = bot.is_protected(bot.soldier.position)
 					covered += int(safe)
 					in_the_open += int(not safe)
 				shots_taken = maxf(shots_taken, 100.0 - bot.soldier.health)
 	# Several have moved up into a new position, and hiding almost always means real cover.
-	assert_int(reached.size()).is_greater_equal(3)
+	# Nobody comes back, so a short fight leaves few alive to advance.
+	assert_int(reached.size()).is_greater_equal(2)
 	assert_int(covered).is_greater(in_the_open * 4)
 	assert_float(shots_taken).is_greater(0.0)
 	assert_bool(on_the_field).is_true()
@@ -175,6 +176,67 @@ func test_a_pinned_bot_stays_down_and_a_broken_one_gives_ground() -> void:
 		await get_tree().physics_frame
 		bot.step(1.0 / 60.0)
 	assert_float(bot.soldier.position.distance_to(home)).is_less(before)
+
+
+func test_the_wounded_go_down_bleed_and_are_seen_to() -> void:
+	_skirmish.set_physics_process(false)
+	var hurt: Bot = _skirmish.bots[3]
+	var helper: Bot = _skirmish.bots[4]
+	hurt.soldier.position = Vector3(20.0, 0.0, -6.0)
+	helper.soldier.position = Vector3(20.0, 0.0, -10.0)
+	helper.nerve.temper = Nerve.Temper.FIGHTER
+	await _frames(3)
+	var chest: SoldierPart = hurt.soldier.part("Chest")
+	hurt.soldier.hurt(chest, 40.0, Vector3.ZERO, chest.global_position)
+	assert_bool(hurt.soldier.down).is_true()
+	assert_bool(hurt.soldier.is_alive()).is_true()
+	var before: float = hurt.soldier.health
+	await _frames(60)
+	assert_float(hurt.soldier.health).is_less(before)
+	# With no enemy left to see, the squadmate goes.
+	_skirmish.player.hurt(1000.0)
+	for bot: Bot in _skirmish.bots:
+		if bot.soldier.team == Skirmish.BLUE:
+			var head: SoldierPart = bot.soldier.part("Head")
+			bot.soldier.hurt(head, 1000.0, Vector3.ZERO, head.global_position)
+	for i: int in 60 * 15:
+		await get_tree().physics_frame
+		helper.step(1.0 / 60.0)
+		if hurt.soldier.bleeding == 0.0:
+			break
+	assert_float(hurt.soldier.bleeding).is_equal(0.0)
+	assert_bool(hurt.soldier.is_alive()).is_true()
+
+
+func test_magazines_run_out_and_are_passed_around() -> void:
+	_skirmish.set_physics_process(false)
+	var empty: Bot = _skirmish.bots[3]
+	var mate: Bot = _skirmish.bots[4]
+	empty.weapon.spares = 0
+	empty.weapon.ammo = 0
+	assert_bool(empty.weapon.tick(1.0, true)).is_false()
+	assert_bool(empty.weapon.is_dry()).is_true()
+	empty.soldier.position = Vector3(20.0, 0.0, -6.0)
+	mate.soldier.position = Vector3(21.0, 0.0, -6.0)
+	_skirmish.rearm(empty)
+	assert_int(empty.weapon.spares).is_equal(Skirmish.MAGAZINES / 2)
+	assert_int(mate.weapon.spares).is_equal(Skirmish.MAGAZINES - Skirmish.MAGAZINES / 2)
+
+
+func test_nobody_comes_back_until_the_fight_is_over() -> void:
+	_skirmish.player.hurt(1000.0)
+	_skirmish.player.set_physics_process(false)
+	var count: int = _skirmish.bots.size()
+	for bot: Bot in _skirmish.bots:
+		if bot.soldier.team == Skirmish.RED:
+			var head: SoldierPart = bot.soldier.part("Head")
+			bot.soldier.hurt(head, 1000.0, Vector3.ZERO, head.global_position)
+	await _frames(5)
+	assert_str(_skirmish.result).is_equal("Blue holds the ground")
+	assert_int(_skirmish.bots.size()).is_equal(count)
+	await _frames(int(Skirmish.BREAK_TIME * 60) + 10)
+	assert_str(_skirmish.result).is_equal("")
+	assert_bool(_skirmish.bots.all(func(b: Bot) -> bool: return b.soldier.is_fit())).is_true()
 
 
 func _frames(count: int) -> void:

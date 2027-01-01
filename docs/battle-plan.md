@@ -23,6 +23,8 @@ Each is done when its line under "Done when" is true.
 - A hit kills, disables or lightly wounds. The disabled bleed and need carrying, which takes rifles off the line.
 - About 7 magazines each, passed around and taken from casualties. Resupply, and no respawning mid-battle.
 - Done when a long fight runs low on rounds and people.
+- Built, awaiting a play test. The 4 v 4 skirmish is decided in well under a minute, long before anyone runs low
+  on rounds, so running dry is only covered by tests until fights are bigger. The player still comes back.
 
 ### 3. Indirect fire
 - Mortars first, then artillery and drones, flown with the same ballistics as bullets.

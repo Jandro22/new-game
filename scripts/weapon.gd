@@ -14,6 +14,8 @@ var hip_spread: float = 0.025
 var aim_spread: float = 0.0008
 
 var ammo: int = magazine_size
+## Full magazines carried beyond the one loaded, or -1 for no limit.
+var spares: int = -1
 var reload_left: float = 0.0
 
 var _cooldown: float = 0.0
@@ -26,6 +28,7 @@ func tick(delta: float, trigger: bool) -> bool:
 		reload_left = maxf(reload_left - delta, 0.0)
 		if reload_left == 0.0:
 			ammo = magazine_size
+			spares = maxi(spares - 1, -1) if spares != -1 else -1
 	_cooldown -= delta
 	if not trigger or reload_left > 0.0:
 		_cooldown = maxf(_cooldown, 0.0)
@@ -42,8 +45,13 @@ func tick(delta: float, trigger: bool) -> bool:
 
 
 func start_reload() -> void:
-	if reload_left == 0.0 and ammo < magazine_size:
+	if reload_left == 0.0 and ammo < magazine_size and spares != 0:
 		reload_left = reload_time
+
+
+## Nothing loaded and nothing to load.
+func is_dry() -> bool:
+	return ammo == 0 and spares == 0
 
 
 ## Cone half-angle in radians. `moving` runs from 0 (still) to 1 (sprint speed).

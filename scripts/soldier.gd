@@ -4,7 +4,14 @@ extends Node3D
 ## Faces +Z; the origin is at the feet.
 
 signal died
+## Badly enough hit to be out of the fight, but not dead.
+signal downed
 
+## A soldier who can go down does so below this health, and then bleeds.
+const DOWN_BELOW: float = 65.0
+## Health lost a second for each point of health already gone, until someone stops it.
+const BLEED: float = 0.008
+const LIE_HEIGHT: float = 0.13
 const LIVE_LAYER: int = 2
 const RAGDOLL_LAYER: int = 4
 const WAIST: Vector3 = Vector3(0.0, 1.125, 0.0)
@@ -56,6 +63,9 @@ var tint: Color = Color(0.25, 0.35, 0.3)
 var team: int = 0
 ## Holds a rifle up, and carries it in the hands.
 var armed: bool = false
+var can_go_down: bool = false
+var down: bool = false
+var bleeding: float = 0.0
 
 var _parts: Dictionary[String, SoldierPart] = {}
 var _lean: Vector2 = Vector2.ZERO
@@ -87,6 +97,15 @@ func is_alive() -> bool:
 	return health > 0.0
 
 
+## Alive and able to fight.
+func is_fit() -> bool:
+	return is_alive() and not down
+
+
+func stop_bleeding() -> void:
+	bleeding = 0.0
+
+
 func part(part_name: String) -> SoldierPart:
 	return _parts[part_name]
 
@@ -105,6 +124,10 @@ func hurt(hit_part: SoldierPart, damage: float, momentum: Vector3, at: Vector3) 
 	_posed = false
 	var local: Vector3 = global_basis.inverse() * momentum.normalized()
 	_lean_speed += Vector2(local.x, local.z) * clampf(damage / 40.0, 0.2, 1.5) * 3.0
+	if can_go_down and health < DOWN_BELOW:
+		bleeding = (100.0 - health) * BLEED
+		if not down:
+			_lie_down()
 
 
 ## `crouch` runs from 0 (standing) to 1. `gait` is 0 when still, 1 at a run.
@@ -128,6 +151,12 @@ func set_aim(pitch: float) -> void:
 
 ## The torso is thrown back by a hit and springs upright again.
 func _physics_process(delta: float) -> void:
+	if down and bleeding > 0.0:
+		health = maxf(health - bleeding * delta, 0.0)
+		if not is_alive():
+			_go_limp()
+			died.emit()
+			return
 	if _lean != Vector2.ZERO or _lean_speed != Vector2.ZERO:
 		_lean_speed -= (_lean * FLINCH_STIFFNESS + _lean_speed * FLINCH_DAMPING) * delta
 		_lean += _lean_speed * delta
@@ -192,6 +221,19 @@ static func _rest(part_name: String) -> Vector3:
 		if row[0] == part_name:
 			return row[2]
 	return Vector3.ZERO
+
+
+## Flat on the back, out of everyone's way but still there to be hit.
+func _lie_down() -> void:
+	down = true
+	_crouch = 0.0
+	_gait = 0.0
+	_aim = 0.0
+	rotation.x = -PI * 0.5
+	position.y += LIE_HEIGHT
+	for body: SoldierPart in _parts.values():
+		body.collision_layer = RAGDOLL_LAYER
+	downed.emit()
 
 
 func _go_limp() -> void:

@@ -1,7 +1,7 @@
 class_name Bot
 extends RefCounted
 ## Drives one soldier: run to cover, duck, rise to shoot, and move up when nothing is in sight.
-## Fire keeps it down, and enough of it with losses sends it back.
+## Fire keeps it down, and enough of it with losses sends it back. It goes to wounded squadmates.
 
 enum State { MOVE, HIDE, PEEK }
 
@@ -21,6 +21,15 @@ const COWER: float = 2.0
 const STEADY: float = 0.3
 ## The range a broken soldier tries to open.
 const FALL_BACK_RANGE: float = 40.0
+## A soldier with less nerve than this does not go out for the wounded.
+const HELPS_ABOVE: float = 0.5
+const REACH_CASUALTY: float = 1.3
+const TREAT_TIME: float = 6.0
+const DRAG_SPEED: float = 1.2
+const DRAG_TIME: float = 12.0
+## A light wound shakes the aim and slows the legs.
+const HURT_SPREAD: float = 1.5
+const HURT_SPEED: float = 0.8
 const BURST: int = 4
 const BURST_PAUSE: float = 0.6
 const WANTED_RANGE: float = 16.0
@@ -41,6 +50,10 @@ var weapon: Weapon = Weapon.new()
 var nerve: Nerve = Nerve.new()
 ## What the bot can see right now: a SoldierPart or the Player.
 var target: Node3D
+## The wounded squadmate being seen to.
+var casualty: Soldier
+## Set once this soldier has been counted as lost.
+var counted: bool = false
 
 var _field: CoverField
 var _skirmish: Skirmish
@@ -58,6 +71,8 @@ var _crouch: float = 0.0
 var _stride: float = 0.0
 var _fired: bool = false
 var _peeks: int = 0
+var _treat_left: float = 0.0
+var _drag_left: float = 0.0
 
 
 func _init(body: Soldier, skirmish: Skirmish, field: CoverField) -> void:
@@ -71,7 +86,8 @@ func _init(body: Soldier, skirmish: Skirmish, field: CoverField) -> void:
 
 
 func step(delta: float) -> void:
-	if not soldier.is_alive():
+	if not soldier.is_fit():
+		casualty = null
 		return
 	_age += delta
 	nerve.tick(delta)
@@ -80,8 +96,14 @@ func step(delta: float) -> void:
 		_think = THINK_INTERVAL
 		nerve.heart = _skirmish.heart(soldier)
 		_look()
+		_resupply()
+		_consider_rescue()
 	if nerve.breaks(_skirmish.rng, delta):
+		casualty = null
 		fall_back()
+	if casualty != null:
+		_tend(delta)
+		return
 	if soldier.health < _health:
 		_health = soldier.health
 		_react_to_hit()
@@ -90,7 +112,7 @@ func step(delta: float) -> void:
 	var running: bool = false
 	match state:
 		State.MOVE:
-			running = _follow_path(delta)
+			running = _follow_path(delta, RUN_SPEED)
 			if not running or _timer <= 0.0:
 				_enter(State.HIDE, _skirmish.rng.randf_range(0.4, 1.2))
 		State.HIDE:
@@ -108,7 +130,8 @@ func step(delta: float) -> void:
 	soldier.set_aim(_pitch_to_target() if state != State.HIDE else 0.0)
 	if target != null and is_instance_valid(target) and state != State.HIDE and not nerve.broken:
 		_face(target.global_position - soldier.position, delta)
-		_shoot(delta, (3.0 if running else 1.0) * (1.0 + SHAKE * nerve.suppression()))
+		var shake: float = (3.0 if running else 1.0) * (1.0 + SHAKE * nerve.suppression())
+		_shoot(delta, shake * (HURT_SPREAD if soldier.health < 100.0 else 1.0))
 	else:
 		_reaction = REACTION_TIME
 		weapon.tick(delta, false)
@@ -138,9 +161,85 @@ func fall_back() -> void:
 	run_to(_field.points[pick] if pick >= 0 else _skirmish.spawn_of(soldier.team))
 
 
+## Out of spare magazines, a soldier looks for more.
+func _resupply() -> void:
+	if weapon.spares == 0:
+		_skirmish.rearm(self)
+
+
+func _consider_rescue() -> void:
+	if casualty != null or target != null or nerve.broken or nerve.is_pinned():
+		return
+	if nerve.courage() < HELPS_ABOVE:
+		return
+	casualty = _skirmish.casualty_for(self)
+	if casualty != null:
+		_treat_left = TREAT_TIME
+		_drag_left = DRAG_TIME
+		run_to(Vector3(casualty.position.x, soldier.position.y, casualty.position.z))
+
+
+## Goes to the casualty, stops the bleeding, then drags them out of the line of fire. The rifle is
+## out of the fight all the while.
+func _tend(delta: float) -> void:
+	if not casualty.is_alive() or nerve.is_pinned():
+		casualty = null
+		_enter(State.HIDE, 1.0)
+		return
+	var gap: Vector3 = casualty.position - soldier.position
+	gap.y = 0.0
+	var running: bool = false
+	var crouch: float = 1.0
+	if _treat_left > 0.0:
+		if gap.length() > REACH_CASUALTY:
+			running = _follow_path(delta, RUN_SPEED)
+			crouch = 0.0
+			if not running:
+				casualty = null
+				return
+		else:
+			_treat_left -= delta
+			if _treat_left <= 0.0:
+				_take_from_casualty()
+	else:
+		_drag_left -= delta
+		var moving: bool = _follow_path(delta, DRAG_SPEED)
+		var behind: Vector3 = soldier.position - soldier.basis.z * 0.9
+		casualty.position = Vector3(behind.x, soldier.position.y + Soldier.LIE_HEIGHT, behind.z)
+		crouch = 0.5
+		if not moving or _drag_left <= 0.0:
+			casualty = null
+			_enter(State.HIDE, 1.0)
+	_crouch = move_toward(_crouch, crouch, CROUCH_RATE * delta)
+	_stride += delta * RUN_SPEED * 2.4 if running else 0.0
+	soldier.set_motion(_crouch, _stride, 1.0 if running else 0.0)
+	soldier.set_aim(0.0)
+	weapon.tick(delta, false)
+
+
+## Bandage on, magazines off, and away to the nearest cover farther from the enemy.
+func _take_from_casualty() -> void:
+	casualty.stop_bleeding()
+	_skirmish.rearm(self)
+	var key: int = soldier.get_instance_id()
+	var pick: int = _field.choose(
+		soldier.position, _threat(), FALL_BACK_RANGE, false, key, is_protected
+	)
+	_field.claim(pick, key)
+	var back: Vector3 = _skirmish.spawn_of(soldier.team)
+	_path = _skirmish.path(soldier.position, _field.points[pick] if pick >= 0 else back)
+	_step = 0
+
+
 ## Comes up to look, if this soldier is willing and able just now.
 func _rise() -> void:
-	if nerve.broken or nerve.is_pinned() or _skirmish.rng.randf() >= nerve.eagerness():
+	if weapon.is_dry():
+		var home: Vector3 = _skirmish.spawn_of(soldier.team)
+		if soldier.position.distance_to(home) > Skirmish.STORE_RANGE * 0.5:
+			run_to(home)
+		else:
+			_enter(State.HIDE, 1.0)
+	elif nerve.broken or nerve.is_pinned() or _skirmish.rng.randf() >= nerve.eagerness():
 		_enter(State.HIDE, _skirmish.rng.randf_range(0.8, 2.0))
 	else:
 		_enter(State.PEEK, _skirmish.rng.randf_range(1.6, 3.0))
@@ -211,14 +310,16 @@ func _relocate(push: bool) -> void:
 
 
 ## Returns false once the end of the path is reached.
-func _follow_path(delta: float) -> bool:
+func _follow_path(delta: float, speed: float) -> bool:
+	if soldier.health < 100.0:
+		speed *= HURT_SPEED
 	while _step < _path.size():
 		# Path points give the way across the ground; the floor underfoot gives the height.
 		var ahead: Vector3 = _path[_step] - soldier.position
 		ahead.y = 0.0
 		if ahead.length() > 0.15:
 			var direction: Vector3 = ahead.normalized()
-			_walk(direction * minf(RUN_SPEED * delta, ahead.length()))
+			_walk(direction * minf(speed * delta, ahead.length()))
 			_walk(_skirmish.crowding(soldier, SPACING) * delta * 2.0)
 			if target == null:
 				_face(direction, delta)
