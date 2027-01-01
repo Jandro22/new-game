@@ -40,6 +40,9 @@ var rush: float = 0.0
 ## Added nerve from someone steady nearby.
 var heart: float = 0.0
 var broken: bool = false
+var surrendered: bool = false
+var low_supply: bool = false
+var encircled: bool = false
 
 var _shocked: bool = false
 var _calm_for: float = 0.0
@@ -68,7 +71,11 @@ func is_pinned() -> bool:
 
 
 func morale() -> float:
-	return courage() - 0.6 * lost - 0.5 * rush - 0.3 * suppression()
+	var supply_penalty: float = 0.25 if low_supply else 0.0
+	var flank_penalty: float = 0.35 if encircled else 0.0
+	return (
+		courage() - 0.6 * lost - 0.5 * rush - 0.3 * suppression() - supply_penalty - flank_penalty
+	)
 
 
 ## A round or fragment passing `distance` metres away. It saturates rather than piling up.
@@ -130,4 +137,6 @@ func breaks(rng: RandomNumberGenerator, delta: float) -> bool:
 		return false
 	broken = true
 	_calm_for = 0.0
+	if encircled or (low_supply and now < -0.5):
+		surrendered = true
 	return true

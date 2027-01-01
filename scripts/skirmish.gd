@@ -51,13 +51,15 @@ var pinned_time: Array[float] = [0.0, 0.0]
 var active_time: Array[float] = [0.0, 0.0]
 var quiet_time: float = 0.0
 var elapsed_time: float = 0.0
-var _shots_this_tick: int = 0
+## Configurable squad size per side so larger fights can run low on ammunition.
+var squad_size: int = SQUAD_SIZE
 
 ## Set true to let both squads call mortar fire during the skirmish.
 var mortars_enabled: bool = false
 var _incoming_shells: Array[Dictionary] = []
 var _mortar_cooldown: Array[float] = [14.0, 14.0]
 var _flash_meshes: Array[Dictionary] = []
+var _shots_this_tick: int = 0
 
 var _region: NavigationRegion3D = NavigationRegion3D.new()
 var _sound: AudioStreamWAV = WeaponView.make_shot()
@@ -565,9 +567,9 @@ func _on_casualty(bot: Bot) -> void:
 
 
 func _form_squads() -> void:
-	for i: int in SQUAD_SIZE - 1:
+	for i: int in squad_size - 1:
 		_spawn(BLUE, i)
-	for i: int in SQUAD_SIZE:
+	for i: int in squad_size:
 		_spawn(RED, i)
 
 
