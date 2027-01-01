@@ -12,6 +12,12 @@ const MOUSE_SENSITIVITY: float = 0.0022
 const HIP_FOV: float = 80.0
 const AIM_FOV: float = 45.0
 const MASS: float = 90.0
+const MAX_HEALTH: float = 100.0
+## Damage from a rifle round at muzzle speed.
+const BULLET_DAMAGE: float = 28.0
+const REGEN_DELAY: float = 5.0
+const REGEN_RATE: float = 25.0
+const DOWN_TIME: float = 4.0
 
 var weapon: Weapon = Weapon.new()
 var projectiles: ProjectileWorld
@@ -20,11 +26,18 @@ var pitch: float = 0.0
 var crouched: bool = false
 var sliding: bool = false
 var aiming: bool = false
+var health: float = MAX_HEALTH
+var spawn_point: Vector3 = Vector3.ZERO
+## Points bots look and aim at.
+var chest_marker: Node3D = Node3D.new()
+var head_marker: Node3D = Node3D.new()
 
 var _coyote: float = 0.0
 var _buffered_jump: float = 0.0
 var _swallow_fire: bool = false
 var _recoil: float = 0.0
+var _down_left: float = 0.0
+var _unhurt_for: float = 0.0
 var _eye: float = STAND_HEIGHT - EYE_BELOW_TOP
 var _capsule: CapsuleShape3D = CapsuleShape3D.new()
 var _collider: CollisionShape3D = CollisionShape3D.new()
@@ -56,6 +69,8 @@ func _ready() -> void:
 	_view.name = "WeaponView"
 	_camera.add_child(_view)
 	_camera.make_current()
+	add_child(chest_marker)
+	add_child(head_marker)
 	_update_head(0.0)
 
 
@@ -73,7 +88,36 @@ func _unhandled_input(event: InputEvent) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
+func is_alive() -> bool:
+	return health > 0.0
+
+
+func hurt(damage: float) -> void:
+	if not is_alive():
+		return
+	health = maxf(health - damage, 0.0)
+	_unhurt_for = 0.0
+	if is_alive():
+		return
+	_down_left = DOWN_TIME
+	collision_layer = 0
+	velocity = Vector3.ZERO
+	sliding = false
+	aiming = false
+	_view.visible = false
+
+
 func _physics_process(delta: float) -> void:
+	_unhurt_for += delta
+	if not is_alive():
+		_down_left -= delta
+		if _down_left <= 0.0:
+			_respawn()
+		return
+	if _unhurt_for > REGEN_DELAY:
+		health = minf(health + REGEN_RATE * delta, MAX_HEALTH)
+	chest_marker.position.y = _capsule.height * 0.7
+	head_marker.position.y = _capsule.height - EYE_BELOW_TOP
 	var input: Vector2 = Input.get_vector(
 		&"move_left", &"move_right", &"move_forward", &"move_back"
 	)
@@ -127,7 +171,7 @@ func horizontal_speed() -> float:
 
 
 func _update_head(delta: float) -> void:
-	var height: float = _capsule.height - EYE_BELOW_TOP
+	var height: float = _capsule.height - EYE_BELOW_TOP if is_alive() else 0.35
 	_eye = height if delta == 0.0 else lerpf(_eye, height, 1.0 - exp(-14.0 * delta))
 	_head.global_position = get_global_transform_interpolated().origin + Vector3.UP * _eye
 	_head.rotation = Vector3(pitch + _recoil, yaw, 0.0)
@@ -165,6 +209,15 @@ func _speed_limit(input: Vector2) -> float:
 
 func _blocked_above() -> bool:
 	return crouched and test_move(global_transform, Vector3.UP * (STAND_HEIGHT - CROUCH_HEIGHT))
+
+
+func _respawn() -> void:
+	health = MAX_HEALTH
+	collision_layer = 1
+	position = spawn_point
+	reset_physics_interpolation()
+	weapon = Weapon.new()
+	_view.visible = true
 
 
 ## The origin stays at the feet whatever the height.

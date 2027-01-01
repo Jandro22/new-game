@@ -11,13 +11,15 @@ const HELP: String = (
 	"Click to capture mouse, Esc to release\n"
 	+ "WASD move   Shift sprint   Space jump\n"
 	+ "Ctrl/C crouch (while sprinting: slide)\n"
-	+ "Left fire   Right aim   R reload"
+	+ "Left fire   Right aim   R reload\n"
+	+ "F1 switch between skirmish and test range"
 )
 
 var _player: Player
 var _ammo: Label
 var _speed: Label
 var _hit: Label
+var _health: Label
 var _crosshair: Control = Control.new()
 var _hit_left: float = 0.0
 
@@ -32,6 +34,7 @@ func _ready() -> void:
 	_ammo = _label("Ammo", Control.PRESET_BOTTOM_RIGHT, "", 32)
 	_speed = _label("Speed", Control.PRESET_BOTTOM_LEFT, "", 18)
 	_hit = _label("LastHit", Control.PRESET_CENTER_TOP, "", 18)
+	_health = _label("Health", Control.PRESET_CENTER_BOTTOM, "", 28)
 	_crosshair.name = "Crosshair"
 	_crosshair.set_anchors_preset(Control.PRESET_CENTER)
 	_crosshair.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -48,12 +51,17 @@ func _process(delta: float) -> void:
 	)
 	var stance: String = "slide" if _player.sliding else ("crouch" if _player.crouched else "")
 	_speed.text = "%.1f m/s  %s" % [_player.horizontal_speed(), stance]
+	_health.text = "%.0f" % _player.health if _player.is_alive() else "You are down"
+	_health.modulate = Color.WHITE.lerp(Color.RED, 1.0 - _player.health / Player.MAX_HEALTH)
 	_hit_left -= delta
 	_hit.visible = _hit_left > 0.0
 	_crosshair.visible = not _player.aiming
 
 
 func _on_impact(hit: ProjectileWorld.Impact) -> void:
+	# Only your own rounds are reported.
+	if hit.shooter != _player.get_rid():
+		return
 	var text: String = "%.0f m   %.3f s   %.0f m/s" % [hit.distance, hit.flight_time, hit.speed]
 	var part: SoldierPart = hit.collider as SoldierPart
 	var what: String = OUTCOMES[hit.outcome]

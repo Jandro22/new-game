@@ -122,6 +122,7 @@ func _strike(bullet: Projectile, result: Dictionary) -> bool:
 	hit.normal = result["normal"]
 	hit.collider = result["collider"]
 	hit.distance = bullet.origin.distance_to(hit.position)
+	hit.shooter = bullet.shooter
 	hit.flight_time = bullet.age
 	hit.speed = bullet.velocity.length()
 	var direction: Vector3 = bullet.velocity / maxf(hit.speed, 0.001)
@@ -150,9 +151,15 @@ func _strike(bullet: Projectile, result: Dictionary) -> bool:
 		)
 		hit.outcome = layer.outcome
 		after = layer.velocity
+		var player: Player = object as Player
+		if player != null:
+			var energy: float = pow(hit.speed / Penetration.REFERENCE_SPEED, 2.0)
+			hit.damage = Player.BULLET_DAMAGE * energy
+			player.hurt(hit.damage)
 
 	# Mark before any damage, so the mark rides along with a falling body.
-	_add_mark(hit, hit.position)
+	if not object is Player:
+		_add_mark(hit, hit.position)
 	var momentum: Vector3 = (bullet.velocity - after) * bullet.mass
 	if soldier_part != null:
 		var soldier: Soldier = soldier_part.get_parent() as Soldier
@@ -240,3 +247,4 @@ class Impact:
 	var damage: float = 0.0
 	var armored: bool = false
 	var killed: bool = false
+	var shooter: RID

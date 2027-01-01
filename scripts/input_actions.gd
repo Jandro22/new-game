@@ -11,6 +11,7 @@ const KEYS: Dictionary[StringName, Array] = {
 	&"sprint": [KEY_SHIFT],
 	&"crouch": [KEY_CTRL, KEY_C],
 	&"reload": [KEY_R],
+	&"switch_area": [KEY_F1],
 }
 const BUTTONS: Dictionary[StringName, MouseButton] = {
 	&"fire": MOUSE_BUTTON_LEFT,

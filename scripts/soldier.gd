@@ -12,6 +12,11 @@ const FLINCH_STIFFNESS: float = 140.0
 const FLINCH_DAMPING: float = 14.0
 ## Bullets carry little momentum; this exaggerates it enough to read on a falling body.
 const DEATH_IMPULSE_SCALE: float = 8.0
+## How far the hips sink and the torso leans when fully crouched.
+const CROUCH_DROP: float = 0.37
+const CROUCH_LEAN: float = deg_to_rad(25.0)
+const CROUCH_THIGH: float = deg_to_rad(-80.0)
+const STRIDE_SWING: float = deg_to_rad(32.0)
 
 ## name, size, centre, mass, damage scale, moves with the torso, colour index
 const PARTS: Array[Array] = [
@@ -33,8 +38,8 @@ const BALL_JOINTS: Array[Array] = [
 	["Hips", "Chest", Vector3(0, 1.125, 0), 30.0],
 	["Chest", "UpperArmL", Vector3(-0.25, 1.55, 0), 85.0],
 	["Chest", "UpperArmR", Vector3(0.25, 1.55, 0), 85.0],
-	["Hips", "ThighL", Vector3(-0.11, 0.935, 0), 55.0],
-	["Hips", "ThighR", Vector3(0.11, 0.935, 0), 55.0],
+	["Hips", "ThighL", Vector3(-0.11, 0.935, 0), 95.0],
+	["Hips", "ThighR", Vector3(0.11, 0.935, 0), 95.0],
 ]
 ## parent, child, joint position, which way the lower limb folds (+1 forward, -1 back)
 const HINGE_JOINTS: Array[Array] = [
@@ -47,10 +52,17 @@ const HINGE_JOINTS: Array[Array] = [
 var health: float = 100.0
 var armored: bool = false
 var tint: Color = Color(0.25, 0.35, 0.3)
+var team: int = 0
+## Holds a rifle up, and carries it in the hands.
+var armed: bool = false
 
 var _parts: Dictionary[String, SoldierPart] = {}
 var _lean: Vector2 = Vector2.ZERO
 var _lean_speed: Vector2 = Vector2.ZERO
+var _crouch: float = 0.0
+var _stride: float = 0.0
+var _gait: float = 0.0
+var _posed: bool = false
 
 
 func _ready() -> void:
@@ -62,7 +74,11 @@ func _ready() -> void:
 		_add_plate("Head", Vector3(0.25, 0.12, 0.27), Vector3(0, 0.08, 0))
 		_parts["Chest"].wear(SoldierPart.Armor.PLATES)
 		_add_plate("Chest", Vector3(0.34, 0.34, 0.27), Vector3.ZERO)
-	set_physics_process(false)
+	if armed:
+		_add_mesh(
+			_parts["Chest"], Vector3(0.06, 0.09, 0.7), Vector3(0.12, -0.04, 0.38), Color.BLACK
+		)
+	_posed = not armed
 
 
 func is_alive() -> bool:
@@ -84,38 +100,108 @@ func hurt(hit_part: SoldierPart, damage: float, momentum: Vector3, at: Vector3) 
 		hit_part.apply_impulse(momentum * DEATH_IMPULSE_SCALE, at - hit_part.global_position)
 		died.emit()
 		return
+	_posed = false
 	var local: Vector3 = global_basis.inverse() * momentum.normalized()
 	_lean_speed += Vector2(local.x, local.z) * clampf(damage / 40.0, 0.2, 1.5) * 3.0
-	set_physics_process(true)
+
+
+## `crouch` runs from 0 (standing) to 1. `gait` is 0 when still, 1 at a run.
+func set_motion(crouch: float, stride: float, gait: float) -> void:
+	if is_equal_approx(crouch, _crouch) and is_equal_approx(gait, _gait) and gait == 0.0:
+		return
+	_crouch = crouch
+	_stride = stride
+	_gait = gait
+	_posed = false
 
 
 ## The torso is thrown back by a hit and springs upright again.
 func _physics_process(delta: float) -> void:
-	_lean_speed -= (_lean * FLINCH_STIFFNESS + _lean_speed * FLINCH_DAMPING) * delta
-	_lean += _lean_speed * delta
-	if _lean.length() < 0.001 and _lean_speed.length() < 0.01:
-		_lean = Vector2.ZERO
-		set_physics_process(false)
-	_pose_torso()
+	if _lean != Vector2.ZERO or _lean_speed != Vector2.ZERO:
+		_lean_speed -= (_lean * FLINCH_STIFFNESS + _lean_speed * FLINCH_DAMPING) * delta
+		_lean += _lean_speed * delta
+		if _lean.length() < 0.001 and _lean_speed.length() < 0.01:
+			_lean = Vector2.ZERO
+			_lean_speed = Vector2.ZERO
+		_posed = false
+	if not _posed:
+		_pose()
+		_posed = true
 
 
-func _pose_torso() -> void:
+## Places every part from the current crouch, stride, aim and flinch.
+func _pose() -> void:
 	var toward: Vector3 = Vector3(_lean.x, 0.0, _lean.y)
-	var turn: Basis = Basis.IDENTITY
+	var flinch: Basis = Basis.IDENTITY
 	if not toward.is_zero_approx():
-		turn = Basis(Vector3.UP.cross(toward).normalized(), toward.length())
+		flinch = Basis(Vector3.UP.cross(toward).normalized(), toward.length())
+	var drop: Vector3 = Vector3.DOWN * CROUCH_DROP * _crouch
+	var torso: Basis = flinch * Basis(Vector3.RIGHT, CROUCH_LEAN * _crouch)
+	var waist: Transform3D = Transform3D(torso, WAIST + drop) * Transform3D(Basis(), -WAIST)
 	for row: Array in PARTS:
 		if row[5]:
-			var rest: Vector3 = row[2]
-			_parts[row[0]].transform = Transform3D(turn, WAIST + turn * (rest - WAIST))
+			_parts[row[0]].transform = waist * Transform3D(Basis(), row[2])
+	_parts["Hips"].transform = Transform3D(Basis(), Vector3(0.0, 1.03, 0.0) + drop)
+	for side: int in 2:
+		var suffix: String = "L" if side == 0 else "R"
+		var swing: float = sin(_stride + side * PI) * STRIDE_SWING * _gait
+		var knee_bend: float = maxf(cos(_stride + side * PI), 0.0) * STRIDE_SWING * _gait
+		var hip_angle: float = lerpf(-swing, CROUCH_THIGH, _crouch)
+		var knee_angle: float = lerpf(-swing + knee_bend, 0.0, _crouch)
+		var hip: Transform3D = _pivot("Thigh" + suffix, 0.935, hip_angle, drop)
+		_parts["Thigh" + suffix].transform = hip
+		var knee: Vector3 = hip * Vector3(0.0, 0.485 - 0.71, 0.0)
+		var shin: Basis = Basis(Vector3.RIGHT, knee_angle)
+		_parts["Shin" + suffix].transform = Transform3D(shin, knee + shin * Vector3(0, -0.245, 0))
+		if armed:
+			_pose_arm(suffix, waist)
+
+
+## Both arms reach forward to the rifle.
+func _pose_arm(suffix: String, waist: Transform3D) -> void:
+	var upper: Transform3D = (
+		waist * _pivot("UpperArm" + suffix, 1.55, deg_to_rad(-40.0), Vector3.ZERO)
+	)
+	_parts["UpperArm" + suffix].transform = upper
+	var elbow: Vector3 = upper * Vector3(0.0, 1.235 - 1.40, 0.0)
+	var fore: Basis = waist.basis * Basis(Vector3.RIGHT, deg_to_rad(-90.0))
+	_parts["Forearm" + suffix].transform = Transform3D(fore, elbow + fore * Vector3(0, -0.165, 0))
+
+
+## A limb turned forward or back about a joint at `height`, level with its own side.
+func _pivot(part_name: String, height: float, angle: float, shift: Vector3) -> Transform3D:
+	var rest: Vector3 = _rest(part_name)
+	var joint: Vector3 = Vector3(rest.x, height, rest.z)
+	var turn: Basis = Basis(Vector3.RIGHT, angle)
+	return Transform3D(turn, joint + shift + turn * (rest - joint))
+
+
+static func _rest(part_name: String) -> Vector3:
+	for row: Array in PARTS:
+		if row[0] == part_name:
+			return row[2]
+	return Vector3.ZERO
 
 
 func _go_limp() -> void:
 	set_physics_process(false)
+	# Joints measure their limits from the pose they are made in, so make them in the rest pose.
+	var pose: Dictionary[SoldierPart, Transform3D] = {}
+	for row: Array in PARTS:
+		var body: SoldierPart = _parts[row[0]]
+		pose[body] = body.transform
+		body.transform = Transform3D(Basis(), row[2])
+		body.force_update_transform()
+	_add_joints()
 	for body: SoldierPart in _parts.values():
+		body.transform = pose[body]
+		body.force_update_transform()
 		body.collision_layer = RAGDOLL_LAYER
 		body.collision_mask = 1 | RAGDOLL_LAYER
 		body.freeze = false
+
+
+func _add_joints() -> void:
 	for row: Array in BALL_JOINTS:
 		var joint: ConeTwistJoint3D = ConeTwistJoint3D.new()
 		joint.swing_span = deg_to_rad(row[3])

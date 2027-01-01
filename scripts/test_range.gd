@@ -1,5 +1,5 @@
 class_name TestRange
-extends Node3D
+extends Arena
 ## Grey-box range: targets at known distances ahead, a movement course to the right,
 ## loose crates and an armor gallery to the left. The player starts at the origin facing -Z.
 
@@ -14,74 +14,19 @@ const GALLERY: Array[Array] = [
 	["BehindConcrete", Vector3(-19.0, 0.0, -18.0), false],
 ]
 const RESPAWN_TIME: float = 6.0
-const GRID_SHADER: String = """
-shader_type spatial;
-varying vec3 world;
-void vertex() { world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
-void fragment() {
-	vec2 cell = abs(fract(world.xz - 0.5) - 0.5) / fwidth(world.xz);
-	float line = 1.0 - min(min(cell.x, cell.y), 1.0);
-	ALBEDO = mix(vec3(0.24, 0.25, 0.24), vec3(0.34), line);
-	ROUGHNESS = 0.95;
-}
-"""
 
-var player: Player = Player.new()
-var projectiles: ProjectileWorld = ProjectileWorld.new()
 var targets: Array[StaticBody3D] = []
 ## The current soldier at each gallery post, by name.
 var soldiers: Dictionary[String, Soldier] = {}
 
 
-func _ready() -> void:
-	_build_environment()
-	_build_ground()
+func _build() -> void:
+	_build_ground(Vector2(200.0, 500.0), Vector3(0.0, 0.0, -180.0))
 	_build_targets()
 	_build_course()
 	_build_crates()
 	_build_gallery()
-	projectiles.name = "Projectiles"
-	add_child(projectiles)
 	projectiles.impacted.connect(_on_impact)
-	player.name = "Player"
-	player.projectiles = projectiles
-	add_child(player)
-	var hud: Hud = Hud.new()
-	hud.name = "Hud"
-	hud.setup(player, projectiles)
-	add_child(hud)
-
-
-func _build_environment() -> void:
-	var sky: Sky = Sky.new()
-	sky.sky_material = ProceduralSkyMaterial.new()
-	var environment: Environment = Environment.new()
-	environment.background_mode = Environment.BG_SKY
-	environment.sky = sky
-	environment.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	environment.ssao_enabled = true
-	var world: WorldEnvironment = WorldEnvironment.new()
-	world.name = "World"
-	world.environment = environment
-	add_child(world)
-	var sun: DirectionalLight3D = DirectionalLight3D.new()
-	sun.name = "Sun"
-	sun.rotation_degrees = Vector3(-48.0, -35.0, 0.0)
-	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 120.0
-	add_child(sun)
-
-
-func _build_ground() -> void:
-	var shader: Shader = Shader.new()
-	shader.code = GRID_SHADER
-	var material: ShaderMaterial = ShaderMaterial.new()
-	material.shader = shader
-	var ground: StaticBody3D = _block(
-		"Ground", Vector3(200.0, 1.0, 500.0), Vector3(0.0, -0.5, -180.0)
-	)
-	(ground.get_child(0) as MeshInstance3D).material_override = material
 
 
 func _build_targets() -> void:
@@ -182,17 +127,6 @@ func _on_soldier_died(soldier: Soldier, post: String, at: Vector3, armored: bool
 	)
 
 
-func _cover(node_name: String, size: Vector3, at: Vector3, material: StringName) -> StaticBody3D:
-	var colors: Dictionary[StringName, Color] = {
-		&"wood": Color(0.5, 0.36, 0.2),
-		&"concrete": Color(0.6, 0.6, 0.58),
-		&"steel": Color(0.22, 0.25, 0.3),
-	}
-	var body: StaticBody3D = _block(node_name, size, at, colors[material])
-	body.set_meta(&"material", material)
-	return body
-
-
 func _sign(text: String, at: Vector3) -> void:
 	var label: Label3D = Label3D.new()
 	label.name = "Sign%s" % text
@@ -214,36 +148,6 @@ func _ramp(node_name: String, foot: Vector3, run: float, rise: float, color: Col
 	var body: StaticBody3D = _block(node_name, Vector3(4.0, thickness, length), center, color)
 	body.rotation.x = angle
 	return body
-
-
-func _block(
-	node_name: String, size: Vector3, at: Vector3, color: Color = Color(0.4, 0.4, 0.4)
-) -> StaticBody3D:
-	var body: StaticBody3D = StaticBody3D.new()
-	body.name = node_name
-	body.position = at
-	_add_box(body, size, color)
-	add_child(body)
-	return body
-
-
-static func _add_box(body: PhysicsBody3D, size: Vector3, color: Color) -> void:
-	var mesh: BoxMesh = BoxMesh.new()
-	mesh.size = size
-	var material: StandardMaterial3D = StandardMaterial3D.new()
-	material.albedo_color = color
-	material.roughness = 0.85
-	mesh.material = material
-	var visual: MeshInstance3D = MeshInstance3D.new()
-	visual.name = "Mesh"
-	visual.mesh = mesh
-	body.add_child(visual)
-	var shape: BoxShape3D = BoxShape3D.new()
-	shape.size = size
-	var collider: CollisionShape3D = CollisionShape3D.new()
-	collider.name = "Shape"
-	collider.shape = shape
-	body.add_child(collider)
 
 
 func _on_impact(hit: ProjectileWorld.Impact) -> void:

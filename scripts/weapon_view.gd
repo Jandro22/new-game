@@ -29,7 +29,7 @@ func _ready() -> void:
 	_flash.visible = false
 	add_child(_flash)
 	_shot.name = "Shot"
-	_shot.stream = _make_shot()
+	_shot.stream = make_shot()
 	_shot.volume_db = -8.0
 	_shot.max_polyphony = 6
 	add_child(_shot)
@@ -74,7 +74,7 @@ func _box(part: String, size: Vector3, at: Vector3) -> void:
 
 
 ## A noise crack over a low thump, both fading fast.
-static func _make_shot() -> AudioStreamWAV:
+static func make_shot() -> AudioStreamWAV:
 	var count: int = int(SAMPLE_RATE * 0.3)
 	var data: PackedByteArray = PackedByteArray()
 	data.resize(count * 2)
