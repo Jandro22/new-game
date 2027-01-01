@@ -1,7 +1,5 @@
 class_name Skirmish
 extends Arena
-## Two squads fight across a field of walls. The player is one of the blue squad. Nobody comes back
-## until the fight is over.
 
 signal shell_burst(at: Vector3, kind: Ordnance.Kind)
 signal battle_finished(attacker_won: bool, summary: String)
@@ -178,7 +176,6 @@ func _physics_process(delta: float) -> void:
 	_judge(delta)
 
 
-## Clears the field and starts again.
 func restart() -> void:
 	for bot: Bot in bots:
 		cover.release(bot.soldier.soldier_id())
@@ -211,7 +208,6 @@ func restart() -> void:
 	_form_squads()
 
 
-## A wounded squadmate this bot could go to, or null.
 func casualty_for(helper: Bot) -> Soldier:
 	var team: int = helper.soldier.team
 	# The last one standing keeps fighting.
@@ -277,7 +273,6 @@ func _navigation_ready() -> bool:
 	return owner_of_spawn == _region.get_rid() and reachable(_spawns[RED])
 
 
-## Whether a soldier can walk from blue's spawn to stand at a point.
 func reachable(point: Vector3) -> bool:
 	var route: PackedVector3Array = path(_spawns[BLUE], point)
 	if route.is_empty():
@@ -286,7 +281,6 @@ func reachable(point: Vector3) -> bool:
 	return Vector2(miss.x, miss.z).length() < 0.3 and absf(miss.y) < 0.7
 
 
-## Whether nothing solid and still lies between two points.
 func clear_line(from: Vector3, to: Vector3) -> bool:
 	var query: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(
 		from, to, WALL_LAYER, [player.get_rid()]
@@ -294,7 +288,6 @@ func clear_line(from: Vector3, to: Vector3) -> bool:
 	return get_world_3d().direct_space_state.intersect_ray(query).is_empty()
 
 
-## The nearest enemy the soldier can see from standing height: a body part or the player.
 func visible_enemy(watcher: Soldier) -> Node3D:
 	return _neighbours.visible_enemy(watcher, bots, player, clear_line, player_team)
 
@@ -312,12 +305,10 @@ func friend_in_the_way(shooter: Soldier, from: Vector3, to: Vector3) -> bool:
 	return part != null and (part.get_parent() as Soldier).team == shooter.team
 
 
-## The nerve a soldier borrows from a steady fighter or the player close by.
 func heart(soldier: Soldier) -> float:
 	return _neighbours.heart(soldier, bots, player, HEARTENING_RANGE, player_team)
 
 
-## Rounds passing close frighten the other side.
 func _on_passed(from: Vector3, to: Vector3, energy: float, shooter: RID, side: int) -> void:
 	var team: int = player_team if side == -1 and shooter == player.get_rid() else side
 	if team != player_team and player.is_alive():
@@ -339,7 +330,6 @@ func _on_passed(from: Vector3, to: Vector3, energy: float, shooter: RID, side: i
 			bot.nerve.near_miss(head.distance_to(closest), energy)
 
 
-## A push away from anyone standing too close.
 func crowding(soldier: Soldier, spacing: float) -> Vector3:
 	return _neighbours.crowding(soldier, spacing, bots, player)
 
@@ -408,7 +398,6 @@ func _step_mortar_calls(delta: float) -> void:
 			call_mortar(aimed, team, Ordnance.Kind.MORTAR_81, MORTAR_RANGE, az)
 
 
-## Requires a live spotter on `team` who currently sees an enemy.
 func _pick_mortar_target(team: int) -> Vector3:
 	for bot: Bot in bots:
 		if (
@@ -559,10 +548,22 @@ func _bake() -> void:
 	_region.bake_navigation_mesh(false)
 
 
+func faction_tint(team: int) -> Color:
+	return (
+		TINTS[team]
+		if campaign_war == null or battle == null
+		else Theatre.COLORS[_side_faction(team)]
+	)
+
+
+func _side_faction(team: int) -> int:
+	return team if battle == null else (battle.attacker if team == BLUE else battle.defender)
+
+
 func _spawn(team: int, slot: int) -> void:
 	var soldier: Soldier = Soldier.new()
 	soldier.team = team
-	soldier.tint = TINTS[team]
+	soldier.tint = faction_tint(team)
 	soldier.armed = true
 	soldier.can_go_down = true
 	var offset: Vector3
@@ -594,7 +595,6 @@ func _spawn(team: int, slot: int) -> void:
 	soldier.died.connect(_on_casualty.bind(bot))
 
 
-## Once for each soldier, whether they go down first or die outright.
 func _on_casualty(bot: Bot) -> void:
 	if bot.counted:
 		return
@@ -617,7 +617,7 @@ func _on_casualty(bot: Bot) -> void:
 	var queue: Array[Ledger.Entry] = (
 		_att_wave_queue if bot.soldier.team == BLUE else _def_wave_queue
 	)
-	if battle != null and not queue.is_empty():
+	if campaign_war == null and battle != null and not queue.is_empty():
 		var next_entry: Ledger.Entry = queue.pop_front()
 		_spawn(bot.soldier.team, 0)
 		_apply_entry(bots[-1], next_entry)
@@ -727,7 +727,6 @@ func _step_orders(delta: float) -> void:
 	orders.tick(delta, contested)
 
 
-## Ordered goal point from the soldier's fire team, or fallback spawn/objective.
 func order_goal_for(soldier: Soldier) -> Vector3:
 	var ft: SquadOrders.FireTeam = orders.team_of(soldier.soldier_id())
 	if ft == null or objectives.is_empty():
@@ -740,7 +739,6 @@ func order_goal_for(soldier: Soldier) -> Vector3:
 	return orders.goal_for(soldier.soldier_id(), soldier.position, obj_pos)
 
 
-## How many of a side can still fight, the player included.
 func _fit(team: int) -> int:
 	var count: int = int(team == player_team and player.is_alive())
 	for bot: Bot in bots:
@@ -795,7 +793,6 @@ func _supply_player() -> void:
 		weapon.spares += _draw(player_team, MAGAZINES - weapon.spares)
 
 
-## True when fit enemies occupy at least two different sides around the soldier (within 22 m).
 func is_encircled(soldier: Soldier) -> bool:
 	return _neighbours.is_encircled(soldier, bots)
 
@@ -818,7 +815,6 @@ func _beaten(team: int, delta: float) -> bool:
 	return fit == 0 or spent or _withdrawn[team] >= WITHDRAWN_TIME
 
 
-## Updates attack/defend objectives from the outside in.
 func _step_objectives(delta: float) -> void:
 	if objectives.is_empty() or result != "":
 		return
@@ -862,7 +858,13 @@ func _step_objectives(delta: float) -> void:
 				objective_owner[i] = attacker
 				_update_objective_marker(i)
 				_banner.text = (
-					"Blue holds %s (%d/%d)" % [objectives[i].name, i + 1, objectives.size()]
+					"%s holds %s (%d/%d)"
+					% [
+						Theatre.NAMES[_side_faction(attacker)],
+						objectives[i].name,
+						i + 1,
+						objectives.size()
+					]
 				)
 		else:
 			objective_progress[i] = maxf(objective_progress[i] - delta * 0.5, 0.0)
@@ -884,7 +886,7 @@ func _judge(delta: float) -> void:
 				all_taken = false
 				break
 		if all_taken:
-			result = "Blue takes the depot"
+			result = "%s takes the objective" % Theatre.NAMES[_side_faction(attacker)]
 			_finish_or_pause(true)
 			return
 	var blue: bool = _beaten(BLUE, delta)
@@ -894,7 +896,7 @@ func _judge(delta: float) -> void:
 	if blue and red:
 		result = "Both sides are spent"
 	else:
-		result = "Red holds the ground" if blue else "Blue holds the ground"
+		result = "%s holds the ground" % Theatre.NAMES[_side_faction(RED if blue else BLUE)]
 	_finish_or_pause(not blue and red)
 
 
@@ -910,7 +912,7 @@ func _finish_or_pause(attacker_won: bool) -> void:
 			_battle_committed = true
 			write_back_battle()
 			var summary: String = (
-				"%s | K:%d W:%d | Ammo left B:%d R:%d | Press Enter/F1 to continue"
+				"%s | K:%d W:%d | Ammo left B:%d R:%d "
 				% [
 					result,
 					killed_count[0] + killed_count[1],
@@ -965,8 +967,8 @@ func _update_objective_marker(index: int) -> void:
 	var mat: StandardMaterial3D = (
 		(_objective_markers[index].mesh as BoxMesh).material as StandardMaterial3D
 	)
-	mat.albedo_color = TINTS[objective_owner[index]]
-	mat.emission = TINTS[objective_owner[index]]
+	mat.albedo_color = faction_tint(objective_owner[index])
+	mat.emission = mat.albedo_color
 
 
 func _add_facts_label() -> void:
@@ -981,20 +983,16 @@ func _add_facts_label() -> void:
 
 
 func _update_facts() -> void:
-	var place: String = "DEPOT" if not objectives.is_empty() else "SKIRMISH"
-	var holder: String = "RED" if defender_team == RED else "BLUE"
-	var convoy: String = (
-		"CONVOY: YES" if (battle != null and battle.convoy_coming) else "CONVOY: NO"
-	)
+	var attacker: String = Theatre.NAMES[_side_faction(BLUE)]
+	var defender: String = Theatre.NAMES[_side_faction(RED)]
 	_facts_label.text = (
-		"%s (%s) | Blue %d (ammo %d, mortar %d) | Red %d | %s"
+		"%s %d (ammo %d, mortar %d)  |  %s %d"
 		% [
-			place,
-			holder,
+			attacker,
 			_fit(BLUE),
 			_supply_count(BLUE),
 			_supply_count(BLUE, true),
-			_fit(RED),
-			convoy
+			defender,
+			_fit(RED)
 		]
 	)

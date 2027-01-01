@@ -1,17 +1,1 @@
-ground 24 24
-defender red
-spawn blue 0 0 10
-spawn red 0 0 -10
-objective outerworks 1 0 4
-objective command 0 0 -5
-boundary_gap 0 12
-boundary_gap 2 12
-boundary -9 8 9 8 9 -8 -9 -8
-segment low_wall -7 4 -2 4
-segment low_wall 2 4 7 4
-segment wall -7 -4 -2 -4
-segment wall 2 -4 7 -4
-mass -6 0 -6
-mass 6 0 -6
-plinth -4 0 0
-plinth 4 0 0
+depot_shell outerworks command

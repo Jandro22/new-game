@@ -11,6 +11,7 @@ const PLANS: String = "res://.screenshots"
 func _initialize() -> void:
 	var paths: PackedStringArray = OS.get_cmdline_user_args()
 	if paths.is_empty():
+		paths.append_array(CampaignSites.LAYOUTS)
 		for file: String in DirAccess.get_files_at(FOLDER):
 			if file.get_extension() == "layout":
 				paths.append(FOLDER.path_join(file))

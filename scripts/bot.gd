@@ -54,6 +54,7 @@ var target: Node3D
 var casualty: Soldier
 ## Set once this soldier has been counted as lost.
 var counted: bool = false
+var reserve_until: float = 0.0
 
 var _field: CoverField
 var _skirmish: Skirmish
@@ -86,6 +87,12 @@ func _init(body: Soldier, skirmish: Skirmish, field: CoverField) -> void:
 
 
 func step(delta: float) -> void:
+	if reserve_until > 0.0:
+		if _skirmish.elapsed_time < reserve_until:
+			return
+		reserve_until = 0.0
+		if soldier.is_fit():
+			run_to(_skirmish.spawn_of(soldier.team))
 	if not soldier.is_fit():
 		casualty = null
 		return

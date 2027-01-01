@@ -242,17 +242,10 @@ func capture(node: int, faction: int, from_node: int = -1, expedition_troops: in
 	var base: Base = bases[node]
 	_settle(base)
 	if base.ledger != null and base.faction != -1 and base.faction != faction:
-		var fit_def: int = base.ledger.fit_count()
-		var killed_here: int = fit_def >> 1
-		defeated_killed += killed_here
-		defeated_prisoners += base.ledger.entries.size() - killed_here
 		for entry: Ledger.Entry in base.ledger.entries:
-			if entry.is_fit() and killed_here > 0:
-				entry.health_state = Ledger.HealthState.DEAD
-				entry.health = 0.0
-				killed_here -= 1
-			elif entry.is_alive():
+			if entry.is_alive():
 				entry.health_state = Ledger.HealthState.CAPTURED
+				defeated_prisoners += 1
 		base.ledger = null
 	var kept: float = SPOILS * mutations.scorched_multiplier(node)
 	for good: int in Good.size():

@@ -43,9 +43,6 @@ static func plan(on: War, continent: Continent, who: int, from: int, to: int) ->
 			made.chain.append(continent.land.point_at(trip.path[i]))
 			made.times.append(gone + trip.times[i])
 		gone += trip.seconds()
-	# End rides toward enemy bases at a staging point short of the objective.
-	if made.start_owner != who and made.start_owner != -1 and made.times.size() > 1:
-		made.progress = maxf(made.times[-1] - 240.0, 0.0)
 	return made
 
 

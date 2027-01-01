@@ -1,5 +1,7 @@
 class_name Player
 extends CharacterBody3D
+
+signal incapacitated
 ## First-person soldier. Movement rules live in MovementModel; this applies them.
 
 const RADIUS: float = 0.35
@@ -159,6 +161,7 @@ func hurt(damage: float) -> void:
 	sliding = false
 	aiming = false
 	_view.visible = false
+	incapacitated.emit()
 
 
 ## Adds incoming-fire stress to the player: subtle flinch, heavier breathing sway, wider spread.

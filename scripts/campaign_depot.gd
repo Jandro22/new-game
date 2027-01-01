@@ -3,6 +3,8 @@ extends Skirmish
 ## Full-detail presentation of the active depot encounter.
 
 var _campaign_live: bool = false
+var _guards: Array[Soldier] = []
+var _guard_owner: int = -1
 
 
 func focus_campaign(on: bool) -> void:
@@ -30,6 +32,7 @@ func remember_bot(bot: Bot) -> void:
 	entry.pose_site = battle.node
 	entry.tactics = {
 		"state": bot.state,
+		"reserve_until": bot.reserve_until,
 		"_path": bot._path,
 		"_step": bot._step,
 		"_timer": bot._timer,
@@ -85,3 +88,54 @@ func clear_shells() -> void:
 		if is_instance_valid(mesh):
 			mesh.queue_free()
 	_incoming_shells.clear()
+
+
+func show_garrison(base: War.Base, nearby: bool) -> void:
+	if not nearby or base.ledger == null or base.faction < 0:
+		clear_garrison()
+		return
+	if _guard_owner == base.faction:
+		return
+	clear_garrison()
+	_guard_owner = base.faction
+	var fit: Array[Ledger.Entry] = []
+	for entry: Ledger.Entry in base.ledger.entries:
+		if entry.is_fit():
+			fit.append(entry)
+			if fit.size() == 6:
+				break
+	for i: int in fit.size():
+		var guard: Soldier = Soldier.new()
+		guard.record = fit[i]
+		guard.tint = Theatre.COLORS[base.faction]
+		guard.armed = true
+		guard.can_go_down = true
+		guard.position = spawn_of(RED) + Vector3((i % 3 - 1) * 2.0, 0, floorf(i / 3.0) * 2.0)
+		add_child(guard)
+		_guards.append(guard)
+
+
+func clear_garrison() -> void:
+	for guard: Soldier in _guards:
+		remove_child(guard)
+		guard.queue_free()
+	_guards.clear()
+	_guard_owner = -1
+
+
+func _form_squads() -> void:
+	super()
+	var left: Dictionary = {BLUE: _att_wave_queue, RED: _def_wave_queue}
+	for team: int in [BLUE, RED]:
+		var waiting: Array = left[team]
+		for index: int in mini(waiting.size(), 8):
+			var record: Ledger.Entry = waiting[index]
+			_spawn(team, 2 + index)
+			var bot: Bot = bots[-1]
+			bot.soldier.position.z += 8.0 if team == BLUE else -8.0
+			_apply_entry(bot, record)
+			bot.reserve_until = float(
+				record.tactics.get("reserve_until", elapsed_time + 12.0 + index * 1.5)
+			)
+		# The group starts physically on the field. Losses never summon another soldier.
+		waiting.clear()

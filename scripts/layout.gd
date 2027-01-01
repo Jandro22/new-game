@@ -70,6 +70,22 @@ class Objective:
 
 static func load_file(path: String, kit: Kit) -> Layout:
 	var source: String = FileAccess.get_file_as_string(path)
+	if source.begins_with("depot_shell "):
+		var names: PackedStringArray = source.strip_edges().split(" ", false)
+		var shell: Layout = load_file("res://assets/layouts/drafts/depot.layout", kit)
+		if names.size() != 3 or shell.objectives.size() != 2:
+			shell.errors.append("depot_shell requires two objective names")
+		else:
+			for index: int in 2:
+				var previous: String = shell.objectives[index].name.to_lower()
+				var renamed: String = names[index + 1].to_lower()
+				shell.objectives[index].name = renamed
+				for team: int in 2:
+					var key: String = "%s %d" % [previous, team]
+					if shell.routes.has(key):
+						shell.routes["%s %d" % [renamed, team]] = shell.routes[key]
+						shell.routes.erase(key)
+		return shell
 	if source.is_empty() and FileAccess.file_exists(path.get_basename() + ".blueprint"):
 		var blueprint: String = FileAccess.get_file_as_string(path.get_basename() + ".blueprint")
 		if SpaceBlueprint.is_space_blueprint(blueprint):

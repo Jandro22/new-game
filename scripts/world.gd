@@ -12,8 +12,11 @@ const SAVE_PATH: String = "user://world-v2.save"
 var depot: CampaignDepot
 var depot_node: int
 var encounter: Battle
+var deployment: Battle
+var player_record: Ledger.Entry
 var sites: CampaignSites
 var site_node: int = -1
+var _abandoned: Array[Truck] = []
 var _site_sign: Label3D
 var _map: CampaignMap
 var _depot_at: Vector2
@@ -30,7 +33,12 @@ func _build() -> void:
 		continent = Continent.open()
 	if war == null:
 		war = War.start(SupplyNet.build(continent), 7)
+		var deployment_truck: War.Vehicle = war._nearest_idle(0, Journey.Ride.TRUCK, 0)
+		if deployment_truck != null:
+			deployment_truck.state = War.State.ABOARD
 		war.advance(BEGUN)
+		if deployment_truck != null:
+			deployment_truck.state = War.State.IDLE
 	depot_node = _choose_depot()
 	target_override = depot_node
 	_depot_at = war.net.nodes[depot_node].at
@@ -39,12 +47,14 @@ func _build() -> void:
 	shared_war = true
 	war.attacks_enabled = true
 	war.use_intel = true
+	deployment = CampaignDeployment.muster(war, depot_node)
 	for faction: int in Theatre.FACTIONS:
 		Battle.plan_front(war, faction)
-	player.weapon.spares = 6
+	_enlist_player()
 	player.no_respawn = true
+	player.incapacitated.connect(_on_player_death)
 	super()
-	_show_site(depot_node)
+	_show_site(0)
 	_map = CampaignMap.new()
 	_map.war = war
 	_map.destination_requested.connect(_route_to)
@@ -151,9 +161,95 @@ func _recentre() -> void:
 	pass
 
 
-func _spawn_squad_riders() -> void:
-	# Roster members appear only in their active encounter.
-	pass
+func _enlist_player() -> void:
+	player_record = Ledger.Entry.new()
+	war._register_soldier(player_record)
+	player.weapon = player_record.weapon
+
+
+func _spawn_squad_riders(saved_ids: PackedInt64Array = PackedInt64Array()) -> void:
+	if deployment == null or (saved_ids.is_empty() and deployment.phase != Battle.Phase.APPROACH):
+		return
+	for entry: Ledger.Entry in deployment.attacker_ledger.entries:
+		if _riders.size() >= 6:
+			break
+		if not entry.is_fit() or (not saved_ids.is_empty() and entry.id not in saved_ids):
+			continue
+		var slot: int = _riders.size()
+		var rider: Soldier = Soldier.new()
+		rider.record = entry
+		rider.tint = Theatre.COLORS[0]
+		rider.armed = true
+		rider.can_go_down = true
+		rider.position = Vector3(
+			-0.65 if slot % 2 == 0 else 0.65, 1.05, 2.7 - floorf(slot / 2.0) * 1.22
+		)
+		rider.rotation.y = PI * 0.5 if slot % 2 == 0 else -PI * 0.5
+		rider.set_motion(0.85, 0.0, 0.0)
+		truck.add_child(rider)
+		_riders.append(rider)
+
+
+func _dismount_squad() -> void:
+	for index: int in _riders.size():
+		var rider: Soldier = _riders[index]
+		var entry: Ledger.Entry = rider.record
+		var out: Vector3 = truck.to_global(
+			Vector3(3.0 + (index % 2) * 1.5, 0.0, 2.0 + floorf(index / 2.0))
+		)
+		var ray: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(
+			out + Vector3.UP * 2.0, out - Vector3.UP * 2.0, 1, [truck.get_rid(), player.get_rid()]
+		)
+		var hit: Dictionary = get_world_3d().direct_space_state.intersect_ray(ray)
+		if not hit.is_empty() and deployment != null:
+			entry.position = hit["position"]
+			entry.facing = truck.rotation.y + PI
+			entry.pose_site = deployment.node
+			entry.has_pose = true
+		truck.remove_child(rider)
+		rider.queue_free()
+	_riders.clear()
+
+
+func _on_player_death() -> void:
+	player_record.health = 0.0
+	player_record.health_state = Ledger.HealthState.DEAD
+	hud.say("Soldier lost. F3 deploys a replacement at the landing zone.", 3600.0)
+
+
+func _redeploy() -> void:
+	if player.is_alive() or _asleep:
+		return
+	var target: int = _choose_depot()
+	var replacement: Passage = Passage.plan(war, continent, 0, 0, target)
+	if replacement == null:
+		hud.say("No open road deployment from Blue's landing zone.", 5.0)
+		return
+	if encounter != null:
+		_release_encounter(true)
+	for rider: Soldier in _riders:
+		rider.queue_free()
+	_riders.clear()
+	truck.hand_brake = true
+	truck.throttle = 0.0
+	_abandoned.append(truck)
+	player.stand_up(player.position)
+	truck = Truck.new()
+	truck.passengers = Truck.SEATS
+	truck.freeze = true
+	add_child(truck)
+	passage = replacement
+	deployment = CampaignDeployment.muster(war, target)
+	_parking = false
+	_dismounted = false
+	_parked_for = 0.0
+	_go_to_passage()
+	player.spawn_point = truck.position
+	_enlist_player()
+	player.revive()
+	_take_seat(1)
+	_spawn_squad_riders()
+	hud.say("Replacement assigned. The truck departs from the landing zone.", 6.0)
 
 
 func _spawn_roadside_detail() -> void:
@@ -178,6 +274,7 @@ func _process(_delta: float) -> void:
 func _physics_process(delta: float) -> void:
 	if _asleep:
 		return
+	player_record.health = player.health
 	war.advance(war.now + delta)
 	if _settled:
 		if seat == 0:
@@ -208,6 +305,7 @@ func _drive_to_staging(delta: float) -> void:
 	if _parked_for >= PARK_SETTLE:
 		if seat < 0 or _try_dismount():
 			_dismounted = true
+			_dismount_squad()
 			passage.progress = passage.times[-1]
 			hud.say("Truck parked outside the depot. Approach on foot.", 8.0)
 
@@ -259,6 +357,8 @@ func _sleep(seconds: float) -> void:
 			return
 		_release_encounter(true)
 	await super(seconds)
+	if passage.has_arrived() and seat >= 0:
+		_parking = true
 
 
 func _update_encounter() -> void:
@@ -277,14 +377,21 @@ func _update_encounter() -> void:
 			_release_encounter(true)
 	var node: int = sites.nearest(globe, SITE_RANGE)
 	if node < 0:
+		depot.clear_garrison()
 		return
 	_show_site(node)
 	var pad: Vector4 = sites.pads[node]
 	if globe.distance_to(Vector2(pad.x, pad.y)) <= LOCAL_RANGE:
 		for operation: Battle in war.operations.values():
 			if operation.node == node and operation.phase == Battle.Phase.FIGHT:
+				if operation == deployment and not _riders.is_empty():
+					continue
 				_focus_encounter(operation)
 				break
+	if encounter == null:
+		depot.show_garrison(
+			war.bases[node], globe.distance_to(Vector2(pad.x, pad.y)) <= LOCAL_RANGE
+		)
 	_update_site_sign()
 
 
@@ -298,6 +405,7 @@ func _combat_in_flight() -> bool:
 
 
 func _focus_encounter(operation: Battle) -> void:
+	depot.clear_garrison()
 	encounter = operation
 	war.local_engagement = Vector2i(operation.from_node, operation.node)
 	depot.battle = operation
@@ -340,6 +448,9 @@ func _release_encounter(remember: bool) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_F3:
+			_redeploy()
+			return
 		if event.keycode == KEY_F2:
 			_map.toggle()
 			return
@@ -357,6 +468,9 @@ func _on_site_captured(_node: int, _faction: int) -> void:
 
 
 func _route_to(node: int) -> void:
+	if not _riders.is_empty():
+		hud.say("The squad is assigned to the depot assault.", 4.0)
+		return
 	var at: Vector2 = _depot_at + Vector2(truck.position.x, truck.position.z)
 	var source: int = sites.nearest(at, 220.0)
 	if source < 0:
@@ -405,12 +519,22 @@ func save_game(path_name: String = SAVE_PATH) -> Error:
 		var values: Dictionary = shell.duplicate()
 		values.erase("mesh")
 		shells.append(values)
+	var parked: Array[Transform3D] = []
+	for vehicle: Truck in _abandoned:
+		parked.append(vehicle.transform)
+	var riders: PackedInt64Array = []
+	for rider: Soldier in _riders:
+		riders.append(rider.soldier_id())
 	var snapshot: Dictionary = (
 		WorldSave
 		. new()
 		. pack(
 			{
 				"war": war,
+				"player_id": player_record.id,
+				"deployment": deployment.id if deployment != null else -1,
+				"abandoned": parked,
+				"riders": riders,
 				"depot": depot_node,
 				"site": site_node,
 				"contact": encounter.id if encounter != null else -1,
@@ -478,6 +602,7 @@ func load_game(path_name: String = SAVE_PATH) -> Error:
 	if state["chain"].size() < 2 or state["chain"].size() != state["times"].size():
 		return ERR_INVALID_DATA
 	depot.focus_campaign(false)
+	depot.clear_garrison()
 	var restored: War = state["war"]
 	restored.net = war.net
 	war = restored
@@ -504,10 +629,31 @@ func load_game(path_name: String = SAVE_PATH) -> Error:
 	player.transform = state["player"]
 	player.velocity = state["velocity"]
 	player.health = state["health"]
-	player.weapon = state["weapon"]
+	player_record = war.soldiers.get(state.get("player_id", -1))
+	if player_record == null:
+		_enlist_player()
+		player_record.weapon = state["weapon"]
+	player.weapon = player_record.weapon
+	player.collision_layer = 1 if player.is_alive() else 0
+	deployment = war.operations.get(state.get("deployment", -1))
+	for rider: Soldier in _riders:
+		truck.remove_child(rider)
+		rider.queue_free()
+	_riders.clear()
+	for vehicle: Truck in _abandoned:
+		vehicle.queue_free()
+	_abandoned.clear()
+	for placement: Transform3D in state.get("abandoned", []):
+		var parked: Truck = Truck.new()
+		parked.transform = placement
+		parked.freeze = true
+		add_child(parked)
+		_abandoned.append(parked)
 	seat = state["seat"]
 	_parking = state["parking"]
 	_parked_for = state["parked_for"]
+	if not _dismounted:
+		_spawn_squad_riders(state.get("riders", PackedInt64Array()))
 	_dismounted = state["dismounted"]
 	if seat >= 0:
 		_take_seat(seat)

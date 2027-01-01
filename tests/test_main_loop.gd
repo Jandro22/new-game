@@ -11,6 +11,9 @@ func test_depot_and_truck_share_player_clock_and_roster() -> void:
 	var player: Player = world.player
 	var truck: Truck = world.truck
 	var war: War = world.war
+	assert_float(world.passage.progress).is_equal(0.0)
+	assert_int(world._riders.size()).is_greater(0)
+	assert_object(world.deployment).is_not_null()
 	var before: float = war.now
 	await get_tree().physics_frame
 	await get_tree().physics_frame
@@ -48,6 +51,19 @@ func test_depot_and_truck_share_player_clock_and_roster() -> void:
 	assert_int(war.battles).is_greater(battles)
 	assert_object(world.player).is_same(player)
 	assert_object(world.truck).is_same(truck)
+
+
+func test_capture_takes_surviving_defenders_prisoner() -> void:
+	var war: War = War.start(SupplyNet.build(Continent.open()))
+	var base: War.Base = war.bases[1]
+	var entry: Ledger.Entry = base.ledger.entries[0]
+	entry.health = 55.0
+	entry.health_state = Ledger.HealthState.DOWN
+	war.capture(1, 0)
+	assert_int(entry.health_state).is_equal(Ledger.HealthState.CAPTURED)
+	assert_float(entry.health).is_equal(55.0)
+	assert_object(war.soldiers[entry.id]).is_same(entry)
+	assert_int(war.defeated_killed).is_equal(0)
 
 
 func test_save_load_restores_world_and_shared_soldier_references() -> void:

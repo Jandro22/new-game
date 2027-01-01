@@ -1,16 +1,1 @@
-ground 32 32
-defender red
-spawn blue 0 0 13
-spawn red 0 0 -13
-objective apron 5 0 3
-objective control -5 0 -6
-segment low_wall -13 8 -6 8
-segment low_wall 6 -8 13 -8
-segment wall 6 5 12 5
-segment wall 12 5 12 10
-segment wall -12 -4 -6 -4
-segment wall -12 -4 -12 -10
-plate container 9 0 7 3 0.65 90
-plate stack -9 0 -7 3 0.65 0
-crates 4 0 3
-crates -4 0 -2
+depot_shell apron control
