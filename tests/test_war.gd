@@ -49,7 +49,9 @@ func test_capture_conserves_ledger_soldiers_and_landing_is_capped() -> void:
 	# Transfer from faction 0's landing base into node 3: no fresh soldiers created.
 	var def_count: int = war.bases[3].ledger.entries.size()
 	war.capture(3, Faction.Id.BLUE, 0)
-	assert_int(war.total_ledger_soldiers()).is_equal(with_defender - def_count)
+	var accounted: int = war.total_ledger_soldiers() + war.defeated_killed + war.defeated_prisoners
+	assert_int(accounted).is_equal(with_defender)
+	assert_int(war.defeated_killed + war.defeated_prisoners).is_equal(def_count)
 	# Landing zone stock is finite and capped.
 	var lz_troops_before: float = war.bases[0].stock[War.Good.TROOPS]
 	var drawn: PackedFloat64Array = war._load_for(0, PackedFloat64Array([1e6, 0.0, 0.0, 0.0]), INF)

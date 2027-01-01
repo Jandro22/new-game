@@ -59,8 +59,9 @@ const SEA_EXPEDITIONS: int = 5
 const BEACH: float = 4.0
 ## When planning who supplies whom, a tonne of fuel burnt for each delivered counts as this long.
 const FUEL_WEIGHT: float = 100.0 * HOUR
-## Finite production rate at landing zones (tonnes/second) so supply never comes from nothing.
-const LANDING_RATE: Array[float] = [0.008, 0.025, 0.02, 0.006]
+## Finite production rate at landing zones (tonnes/second) and finite storage caps.
+const LANDING_RATE: Array[float] = [0.025, 0.08, 0.06, 0.02]
+const LANDING_CAP: Array[float] = [1400.0, 5000.0, 3000.0, 1000.0]
 
 
 class Base:
@@ -77,6 +78,8 @@ class Base:
 	var lead: float = 0.0
 	var ordering: bool = false
 	var as_of: float = 0.0
+	var landing_as_of: float = 0.0
+	var is_lz: bool = false
 	## Seconds spent without food, ammunition or fuel.
 	var starved: float = 0.0
 	## By mode: vehicles being handled, and those waiting for a bay.
@@ -120,6 +123,9 @@ var use_intel: bool = false
 var intel: Array[Intel] = []
 var mutations: MapMutation = MapMutation.new()
 var battles: int = 0
+## Displaced defenders accounted for on capture (never vanished).
+var defeated_prisoners: int = 0
+var defeated_killed: int = 0
 ## By faction.
 var delivered: Array[PackedFloat64Array] = []
 var burnt: PackedFloat64Array = PackedFloat64Array()
@@ -144,7 +150,8 @@ static func start(on: SupplyNet, seed_value: int = 1) -> War:
 		war.bases.append(Base.new())
 	for faction: int in Theatre.FACTIONS:
 		war.bases[faction].faction = faction
-		war.bases[faction].stock = PackedFloat64Array([600.0, 2000.0, 1500.0, 500.0])
+		war.bases[faction].is_lz = true
+		war.bases[faction].stock = PackedFloat64Array(LANDING_CAP)
 		war.bases[faction].ledger = Ledger.create(GARRISON[0] / 20, seed_value + faction * 31, 7)
 		war.intel.append(Intel.new())
 		war.delivered.append(PackedFloat64Array([0.0, 0.0, 0.0, 0.0]))
@@ -188,9 +195,16 @@ func advance(until: float) -> void:
 
 
 ## Hands a base to a faction, moving surviving attackers in when `from_node` is provided.
-func capture(node: int, faction: int, from_node: int = -1) -> void:
+## Defenders are accounted for as killed or prisoners, never silently vanished.
+func capture(node: int, faction: int, from_node: int = -1, expedition_troops: int = 0) -> void:
 	var base: Base = bases[node]
 	_settle(base)
+	if base.ledger != null and base.faction != -1 and base.faction != faction:
+		var fit_def: int = base.ledger.fit_count()
+		var killed_here: int = fit_def >> 1
+		defeated_killed += killed_here
+		defeated_prisoners += base.ledger.entries.size() - killed_here
+		base.ledger = null
 	var kept: float = SPOILS * mutations.scorched_multiplier(node)
 	for good: int in Good.size():
 		base.stock[good] *= 0.0 if good == Good.TROOPS else kept
@@ -200,10 +214,10 @@ func capture(node: int, faction: int, from_node: int = -1) -> void:
 		bases[from_node].ledger.transfer_fit_to(
 			base.ledger, maxi(bases[from_node].ledger.fit_count() >> 1, 1)
 		)
+	elif expedition_troops > 0:
+		base.ledger = Ledger.create(expedition_troops, int(now) + node * 17, 7)
 	elif base.ledger == null:
-		base.ledger = Ledger.create(
-			maxi(GARRISON[net.types[node] + 1] / 20, 8), int(now) + node * 17, 7
-		)
+		base.ledger = Ledger.new()
 	base.ordering = false
 	base.busy = [0, 0, 0, 0]
 	base.queue = [[], [], [], []]
@@ -249,16 +263,15 @@ func hours_left(node: int) -> float:
 	return least
 
 
-## Refills a landing zone's finite stock up to storage cap at LANDING_RATE tonnes/second.
+## Refills a landing zone's finite stock up to LANDING_CAP at LANDING_RATE tonnes/second.
 func _refill_landing(node: int) -> void:
 	var base: Base = bases[node]
-	var since: float = maxf(now - base.as_of, 0.0)
-	base.as_of = now
+	var since: float = maxf(now - base.landing_as_of, 0.0)
+	base.landing_as_of = now
 	if since <= 0.0:
 		return
 	for good: int in Good.size():
-		var cap: float = GARRISON[0] * SOLDIER * 2.0 if good == Good.TROOPS else STORAGE[0]
-		base.stock[good] = minf(base.stock[good] + LANDING_RATE[good] * since, cap)
+		base.stock[good] = minf(base.stock[good] + LANDING_RATE[good] * since, LANDING_CAP[good])
 
 
 ## Total living + downed + dead soldiers tracked across all base ledgers (conservation check).
@@ -423,7 +436,7 @@ func _set_use(node: int) -> void:
 func _settle(base: Base) -> void:
 	var since: float = now - base.as_of
 	base.as_of = now
-	if since <= 0.0 or base.faction == -1:
+	if since <= 0.0 or base.faction == -1 or base.is_lz:
 		return
 	var short: float = 0.0
 	for good: int in Good.size():
@@ -749,7 +762,8 @@ func _finish_handling(vehicle: Vehicle) -> void:
 		if base.faction != -1:
 			_divert(vehicle)
 			return
-		capture(vehicle.at, vehicle.faction)
+		var delivered_troops: int = int(round(vehicle.cargo[Good.TROOPS] / SOLDIER))
+		capture(vehicle.at, vehicle.faction, -1, delivered_troops)
 		base.busy[vehicle.mode] += 1
 	base.busy[vehicle.mode] = maxi(base.busy[vehicle.mode] - 1, 0)
 	if not base.queue[vehicle.mode].is_empty():

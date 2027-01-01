@@ -540,9 +540,11 @@ func _detonate_shell(shell: Dictionary, impact_pos: Vector3, impact_speed: float
 			)
 		var hits: float = float(res["hits"])
 		if hit_part != null and hits > 0.0 and rng.randf() < (1.0 - exp(-hits)):
-			_last_hit_by_mortar[body.get_instance_id()] = true
+			var bid: int = body.get_instance_id()
+			_last_hit_by_mortar[bid] = true
 			var push: Vector3 = (hit_part.global_position - origin).normalized() * 6.0
 			body.hurt(hit_part, float(res["damage"]), push, hit_part.global_position)
+			_last_hit_by_mortar.erase(bid)
 	if player.is_alive():
 		var p_chest: Vector3 = player.chest_marker.global_position
 		if clear_line(origin, p_chest):
