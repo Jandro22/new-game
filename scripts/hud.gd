@@ -7,8 +7,9 @@ const HELP: String = (
 	"WASD Move   Shift Sprint   Space Jump   V Vault\n"
 	+ "Ctrl / C Crouch / sprint-dive   Z Prone   Q / E Lean   Alt Free-look\n"
 	+ "H Hold to dress wound\n"
-	+ "LMB Fire   RMB Aim   R Reload / clear jam   G Grenade   4 Smoke\n"
-	+ "2 Sidearm   X Sight   [ ] Zero   N Change primary (at spawn)\n"
+	+ "LMB Fire   RMB Aim   Shift Steady (ADS)   G Grenade   4 Smoke\n"
+	+ "R Reload / clear jam   Double R Emergency   Hold R Mag check\n"
+	+ "2 Sidearm   3 Fire mode   X Sight   [ ] Zero   N Change primary (at spawn)\n"
 )
 ## Half the arc the compass strip shows, and its width in pixels.
 const COMPASS_ARC: float = deg_to_rad(75.0)
@@ -182,7 +183,6 @@ func _draw_weapon(size: Vector2) -> void:
 	var right: float = size.x - 34.0
 	var base: float = size.y - 74.0
 	var spare: String = "∞" if weapon.spares < 0 else str(weapon.spares)
-	var low: bool = weapon.ammo <= weapon.magazine_size / 4.0
 	var stopped: String = (
 		"JAMMED - R" if weapon.jammed else ("OVERHEATED" if weapon.overheated else "")
 	)
@@ -200,17 +200,13 @@ func _draw_weapon(size: Vector2) -> void:
 			HORIZONTAL_ALIGNMENT_RIGHT
 		)
 	else:
-		var color: Color = FieldInterface.ALERT if low else FieldInterface.TEXT
 		FieldInterface.write(
 			_vitals,
-			Vector2(right - 62, base),
-			"%02d" % weapon.ammo,
-			54,
-			color,
+			Vector2(right, base),
+			_player.mag_check_text if _player.mag_check_text != "" else "MAGS %s" % spare,
+			24,
+			FieldInterface.TEXT,
 			HORIZONTAL_ALIGNMENT_RIGHT
-		)
-		FieldInterface.write(
-			_vitals, Vector2(right - 52, base), "/ %s" % spare, 24, FieldInterface.MUTED
 		)
 	FieldInterface.write(
 		_vitals,
@@ -223,7 +219,9 @@ func _draw_weapon(size: Vector2) -> void:
 		FieldInterface.MUTED,
 		HORIZONTAL_ALIGNMENT_RIGHT
 	)
-	var sights: String = "%s   ZERO %dm" % [weapon.title(), int(weapon.zero_distance)]
+	var sights: String = (
+		"%s   %s   ZERO %dm" % [weapon.title(), weapon.fire_mode_name(), int(weapon.zero_distance)]
+	)
 	if _player.braced:
 		sights += "   RESTED"
 	if weapon.heat > 0.6:

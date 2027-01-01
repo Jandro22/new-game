@@ -72,8 +72,7 @@ static func _captor(bot: Bot, battle: Skirmish) -> Node3D:
 	if taker != null and bot.weapon.spares > 0:
 		for other: Bot in battle.bots:
 			if other.soldier == taker and other.weapon.kind == bot.weapon.kind:
-				other.weapon.spares += bot.weapon.spares
-				bot.weapon.spares = 0
+				bot.weapon.transfer_spares_to(other.weapon, bot.weapon.spares)
 	return best
 
 

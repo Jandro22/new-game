@@ -3,6 +3,7 @@ extends RefCounted
 ## A firearm's numbers and its firing state. Defaults describe an automatic rifle.
 
 enum Kind { RIFLE, LMG, DMR, SMG, PISTOL, LAUNCHER }
+enum FireMode { SEMI, BURST, AUTO }
 
 const NAMES: Array[String] = ["RIFLE", "LMG", "MARKSMAN", "SMG", "PISTOL", "AT LAUNCHER"]
 const ZEROES: Array[float] = [50.0, 100.0, 200.0, 300.0, 400.0, 500.0]
@@ -143,8 +144,23 @@ var optics: Array = [45.0, 24.0]
 var optic: int = 0
 
 var ammo: int = magazine_size
-## Full magazines carried beyond the one loaded, or -1 for no limit.
-var spares: int = -1
+## Finite spare magazines retain their individual round counts.
+var magazines: Array[int] = []
+## Compatibility for the campaign's magazine-based logistics; -1 means unlimited.
+var spares: int:
+	get:
+		return -1 if _unlimited else magazines.size()
+	set(value):
+		if value < 0:
+			_unlimited = true
+			magazines.clear()
+		else:
+			_unlimited = false
+			while magazines.size() < value:
+				magazines.append(magazine_size)
+			while magazines.size() > value:
+				magazines.pop_back()
+var fire_mode: FireMode = FireMode.SEMI
 var reload_left: float = 0.0
 var heat: float = 0.0
 var overheated: bool = false
@@ -154,9 +170,11 @@ var fired: int = 0
 ## Tells this gun from others of its kind, so that they do not all jam on the same round.
 var serial: int = 0
 
+var _unlimited: bool = true
 var _clearing: bool = false
 var _cooldown: float = 0.0
 var _zero: float = NAN
+var _emergency: bool = false
 
 
 static func make(which: Kind, for_bot: bool = false) -> Weapon:
@@ -176,6 +194,8 @@ func issue(which: Kind, for_bot: bool = false) -> void:
 	if for_bot:
 		rounds_per_minute = profile.get("bot_rpm", 500.0)
 	ammo = magazine_size
+	magazines.clear()
+	fire_mode = FireMode.SEMI
 	_zero = NAN
 
 
@@ -218,8 +238,17 @@ func _finish_handling() -> void:
 		_clearing = false
 		jammed = false
 		return
-	ammo = magazine_size
-	spares = maxi(spares - 1, -1) if spares != -1 else -1
+	if _unlimited:
+		ammo = magazine_size
+	else:
+		var fullest: int = magazines.find(magazines.max())
+		if fullest < 0:
+			return
+		var replacement: int = magazines.pop_at(fullest)
+		if ammo > 0 and not _emergency:
+			magazines.append(ammo)
+		ammo = replacement
+	_emergency = false
 
 
 ## Works the action to free a stoppage.
@@ -234,6 +263,48 @@ func start_reload() -> void:
 		clear_jam()
 	elif reload_left == 0.0 and ammo < magazine_size and spares != 0:
 		reload_left = reload_time
+		_emergency = false
+
+
+## Convert an in-progress tactical reload into an emergency drop.
+func emergency_reload() -> int:
+	if reload_left <= 0.0 or _clearing or _emergency:
+		return 0
+	_emergency = true
+	reload_left = maxf(reload_left - 0.5, 0.01)
+	var dropped: int = ammo
+	ammo = 0
+	return dropped
+
+
+func transfer_spares_to(other: Weapon, count: int) -> void:
+	if _unlimited or other._unlimited:
+		return
+	for i: int in mini(count, magazines.size()):
+		other.magazines.append(magazines.pop_back())
+
+
+func cycle_fire_mode() -> void:
+	if kind in [Kind.PISTOL, Kind.DMR, Kind.LAUNCHER]:
+		fire_mode = FireMode.SEMI
+	else:
+		fire_mode = (fire_mode + 1) % FireMode.size() as FireMode
+
+
+func fire_mode_name() -> String:
+	return ["SEMI", "BURST", "AUTO"][fire_mode]
+
+
+func barrel_length() -> float:
+	match kind:
+		Kind.PISTOL:
+			return 0.40
+		Kind.SMG:
+			return 0.65
+		Kind.DMR:
+			return 1.10
+		_:
+			return 0.95
 
 
 ## Nothing loaded and nothing to load.

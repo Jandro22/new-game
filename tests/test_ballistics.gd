@@ -35,3 +35,21 @@ func test_weapon_holds_its_fire_rate_and_reloads() -> void:
 	for i: int in 140:
 		weapon.tick(1.0 / 60.0, false)
 	assert_int(weapon.ammo).is_equal(weapon.magazine_size)
+
+
+func test_partial_magazine_survives_reload_and_save() -> void:
+	var weapon: Weapon = Weapon.make(Weapon.Kind.RIFLE)
+	weapon.spares = 2
+	weapon.ammo = 14
+	weapon.start_reload()
+	weapon.tick(weapon.reload_time, false)
+	assert_int(weapon.ammo).is_equal(30)
+	assert_bool(14 in weapon.magazines).is_true()
+	var saved: Dictionary = WorldSave.new().pack({"weapon": weapon})
+	var loaded: Weapon = WorldSave.new().unpack(saved)["weapon"]
+	assert_bool(14 in loaded.magazines).is_true()
+	loaded.ammo = 9
+	loaded.start_reload()
+	assert_int(loaded.emergency_reload()).is_equal(9)
+	loaded.tick(loaded.reload_left, false)
+	assert_bool(9 in loaded.magazines).is_false()

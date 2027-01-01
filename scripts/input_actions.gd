@@ -23,6 +23,7 @@ const KEYS: Dictionary[StringName, Array] = {
 	&"sleep": [KEY_T],
 	&"binoculars": [KEY_B],
 	&"sidearm": [KEY_2],
+	&"fire_selector": [KEY_3],
 	&"optic": [KEY_X],
 	&"zero_up": [KEY_BRACKETRIGHT, KEY_PAGEUP],
 	&"zero_down": [KEY_BRACKETLEFT, KEY_PAGEDOWN],

@@ -265,8 +265,7 @@ func rearm(bot: Bot) -> void:
 		elif distance < SHARE_RANGE and other.weapon.spares >= 2:
 			given = other.weapon.spares >> 1
 		if given > 0:
-			other.weapon.spares -= given
-			bot.weapon.spares += given
+			other.weapon.transfer_spares_to(bot.weapon, given)
 			return
 	if soldier.position.distance_to(_spawns[soldier.team]) < STORE_RANGE:
 		bot.weapon.spares += _draw(soldier.team, maxi(bot.weapon.max_spares - bot.weapon.spares, 0))
@@ -778,8 +777,7 @@ func _supply_player() -> void:
 			and player.position.distance_to(bot.soldier.position) < LOOT_RANGE
 		):
 			var taken: int = mini(bot.weapon.spares, most - weapon.spares)
-			bot.weapon.spares -= taken
-			weapon.spares += taken
+			bot.weapon.transfer_spares_to(weapon, taken)
 	if player.position.distance_to(_spawns[player_team]) < STORE_RANGE:
 		weapon.spares += _draw(player_team, most - weapon.spares)
 

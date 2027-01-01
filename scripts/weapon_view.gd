@@ -18,6 +18,7 @@ const SHOULDERS: Dictionary[String, Vector3] = {
 var aim_offset: Vector2 = Vector2.ZERO
 
 var _kick: float = 0.0
+var _kick_velocity: float = 0.0
 var _kick_pitch: float = 0.0
 var _kick_roll: float = 0.0
 var _look_sway: Vector2 = Vector2.ZERO
@@ -63,7 +64,10 @@ func animate(
 	speed: float,
 	grounded: bool,
 	reloading: bool = false,
-	sway_offset: Vector2 = Vector2.ZERO
+	sway_offset: Vector2 = Vector2.ZERO,
+	free_aim: Vector2 = Vector2.ZERO,
+	obstruction: float = 0.0,
+	checking: bool = false
 ) -> void:
 	# A launcher's firing hand sits over its sight, so the arms drop out of view to aim it.
 	for arm: MeshInstance3D in _arms:
@@ -87,11 +91,15 @@ func animate(
 		var step: float = clampf(stride / MovementModel.SPRINT_SPEED, 0.0, 1.0)
 		wanted = sway_offset * 0.35 + _look_sway * 0.1
 		wanted += Vector2(sin(_bob), absf(cos(_bob)) - 0.5) * step * 0.006
+	elif not aiming:
+		wanted = free_aim + sway_offset * 0.35
 	aim_offset = aim_offset.lerp(wanted, 1.0 - exp(-14.0 * delta))
 	var loose: float = 0.0 if aiming else 1.0
 	var target: Vector3 = (
 		base
 		+ reload_pos
+		+ Vector3(0.03, -0.06, 0.28) * obstruction
+		+ Vector3(-0.025, -0.06, 0.03) * float(checking)
 		+ Vector3(
 			(sin(_bob) * sway + sway_offset.x + _look_sway.x) * loose,
 			(absf(cos(_bob)) * sway + sway_offset.y + _look_sway.y) * loose,
@@ -107,11 +115,18 @@ func animate(
 	if aiming and not reloading:
 		# Only a roll about the line of sight, which leaves the sights where they are.
 		target_rot = Vector3(0.0, 0.0, _kick_roll)
+	target_rot += Vector3(-0.35, 0.1, -0.45) * obstruction
+	if checking:
+		target_rot += Vector3(-0.1, 0.0, -0.3)
 	_turn = _turn.lerp(target_rot, 1.0 - exp(-18.0 * delta))
 	var swing := Basis.from_euler(Vector3(aim_offset.y, aim_offset.x, 0.0))
 	position = swing * _hip
 	basis = swing * Basis.from_euler(_turn)
-	_kick = lerpf(_kick, 0.0, 1.0 - exp(-16.0 * delta))
+	var rate: float = 18.0
+	var spring: float = _kick_velocity + rate * _kick
+	var decay: float = exp(-rate * delta)
+	_kick = (_kick + spring * delta) * decay
+	_kick_velocity = (_kick_velocity - rate * spring * delta) * decay
 	_kick_pitch = lerpf(_kick_pitch, 0.0, 1.0 - exp(-14.0 * delta))
 	_kick_roll = lerpf(_kick_roll, 0.0, 1.0 - exp(-14.0 * delta))
 	_flash_left -= delta
@@ -130,6 +145,7 @@ func carry(kind: Weapon.Kind) -> void:
 
 func shoot() -> void:
 	_kick = 0.065
+	_kick_velocity = 0.0
 	_kick_pitch = randf_range(0.055, 0.08)
 	_kick_roll = randf_range(-0.03, 0.03)
 	_flash_left = 0.045
@@ -229,6 +245,12 @@ func add_look_sway(delta_yaw: float, delta_pitch: float) -> void:
 
 
 func play_reload() -> void:
+	_reload_sound.pitch_scale = 1.0
+	_reload_sound.play()
+
+
+func play_clack() -> void:
+	_reload_sound.pitch_scale = randf_range(1.1, 1.3)
 	_reload_sound.play()
 
 

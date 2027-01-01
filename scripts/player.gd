@@ -26,6 +26,8 @@ const LEAN_DISTANCE: float = 0.31
 const LEAN_ROLL: float = deg_to_rad(9.0)
 const FREE_LOOK_LIMIT: float = deg_to_rad(85.0)
 const DIVE_STAMINA: float = 0.28
+const HIP_DEADZONE: float = deg_to_rad(5.0)
+const RELOAD_HOLD: float = 0.45
 
 var weapon: Weapon = Loadout.arm(Weapon.Kind.RIFLE, -1)
 ## The primary drawn again on coming back.
@@ -35,6 +37,7 @@ var plate_mm: float = SoldierPart.PLATE_MM
 var helmet_mm: float = SoldierPart.HELMET_MM
 ## Rested on a bipod or on cover.
 var braced: bool = false
+var mag_check_text: String = ""
 ## Magazines carried on coming back, or -1 for no limit.
 var spare_magazines: int = -1
 var projectiles: ProjectileWorld
@@ -77,6 +80,20 @@ var _free_yaw: float = 0.0
 var _camera_offset: Vector3 = Vector3.ZERO
 var _camera_speed: Vector3 = Vector3.ZERO
 var _last_strafe: float = 0.0
+var _hip_aim: Vector2 = Vector2.ZERO
+var _barrel_pull: float = 0.0
+var _barrel_blocked: bool = false
+var _fov_punch: float = 0.0
+var _base_fov: float = HIP_FOV
+var _reload_hold: float = -1.0
+var _reload_tap_window: float = 0.0
+var _mag_check_left: float = 0.0
+var _breath_time: float = 0.0
+var _breath_exhale: float = 0.0
+var _breath_spent: bool = false
+var _steady: bool = false
+var _trigger_held: bool = false
+var _burst_left: int = 0
 var _eye: float = STAND_HEIGHT - EYE_BELOW_TOP
 var _capsule: CapsuleShape3D = CapsuleShape3D.new()
 var _collider: CollisionShape3D = CollisionShape3D.new()
@@ -131,9 +148,19 @@ func _unhandled_input(event: InputEvent) -> void:
 		var dp: float = -motion.y * MOUSE_SENSITIVITY * scale_by_zoom
 		if Input.is_action_pressed(&"free_look"):
 			_free_yaw = clampf(_free_yaw + dy, -FREE_LOOK_LIMIT, FREE_LOOK_LIMIT)
+		elif not Input.is_action_pressed(&"aim"):
+			var wanted: Vector2 = _hip_aim + Vector2(dy, dp)
+			var limited: Vector2 = wanted.clamp(
+				Vector2.ONE * -HIP_DEADZONE, Vector2.ONE * HIP_DEADZONE
+			)
+			yaw += wanted.x - limited.x
+			pitch = clampf(pitch + wanted.y - limited.y, -1.5, 1.5)
+			_hip_aim = limited
 		else:
 			yaw += dy
-		pitch = clampf(pitch + dp, -1.5, 1.5)
+			pitch = clampf(pitch + dp, -1.5, 1.5)
+		if Input.is_action_pressed(&"free_look"):
+			pitch = clampf(pitch + dp, -1.5, 1.5)
 		_view.add_look_sway(dy, dp)
 	elif event is InputEventMouseButton and event.is_pressed() and not captured:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -296,6 +323,10 @@ func _physics_process(delta: float) -> void:
 		if _down_left <= 0.0:
 			_respawn()
 		return
+	_reload_tap_window = maxf(_reload_tap_window - delta, 0.0)
+	_mag_check_left = maxf(_mag_check_left - delta, 0.0)
+	if _mag_check_left == 0.0:
+		mag_check_text = ""
 	var blood_loss: float = condition.step(delta, Input.is_action_pressed(&"bandage"))
 	if blood_loss > 0.0:
 		if blood_loss >= health:
@@ -307,6 +338,8 @@ func _physics_process(delta: float) -> void:
 		_update_markers()
 		var looking: bool = hands_free and Input.is_action_pressed(&"binoculars")
 		aiming = hands_free and not looking and Input.is_action_pressed(&"aim")
+		condition.exert(delta, false, carried_kg())
+		_update_breath(delta)
 		if hands_free and not looking:
 			_update_weapon(delta)
 		elif looking:
@@ -328,6 +361,7 @@ func _physics_process(delta: float) -> void:
 		return
 	var sprinting: bool = _wants_sprint(input) and grounded
 	condition.exert(delta, sprinting, carried_kg())
+	_update_breath(delta)
 
 	_coyote = COYOTE_TIME if grounded else maxf(_coyote - delta, 0.0)
 	_buffered_jump = maxf(_buffered_jump - delta, 0.0)
@@ -383,8 +417,10 @@ func _physics_process(delta: float) -> void:
 func _process(delta: float) -> void:
 	if not Input.is_action_pressed(&"free_look"):
 		_free_yaw = move_toward(_free_yaw, 0.0, delta * 5.0)
+	if aiming:
+		_hip_aim = _hip_aim.move_toward(Vector2.ZERO, delta * 1.5)
 	_step_camera_spring(delta)
-	var target_fov: float = weapon.optic_fov() if aiming else HIP_FOV
+	var target_fov: float = (weapon.optic_fov() - (5.0 if _steady else 0.0)) if aiming else HIP_FOV
 	if seat == null:
 		_view.visible = is_alive() and _dive_left <= 0.0
 	if seat != null and hands_free:
@@ -392,13 +428,17 @@ func _process(delta: float) -> void:
 		_view.visible = not looking and is_alive()
 		if looking:
 			target_fov = 16.0
-	_camera.fov = lerpf(_camera.fov, target_fov, 1.0 - exp(-18.0 * delta))
+	_base_fov = lerpf(_base_fov, target_fov, 1.0 - exp(-18.0 * delta))
+	_camera.fov = _base_fov + _fov_punch
+	_fov_punch = move_toward(_fov_punch, 0.0, delta * 20.0)
 	_recoil = lerpf(_recoil, 0.0, 1.0 - exp(-11.0 * delta))
 	_recoil_yaw = lerpf(_recoil_yaw, 0.0, 1.0 - exp(-11.0 * delta))
 	_suppression *= exp(-delta / 4.5)
 	_breath_t += delta * (1.2 + _suppression * 2.4)
 	_update_head(delta)
 	var sway_scale: float = (0.0025 if crouched else 0.0055) * (1.0 + _suppression * 2.2)
+	sway_scale *= (0.35 if _steady else 1.0) * (0.4 if braced else 1.0)
+	sway_scale *= 1.0 + 1.2 * clampf(_breath_exhale / 2.5, 0.0, 1.0)
 	var sway: Vector2 = Vector2(
 		sin(_breath_t * 0.9) * sway_scale, sin(_breath_t * 1.8) * sway_scale * 0.65
 	)
@@ -409,7 +449,10 @@ func _process(delta: float) -> void:
 		MovementModel.horizontal(velocity).length(),
 		is_on_floor(),
 		weapon.reload_left > 0.0,
-		sway
+		sway,
+		_hip_aim,
+		_barrel_pull,
+		_mag_check_left > 0.0
 	)
 	var body_turn: Basis = Basis(Vector3.UP, -_free_yaw)
 	_view.position = body_turn * _view.position
@@ -674,7 +717,11 @@ func _update_weapon(delta: float) -> void:
 		weapon.tick(delta, false)
 		return
 	_handle_kit()
+	var was_braced: bool = braced
 	braced = _resting()
+	if braced and not was_braced:
+		_view.play_clack()
+	_update_barrel(delta)
 	if (
 		projectiles != null
 		and condition.smokes > 0
@@ -692,18 +739,32 @@ func _update_weapon(delta: float) -> void:
 	var held: bool = Input.is_action_pressed(&"fire")
 	if not held:
 		_swallow_fire = false
-	if Input.is_action_just_pressed(&"reload") and weapon.reload_left == 0.0:
-		weapon.start_reload()
-		if weapon.reload_left > 0.0:
-			_view.play_reload()
-	if not weapon.tick(delta, held and not _swallow_fire) or projectiles == null:
+	_handle_reload(delta)
+	if held and not _trigger_held and not _swallow_fire:
+		_burst_left = 3 if weapon.fire_mode == Weapon.FireMode.BURST else 1
+	if not held and weapon.fire_mode == Weapon.FireMode.SEMI:
+		_burst_left = 0
+	_trigger_held = held
+	var trigger: bool = held if weapon.fire_mode == Weapon.FireMode.AUTO else _burst_left > 0
+	trigger = trigger and not _swallow_fire and not _barrel_blocked and _mag_check_left == 0.0
+	var fired: bool = weapon.tick(delta, trigger)
+	if not fired or projectiles == null:
 		return
+	if weapon.fire_mode != Weapon.FireMode.AUTO:
+		_burst_left = maxi(_burst_left - 1, 0)
 	var moving: float = clampf(horizontal_speed() / MovementModel.SPRINT_SPEED, 0.0, 1.0)
 	var spread: float = weapon.spread(aiming, moving, is_on_floor()) * (1.0 + _suppression * 1.8)
 	spread *= condition.unsteadiness() * (weapon.brace_bonus if braced else 1.0)
-	var held_off: Vector2 = _view.aim_offset if aiming else Vector2.ZERO
-	var aim: Basis = Basis.from_euler(
-		Vector3(pitch + _recoil + held_off.y, yaw + _recoil_yaw + held_off.x, 0.0)
+	var held_off: Vector2 = _view.aim_offset
+	var aim: Basis = (
+		Basis.from_euler(
+			Vector3(
+				pitch + _recoil + _camera_offset.y,
+				yaw + _recoil_yaw,
+				-_lean * LEAN_ROLL + _camera_offset.z
+			)
+		)
+		* Basis.from_euler(Vector3(held_off.y, held_off.x, 0.0))
 	)
 	var offset: Vector2 = Vector2.from_angle(randf() * TAU) * sqrt(randf()) * spread
 	var direction: Vector3 = (
@@ -712,18 +773,125 @@ func _update_weapon(delta: float) -> void:
 		* Vector3.FORWARD
 	)
 	projectiles.fire(eye_position(), direction * weapon.muzzle_velocity, weapon, get_rid())
-	# The view jumps and settles back: the aim the player set is never moved for them.
 	var stance_scale: float = (0.55 if crouched else 1.0) * (0.55 if aiming else 1.0)
-	stance_scale *= weapon.brace_bonus if braced else 1.0
-	_recoil += weapon.recoil_kick * stance_scale
-	_recoil_yaw += randf_range(-0.25, 0.25) * weapon.recoil_kick * stance_scale
+	stance_scale *= 0.4 if braced else 1.0
+	var kick: float = weapon.recoil_kick * stance_scale
+	pitch = clampf(pitch + kick * 0.65, -1.5, 1.5)
+	var drift: float = -0.12 if weapon.kind == Weapon.Kind.SMG else 0.12
+	yaw += kick * (drift + randf_range(-0.16, 0.16))
+	_camera_offset.y += kick * 0.35
+	_camera_offset.z += deg_to_rad(randf_range(-1.0, 1.0)) * stance_scale
+	_fov_punch = 0.8
 	_view.shoot()
+
+
+func _update_breath(delta: float) -> void:
+	_breath_exhale = maxf(_breath_exhale - delta, 0.0)
+	var held: bool = aiming and Input.is_action_pressed(&"sprint")
+	if not held:
+		if _breath_time >= 1.0:
+			_breath_exhale = maxf(_breath_exhale, minf(_breath_time, 2.5))
+		_breath_time = 0.0
+		_breath_spent = false
+	_steady = held and not _breath_spent and condition.stamina > 0.04
+	if _steady:
+		_breath_time += delta
+		condition.stamina = maxf(condition.stamina - 0.30 * delta, 0.0)
+		if _breath_time >= 4.0 or condition.stamina <= 0.04:
+			_breath_spent = true
+			_steady = false
+			_breath_time = 0.0
+			_breath_exhale = 2.5
+
+
+func _update_barrel(delta: float) -> void:
+	var origin: Vector3 = eye_position()
+	var direction: Vector3 = (
+		Basis.from_euler(Vector3(pitch, yaw, -_lean * LEAN_ROLL))
+		* Basis.from_euler(Vector3(_view.aim_offset.y, _view.aim_offset.x, 0.0))
+		* Vector3.FORWARD
+	)
+	var query := PhysicsRayQueryParameters3D.create(
+		origin, origin + direction * weapon.barrel_length(), 1 | Soldier.LIVE_LAYER, [get_rid()]
+	)
+	var hit: Dictionary = get_world_3d().direct_space_state.intersect_ray(query)
+	_barrel_blocked = not hit.is_empty()
+	var target: float = 0.0
+	if _barrel_blocked:
+		target = clampf(1.0 - origin.distance_to(hit.position) / weapon.barrel_length(), 0.15, 1.0)
+	_barrel_pull = lerpf(_barrel_pull, target, 1.0 - exp(-14.0 * delta))
+
+
+func _handle_reload(delta: float) -> void:
+	if Input.is_action_just_pressed(&"reload"):
+		if _reload_tap_window > 0.0 and weapon.reload_left > 0.0:
+			var dropped: int = weapon.emergency_reload()
+			if dropped > 0:
+				_drop_magazine(dropped)
+			_reload_hold = -1.0
+			_reload_tap_window = 0.0
+		else:
+			_reload_hold = 0.0
+	if _reload_hold < 0.0:
+		return
+	if Input.is_action_pressed(&"reload"):
+		_reload_hold += delta
+		if _reload_hold >= RELOAD_HOLD and weapon.reload_left == 0.0:
+			var fraction: float = float(weapon.ammo) / weapon.magazine_size
+			mag_check_text = (
+				"Nearly full"
+				if fraction >= 0.75
+				else ("About half" if fraction >= 0.35 else "Light")
+			)
+			_mag_check_left = 1.7
+			_reload_hold = -1.0
+			_view.play_clack()
+	elif Input.is_action_just_released(&"reload"):
+		weapon.start_reload()
+		if weapon.reload_left > 0.0:
+			_view.play_reload()
+			_reload_tap_window = 0.32
+		_reload_hold = -1.0
+
+
+func _drop_magazine(rounds: int) -> void:
+	var body := RigidBody3D.new()
+	body.mass = 0.35
+	body.collision_layer = 0
+	body.collision_mask = 1
+	body.set_meta(&"rounds", rounds)
+	body.set_meta(&"weapon_kind", weapon.kind)
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(0.04, 0.16, 0.08)
+	var collision := CollisionShape3D.new()
+	collision.shape = shape
+	body.add_child(collision)
+	var mesh := BoxMesh.new()
+	mesh.size = shape.size
+	var material := StandardMaterial3D.new()
+	material.albedo_color = Color(0.12, 0.13, 0.12)
+	material.metallic = 0.5
+	mesh.material = material
+	var visual := MeshInstance3D.new()
+	visual.mesh = mesh
+	body.add_child(visual)
+	get_tree().current_scene.add_child(body)
+	body.global_position = eye_position() + Basis(Vector3.UP, yaw).x * 0.25 - Vector3.UP * 0.4
+	body.linear_velocity = velocity + Vector3.DOWN
 
 
 ## Sidearm, sights and drawing a different primary.
 func _handle_kit() -> void:
+	if Input.is_action_just_pressed(&"fire_selector"):
+		weapon.cycle_fire_mode()
+		_burst_left = 0
+		_view.play_clack()
 	if Input.is_action_just_pressed(&"sidearm"):
 		weapon = Loadout.swap(weapon)
+		_reload_tap_window = 0.0
+		_mag_check_left = 0.0
+		mag_check_text = ""
+		_burst_left = 0
 	if Input.is_action_just_pressed(&"optic"):
 		weapon.cycle_optic()
 	if Input.is_action_just_pressed(&"zero_up"):

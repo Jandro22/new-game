@@ -20,7 +20,7 @@ func after_test() -> void:
 		Input.action_release(action)
 
 
-func test_player_sprints_then_slides() -> void:
+func test_player_sprints_then_dives() -> void:
 	assert_bool(_range.player.is_on_floor()).is_true()
 	Input.action_press(&"move_forward")
 	Input.action_press(&"sprint")
@@ -29,7 +29,10 @@ func test_player_sprints_then_slides() -> void:
 	Input.action_press(&"crouch")
 	await _frames(4)
 	assert_bool(_range.player.sliding).is_true()
-	assert_float(_range.player.horizontal_speed()).is_greater(8.0)
+	assert_bool(_range.player.prone).is_true()
+	assert_float(_range.player.horizontal_speed()).is_equal_approx(
+		MovementModel.DIVE_DISTANCE / MovementModel.DIVE_DURATION, 0.1
+	)
 
 
 func test_aimed_shot_hits_the_zeroed_target() -> void:
