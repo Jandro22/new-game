@@ -84,6 +84,14 @@ func near_miss(distance: float, energy: float) -> void:
 	_shocked = _shocked or (is_pinned() and not was_pinned)
 
 
+## Hearing a subsonic shell whistle overhead before impact. Distinct from a bullet near miss:
+## it adds modest anticipatory stress so the soldier braces or ducks without faking a close shot.
+func hear_shell(intensity: float = 0.25) -> void:
+	var added: float = (1.0 - suppression()) * clampf(intensity, 0.0, 0.5)
+	flinch += added * 0.6
+	stress += added * 0.4
+
+
 ## Someone in the squad went down. `share` is their part of it.
 func casualty(share: float) -> void:
 	lost = minf(lost + share, 1.0)

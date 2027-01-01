@@ -51,7 +51,11 @@ var pinned_time: Array[float] = [0.0, 0.0]
 var active_time: Array[float] = [0.0, 0.0]
 var elapsed_time: float = 0.0
 
+## Set true to let both squads call mortar fire during the skirmish.
+var mortars_enabled: bool = false
 var _incoming_shells: Array[Dictionary] = []
+var _mortar_cooldown: Array[float] = [14.0, 14.0]
+var _flash_meshes: Array[Dictionary] = []
 
 var _region: NavigationRegion3D = NavigationRegion3D.new()
 var _sound: AudioStreamWAV = WeaponView.make_shot()
@@ -100,6 +104,9 @@ func _physics_process(delta: float) -> void:
 			if bot.nerve.is_pinned():
 				pinned_time[t] += delta
 	_step_shells(delta)
+	_step_flashes(delta)
+	if mortars_enabled and result == "":
+		_step_mortar_calls(delta)
 	_supply_player()
 	elapsed_time += delta
 	_judge(delta)
@@ -114,7 +121,12 @@ func restart() -> void:
 	bots.clear()
 	store = [STORE, STORE]
 	_withdrawn = [0.0, 0.0]
+	for shell: Dictionary in _incoming_shells:
+		var m: MeshInstance3D = shell.get("mesh", null) as MeshInstance3D
+		if m != null and is_instance_valid(m):
+			m.queue_free()
 	_incoming_shells.clear()
+	_mortar_cooldown = [14.0, 14.0]
 	shots_fired = [0, 0]
 	casualties_count = [0, 0]
 	killed_count = [0, 0]
@@ -312,8 +324,8 @@ func shot(soldier: Soldier, muzzle: Vector3, velocity: Vector3, weapon: Weapon) 
 	sound.play()
 
 
-## Stage 3: Calls an indirect-fire shell onto `target_pos`. Subsonic mortars emit an acoustic
-## warning before impact so bots can react; supersonic howitzers arrive unannounced.
+## Stage 3: Calls an indirect-fire shell onto `target_pos` with real ballistic flight.
+## Each shell's own speed decides whether it is heard before impact.
 func call_mortar(
 	target_pos: Vector3,
 	team: int,
@@ -321,66 +333,152 @@ func call_mortar(
 	flight_distance: float = 1500.0,
 	azimuth_rad: float = 0.0
 ) -> void:
-	var warning: float = Ordnance.warning_seconds(kind, flight_distance)
-	var flight_time: float = maxf(warning + 0.5, 0.8)
-	(
-		_incoming_shells
-		. append(
-			{
-				"target": target_pos,
-				"team": team,
-				"kind": kind,
-				"distance": flight_distance,
-				"azimuth": azimuth_rad,
-				"warning": warning,
-				"warned": false,
-				"time_left": flight_time,
-			}
-		)
-	)
+	var angle: float = Ordnance.IMPACT_ANGLE[kind]
+	var speed: float = Ordnance.TERMINAL_SPEED[kind]
+	var dir_h: Vector3 = Vector3(cos(azimuth_rad), 0.0, sin(azimuth_rad)).normalized()
+	var height: float = 65.0 if kind == Ordnance.Kind.MORTAR_81 else 45.0
+	var launch_pos: Vector3 = target_pos - dir_h * (height / tan(angle)) + Vector3.UP * height
+	var velocity: Vector3 = (dir_h * cos(angle) + Vector3.DOWN * sin(angle)).normalized() * speed
+	var mesh: MeshInstance3D = MeshInstance3D.new()
+	var sphere: SphereMesh = SphereMesh.new()
+	sphere.radius = 0.16
+	sphere.height = 0.36
+	mesh.mesh = sphere
+	mesh.position = launch_pos
+	add_child(mesh)
+	var shell_data: Dictionary = {
+		"pos": launch_pos,
+		"vel": velocity,
+		"target": target_pos,
+		"team": team,
+		"kind": kind,
+		"distance": flight_distance,
+		"azimuth": azimuth_rad,
+		"warned": false,
+		"mesh": mesh,
+	}
+	_incoming_shells.append(shell_data)
+
+
+func _step_mortar_calls(delta: float) -> void:
+	for team: int in 2:
+		_mortar_cooldown[team] -= delta
+		if _mortar_cooldown[team] > 0.0:
+			continue
+		_mortar_cooldown[team] = rng.randf_range(16.0, 24.0)
+		var target_pos: Vector3 = _pick_mortar_target(team)
+		if target_pos != Vector3.INF:
+			call_mortar(target_pos, team, Ordnance.Kind.MORTAR_81, 1500.0, rng.randf() * TAU)
+
+
+func _pick_mortar_target(team: int) -> Vector3:
+	for bot: Bot in bots:
+		if bot.soldier.team != team and bot.soldier.is_fit():
+			return bot.soldier.position
+	return Vector3.INF
 
 
 func _step_shells(delta: float) -> void:
 	var kept: Array[Dictionary] = []
 	for shell: Dictionary in _incoming_shells:
-		shell["time_left"] = float(shell["time_left"]) - delta
+		var kind: Ordnance.Kind = shell["kind"]
+		var pos: Vector3 = shell["pos"]
+		var vel: Vector3 = shell["vel"]
 		var target_pos: Vector3 = shell["target"]
-		var need_warn: bool = (
-			not bool(shell["warned"])
-			and float(shell["warning"]) > 0.0
-			and float(shell["time_left"]) <= float(shell["warning"])
-		)
-		if need_warn:
+		var next: Array[Vector3] = Ballistics.advance(pos, vel, Ordnance.SHELL_DRAG[kind], delta)
+		pos = next[0]
+		vel = next[1]
+		shell["pos"] = pos
+		shell["vel"] = vel
+		var mesh: MeshInstance3D = shell.get("mesh", null) as MeshInstance3D
+		if mesh != null and is_instance_valid(mesh):
+			mesh.position = pos
+		var dist_left: float = pos.distance_to(target_pos)
+		var warning: float = Ordnance.warning_for_speed(vel.length(), dist_left)
+		if not bool(shell["warned"]) and warning > 0.05 and dist_left < 80.0:
 			shell["warned"] = true
 			for bot: Bot in bots:
 				if bot.soldier.is_fit() and bot.soldier.position.distance_to(target_pos) < 25.0:
-					bot.nerve.near_miss(1.5, Nerve.ROUND_ENERGY * 0.5)
-		if float(shell["time_left"]) <= 0.0:
-			_detonate_shell(shell)
+					bot.nerve.hear_shell(0.25)
+		if pos.y <= target_pos.y:
+			if mesh != null and is_instance_valid(mesh):
+				mesh.queue_free()
+			_detonate_shell(shell, vel.length())
 		else:
 			kept.append(shell)
 	_incoming_shells = kept
 
 
-func _detonate_shell(shell: Dictionary) -> void:
+func _spawn_flash(at: Vector3) -> void:
+	var flash: MeshInstance3D = MeshInstance3D.new()
+	var sphere: SphereMesh = SphereMesh.new()
+	sphere.radius = 1.6
+	sphere.height = 3.2
+	var mat: StandardMaterial3D = StandardMaterial3D.new()
+	mat.albedo_color = Color(1.0, 0.55, 0.15, 0.85)
+	mat.emission_enabled = true
+	mat.emission = Color(1.0, 0.45, 0.1)
+	sphere.material = mat
+	flash.mesh = sphere
+	flash.position = at + Vector3.UP * 0.6
+	add_child(flash)
+	_flash_meshes.append({"node": flash, "life": 0.25})
+
+
+func _step_flashes(delta: float) -> void:
+	var kept: Array[Dictionary] = []
+	for item: Dictionary in _flash_meshes:
+		var node: MeshInstance3D = item["node"]
+		var life: float = float(item["life"]) - delta
+		if life <= 0.0:
+			if is_instance_valid(node):
+				node.queue_free()
+		else:
+			item["life"] = life
+			var scale_val: float = 1.0 + (0.25 - life) * 5.0
+			node.scale = Vector3.ONE * scale_val
+			kept.append(item)
+	_flash_meshes = kept
+
+
+func _detonate_shell(shell: Dictionary, impact_speed: float) -> void:
 	var burst_pos: Vector3 = shell["target"]
 	var kind: Ordnance.Kind = shell["kind"]
 	var flight_distance: float = shell["distance"]
 	var azimuth: float = shell["azimuth"]
 	var origin: Vector3 = burst_pos + Vector3.UP * Ordnance.BURST_HEIGHT
+	_spawn_flash(burst_pos)
 	for bot: Bot in bots:
 		if not bot.soldier.is_alive():
 			continue
 		var body: Soldier = bot.soldier
+		var head: SoldierPart = body.part("Head")
 		var chest: SoldierPart = body.part("Chest")
+		var legs: SoldierPart = body.part("Hips")
+		var los_head: bool = clear_line(origin, head.global_position)
+		var los_chest: bool = clear_line(origin, chest.global_position)
+		var los_legs: bool = clear_line(origin, legs.global_position)
 		var posture: Ordnance.Posture = Ordnance.Posture.STANDING
-		if body.down:
+		if body.down or bot.state == Bot.State.HIDE:
 			posture = Ordnance.Posture.PRONE
-		elif bot.state == Bot.State.HIDE:
-			posture = Ordnance.Posture.PRONE
-		var los: bool = clear_line(origin, chest.global_position)
+		elif los_head and not los_chest:
+			posture = Ordnance.Posture.TRENCH
+		var hit_part: SoldierPart = null
+		if los_chest:
+			hit_part = chest
+		elif los_legs:
+			hit_part = legs
+		elif los_head:
+			hit_part = head
 		var res: Dictionary = Ordnance.evaluate_hit(
-			kind, burst_pos, body.position, posture, los, flight_distance, azimuth
+			kind,
+			burst_pos,
+			body.position,
+			posture,
+			hit_part != null,
+			flight_distance,
+			azimuth,
+			impact_speed
 		)
 		var dist: float = body.position.distance_to(origin)
 		if float(res["suppression_energy"]) > 0.0:
@@ -388,9 +486,25 @@ func _detonate_shell(shell: Dictionary) -> void:
 				minf(dist * 0.15, Nerve.RADIUS - 0.1), float(res["suppression_energy"])
 			)
 		var hits: float = float(res["hits"])
-		if hits > 0.0 and rng.randf() < (1.0 - exp(-hits)):
-			var push: Vector3 = (chest.global_position - origin).normalized() * 6.0
-			body.hurt(chest, float(res["damage"]), push, chest.global_position)
+		if hit_part != null and hits > 0.0 and rng.randf() < (1.0 - exp(-hits)):
+			var push: Vector3 = (hit_part.global_position - origin).normalized() * 6.0
+			body.hurt(hit_part, float(res["damage"]), push, hit_part.global_position)
+	if player.is_alive():
+		var p_chest: Vector3 = player.chest_marker.global_position
+		if clear_line(origin, p_chest):
+			var p_res: Dictionary = Ordnance.evaluate_hit(
+				kind,
+				burst_pos,
+				player.position,
+				Ordnance.Posture.STANDING,
+				true,
+				flight_distance,
+				azimuth,
+				impact_speed
+			)
+			var p_hits: float = float(p_res["hits"])
+			if p_hits > 0.0 and rng.randf() < (1.0 - exp(-p_hits)):
+				player.hurt(float(p_res["damage"]))
 	shell_burst.emit(burst_pos, kind)
 
 

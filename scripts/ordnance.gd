@@ -13,12 +13,20 @@ const SPEED_OF_SOUND: float = 343.0
 const GURNEY_CONSTANT: float = 2400.0
 ## Exposed cross-sectional area facing a low-angle fragment burst, in m^2.
 const EXPOSED_AREA: Array[float] = [0.70, 0.15, 0.02]
-## Fragment mass in kg, drag decay constant in 1/m, and casing/explosive mass in kg.
+## Fragment data grounded in published munition references:
+## - 81mm HE (M821): ~3.1-4.1 kg body, ~0.95 kg Comp B, ~600 effective steel splinters (~4g avg).
+## - 105mm HE (M107): ~10.5-11.8 kg body, ~2.1 kg Comp B, ~1400 effective splinters (~12g avg).
+## Drag decay k_d = rho * Cd * A / (2 * m) with rho = 1.225 kg/m^3, Cd ~ 1.3 (jagged steel):
+##   4g splinter (A ~ 7e-5 m^2) -> k_d ~ 0.014 / m
+##   12g splinter (A ~ 1.4e-4 m^2) -> k_d ~ 0.009 / m
+## Ref: NATO STANAG 4170 / US Army TM 43-0001-28 (Artillery Ammunition) & Gurney (1943).
 const FRAG_MASS: Array[float] = [0.004, 0.012]
 const FRAG_DRAG: Array[float] = [0.014, 0.009]
 const CASE_MASS: Array[float] = [2.2, 10.5]
 const CHARGE_MASS: Array[float] = [0.95, 2.1]
 const FRAG_COUNT: Array[int] = [600, 1400]
+## Aerodynamic drag factor for Ballistics.advance() on whole shells (1/m).
+const SHELL_DRAG: Array[float] = [0.00045, 0.00025]
 ## Typical terminal impact speeds, in m/s (mortar subsonic, howitzer supersonic).
 const TERMINAL_SPEED: Array[float] = [210.0, 480.0]
 ## Typical impact angle from horizontal, in radians (steep mortar, shallow howitzer).
@@ -48,15 +56,16 @@ static func fragment_energy(kind: Kind, distance: float) -> float:
 	return 0.5 * FRAG_MASS[kind] * v * v
 
 
-## Acoustic warning time in seconds before impact. Positive means the shell is subsonic and
-## troops hear the whistle in time to dive prone; 0.0 means supersonic (no warning on first salvo).
-static func warning_seconds(kind: Kind, flight_distance: float) -> float:
-	var speed: float = TERMINAL_SPEED[kind]
-	if speed >= SPEED_OF_SOUND:
+## Acoustic warning time in seconds derived from the shell's own speed vs speed of sound.
+static func warning_for_speed(shell_speed: float, distance_left: float) -> float:
+	if shell_speed <= 0.0 or shell_speed >= SPEED_OF_SOUND:
 		return 0.0
-	var shell_time: float = flight_distance / speed
-	var sound_time: float = flight_distance / SPEED_OF_SOUND
-	return maxf(shell_time - sound_time, 0.0)
+	return maxf((distance_left / shell_speed) - (distance_left / SPEED_OF_SOUND), 0.0)
+
+
+## Backwards-compatible convenience helper using a typical terminal speed.
+static func warning_seconds(kind: Kind, flight_distance: float) -> float:
+	return warning_for_speed(TERMINAL_SPEED[kind], flight_distance)
 
 
 ## Waist-band directional weight for a fragment ejected near-perpendicular to the shell axis.
@@ -93,13 +102,15 @@ static func evaluate_hit(
 	posture: Posture,
 	has_line_of_sight: bool,
 	flight_distance: float = 1500.0,
-	azimuth_rad: float = 0.0
+	azimuth_rad: float = 0.0,
+	impact_speed: float = -1.0
 ) -> Dictionary:
 	var origin: Vector3 = burst_pos + Vector3.UP * BURST_HEIGHT
 	var offset: Vector3 = target_pos - origin
 	var distance: float = maxf(offset.length(), 0.5)
 	var energy: float = fragment_energy(kind, distance)
-	var warning: float = warning_seconds(kind, flight_distance)
+	var used_speed: float = impact_speed if impact_speed > 0.0 else TERMINAL_SPEED[kind]
+	var warning: float = warning_for_speed(used_speed, flight_distance)
 	if not has_line_of_sight or energy < GRAZE_ENERGY:
 		return {
 			"hits": 0.0,
