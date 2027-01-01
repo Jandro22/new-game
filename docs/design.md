@@ -112,13 +112,24 @@ events. Proposed, in order of what depends on what:
 
 ## Battles
 **Decided:** where the player is, battles are settled bullet by bullet. No formula decides a hit or a death there.
+**Decided:** realism is the aim.
 
-Proposed around that:
-- Far from the player, Lanchester-style formulas with frontage, supply and breaking points stand in for the
-  bullets. Their fire rates and cover values are measured from bot fights run without graphics.
-- Each soldier's record carries over both ways. Nothing is rolled again: the dead stay dead.
-- Everything that can shoot at the player is simulated in full.
-- Bots still need suppression, morale, wounds, carried ammunition and cover that bullets can go through.
+Proposed to meet it:
+- Bullets keep real lethality. Fights are slow because soldiers behave like people: suppression, fear, and
+  uneven willingness to fire. Lulls come out of that and are not scripted.
+- Each soldier's nerve is part of their record. A few fight hard, most follow, some barely fire.
+- Mortars, artillery and drones are part of the first battle model, since fragments did most of the killing in
+  modern wars.
+- A side gives up through morale (losses, how fast, supply, encirclement, leaders), with chance, not at a fixed
+  share of losses.
+- Far from the player, Lanchester-style formulas stand in, fitted to bot fights run without graphics.
+- The bot fights must land near history: weapons about a tenth as effective as on a firing range, and a few
+  percent losses a day in ordinary fighting (more in an assault).
+- Nothing is rolled again when a battle moves between the two. Everything that can shoot the player is simulated
+  in full.
+
+Sources, read only as search summaries: D. Rowland, *The Stress of Battle*; Dupuy Institute on casualty rates
+and breakpoints.
 
 ## Technical direction (proposed)
 - **Layered simulation.** Only the area around the player is fully simulated (physics, per-soldier AI). Farther out, squads are simplified. The rest of the front is a strategic simulation with no scene nodes. Fighters move between layers without visible popping.
