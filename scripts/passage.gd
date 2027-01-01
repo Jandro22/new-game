@@ -18,6 +18,8 @@ const GLANCE: float = 300.0
 var war: War
 var faction: int
 var target: int
+## Owner of `target` when the ride began; BASE_LOST wakes only when ownership changes.
+var start_owner: int = -1
 ## Every grid point on the road, and the usual seconds from the start to each.
 var chain: PackedInt32Array = PackedInt32Array()
 var times: PackedFloat32Array = PackedFloat32Array()
@@ -34,12 +36,16 @@ static func plan(on: War, continent: Continent, who: int, from: int, to: int) ->
 	made.war = on
 	made.faction = who
 	made.target = to
+	made.start_owner = on.bases[to].faction
 	var gone: float = 0.0
 	for trip: SupplyNet.Trip in trips:
 		for i: int in range(0 if made.chain.is_empty() else 1, trip.path.size()):
 			made.chain.append(continent.land.point_at(trip.path[i]))
 			made.times.append(gone + trip.times[i])
 		gone += trip.seconds()
+	# End rides toward enemy bases at a staging point short of the objective.
+	if made.start_owner != who and made.start_owner != -1 and made.times.size() > 1:
+		made.progress = maxf(made.times[-1] - 240.0, 0.0)
 	return made
 
 
@@ -71,8 +77,7 @@ func sleep(seconds: float) -> Wake:
 		if seconds_left() < 1.0:
 			progress = times[-1]
 			return Wake.ARRIVED
-		var holder: int = war.bases[target].faction
-		if holder != faction and holder != -1:
+		if war.bases[target].faction != start_owner:
 			return Wake.BASE_LOST
 		if war.route(faction, Journey.Ride.TRUCK, faction, target).is_empty():
 			return Wake.ROAD_CLOSED

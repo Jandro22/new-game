@@ -50,6 +50,8 @@ func _build() -> void:
 	add_child(hud)
 	player.ready.connect(_take_seat.bind(seat), CONNECT_ONE_SHOT)
 	_go_to_passage()
+	_spawn_squad_riders()
+	_spawn_roadside_detail()
 
 
 func _build_environment() -> void:
@@ -57,10 +59,96 @@ func _build_environment() -> void:
 	var world: WorldEnvironment = get_node("World")
 	world.environment.ssao_enabled = false
 	world.environment.fog_enabled = true
-	world.environment.fog_light_color = Color(0.66, 0.72, 0.78)
-	world.environment.fog_density = 0.00025
-	world.environment.fog_sky_affect = 0.2
-	(get_node("Sun") as DirectionalLight3D).directional_shadow_max_distance = 220.0
+	world.environment.fog_light_color = Color(0.84, 0.80, 0.72)
+	world.environment.fog_density = 0.00009
+	world.environment.fog_sky_affect = 0.12
+	var sun: DirectionalLight3D = get_node("Sun") as DirectionalLight3D
+	sun.light_color = Color(1.0, 0.93, 0.80)
+	sun.light_energy = 1.35
+	sun.directional_shadow_max_distance = 220.0
+
+
+## Spawns real soldiers from the attacker ledger into the truck bed seats.
+func _spawn_squad_riders() -> void:
+	var ledger: Ledger = war.bases[0].ledger
+	if ledger == null:
+		return
+	var riders: int = 0
+	for entry: Ledger.Entry in ledger.entries:
+		if not entry.is_fit() or riders >= 6:
+			continue
+		var s: Soldier = Soldier.new()
+		s.team = 0
+		s.tint = Color(0.18, 0.32, 0.62)
+		s.armed = true
+		var side: float = -0.68 if (riders % 2) == 0 else 0.68
+		var row: float = -0.3 - float(riders / 2) * 1.15
+		s.position = Vector3(side, 1.05, row)
+		s.rotation.y = PI * 0.5 if side < 0.0 else -PI * 0.5
+		s.set_motion(0.85, 0.0, 0.0)
+		truck.add_child(s)
+		riders += 1
+
+
+## Adds simple warm-lit roadside trees, rocks, grass patches, and staging sheds near the route.
+func _spawn_roadside_detail() -> void:
+	var group: Node3D = Node3D.new()
+	group.name = "RoadsideDetail"
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = 42
+	var rock_mat: StandardMaterial3D = _mat(Color(0.46, 0.44, 0.40))
+	var trunk_mat: StandardMaterial3D = _mat(Color(0.32, 0.22, 0.14))
+	var leaf_mat: StandardMaterial3D = _mat(Color(0.24, 0.38, 0.19))
+	var grass_mat: StandardMaterial3D = _mat(Color(0.33, 0.45, 0.21))
+	var shed_mat: StandardMaterial3D = _mat(Color(0.58, 0.55, 0.48))
+	var origin: Vector3 = truck.position
+	for i: int in 28:
+		var side: float = -1.0 if (i % 2) == 0 else 1.0
+		var along: float = float(i) * 12.0 - 40.0
+		var lateral: float = side * rng.randf_range(9.0, 34.0)
+		var pos: Vector3 = origin + Vector3(lateral, 0.0, -along)
+		if i % 3 == 0:
+			var trunk: MeshInstance3D = _box_mesh(Vector3(0.4, 3.2, 0.4), trunk_mat)
+			trunk.position = pos + Vector3(0.0, 1.6, 0.0)
+			group.add_child(trunk)
+			var crown: MeshInstance3D = _box_mesh(Vector3(2.8, 3.0, 2.8), leaf_mat)
+			crown.position = pos + Vector3(0.0, 4.2, 0.0)
+			group.add_child(crown)
+		elif i % 3 == 1:
+			var rock: MeshInstance3D = _box_mesh(
+				Vector3(
+					rng.randf_range(1.2, 2.8), rng.randf_range(0.6, 1.4), rng.randf_range(1.0, 2.4)
+				),
+				rock_mat
+			)
+			rock.position = pos + Vector3(0.0, 0.4, 0.0)
+			group.add_child(rock)
+		else:
+			var grass: MeshInstance3D = _box_mesh(Vector3(3.2, 0.25, 3.2), grass_mat)
+			grass.position = pos + Vector3(0.0, 0.12, 0.0)
+			group.add_child(grass)
+	# Two small staging sheds near departure/arrival.
+	for j: int in 2:
+		var shed: MeshInstance3D = _box_mesh(Vector3(6.0, 3.4, 4.2), shed_mat)
+		shed.position = origin + Vector3(-13.0 if j == 0 else 13.0, 1.7, -22.0 - float(j) * 36.0)
+		group.add_child(shed)
+	add_child(group)
+
+
+static func _mat(color: Color) -> StandardMaterial3D:
+	var m: StandardMaterial3D = StandardMaterial3D.new()
+	m.albedo_color = color
+	m.roughness = 0.85
+	return m
+
+
+static func _box_mesh(size: Vector3, mat: StandardMaterial3D) -> MeshInstance3D:
+	var mesh: BoxMesh = BoxMesh.new()
+	mesh.size = size
+	mesh.material = mat
+	var node: MeshInstance3D = MeshInstance3D.new()
+	node.mesh = mesh
+	return node
 
 
 ## The friendly base that takes longest to reach by road within a day's drive.

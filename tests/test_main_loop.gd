@@ -1,9 +1,11 @@
 extends GdUnitTestSuite
 ## Drives main.gd through a battle finish and continue, verifying state persists in War.
 
+const MAIN_SCRIPT: GDScript = preload("res://scripts/main.gd")
+
 
 func test_main_loop_persists_owner_losses_and_ammo_after_continue() -> void:
-	var main_node: Node = load("res://scripts/main.gd").new()
+	var main_node: Node = MAIN_SCRIPT.new()
 	add_child(main_node)
 	for _i: int in 3:
 		await get_tree().physics_frame
@@ -42,5 +44,22 @@ func test_main_loop_persists_owner_losses_and_ammo_after_continue() -> void:
 	assert_bool(main_node._area is RoadTrip).is_true()
 	assert_int(main_node._war.bases[target].faction).is_equal(Skirmish.BLUE)
 
+	main_node.queue_free()
+	await get_tree().physics_frame
+
+
+func test_sleeping_to_arrival_loads_depot_fight() -> void:
+	var main_node: Node = MAIN_SCRIPT.new()
+	add_child(main_node)
+	for _i: int in 3:
+		await get_tree().physics_frame
+	var trip: RoadTrip = main_node._area as RoadTrip
+	assert_object(trip.passage).is_not_null()
+	assert_float(trip.passage.seconds_left()).is_less_equal(241.0)
+	var wake: Passage.Wake = trip.passage.sleep(INF)
+	assert_int(wake).is_equal(Passage.Wake.ARRIVED)
+	for _i: int in 3:
+		await get_tree().physics_frame
+	assert_bool(main_node._area is Skirmish).is_true()
 	main_node.queue_free()
 	await get_tree().physics_frame
