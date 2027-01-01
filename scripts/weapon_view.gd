@@ -7,8 +7,11 @@ const AIMED: Vector3 = Vector3(0.0, -0.075, -0.56)
 const SAMPLE_RATE: int = 22050
 
 var _kick: float = 0.0
+var _kick_pitch: float = 0.0
+var _kick_roll: float = 0.0
 var _bob: float = 0.0
 var _flash_left: float = 0.0
+var _reload_blend: float = 0.0
 var _flash: OmniLight3D = OmniLight3D.new()
 var _shot: AudioStreamPlayer = AudioStreamPlayer.new()
 
@@ -35,25 +38,51 @@ func _ready() -> void:
 	add_child(_shot)
 
 
-func animate(delta: float, aiming: bool, speed: float, grounded: bool) -> void:
+func animate(
+	delta: float,
+	aiming: bool,
+	speed: float,
+	grounded: bool,
+	reloading: bool = false,
+	sway_offset: Vector2 = Vector2.ZERO
+) -> void:
 	var stride: float = speed if grounded else 0.0
 	_bob += delta * stride * 1.7
+	var sprinting: bool = not aiming and speed > MovementModel.WALK_SPEED + 0.5 and grounded
 	var sway: float = (
-		clampf(stride / MovementModel.SPRINT_SPEED, 0.0, 1.0) * (0.002 if aiming else 0.012)
+		clampf(stride / MovementModel.SPRINT_SPEED, 0.0, 1.0) * (0.0018 if aiming else 0.011)
 	)
+	var base: Vector3 = AIMED if aiming else HIP
+	if sprinting:
+		base += Vector3(-0.04, -0.055, 0.04)
+	_reload_blend = lerpf(_reload_blend, 1.0 if reloading else 0.0, 1.0 - exp(-10.0 * delta))
+	var reload_pos: Vector3 = Vector3(-0.06, -0.14, 0.05) * _reload_blend
 	var target: Vector3 = (
-		(AIMED if aiming else HIP) + Vector3(sin(_bob) * sway, absf(cos(_bob)) * sway, 0.0)
+		base
+		+ reload_pos
+		+ Vector3(sin(_bob) * sway + sway_offset.x, absf(cos(_bob)) * sway + sway_offset.y, _kick)
 	)
-	position = position.lerp(target + Vector3(0.0, 0.0, _kick), 1.0 - exp(-20.0 * delta))
-	_kick = lerpf(_kick, 0.0, 1.0 - exp(-14.0 * delta))
+	position = position.lerp(target, 1.0 - exp(-22.0 * delta))
+	var target_rot: Vector3 = Vector3(
+		_kick_pitch - (0.35 if sprinting else 0.0) - _reload_blend * 0.65,
+		0.32 if sprinting else 0.0,
+		_kick_roll + _reload_blend * 0.55 - (0.22 if sprinting else 0.0)
+	)
+	rotation = rotation.lerp(target_rot, 1.0 - exp(-18.0 * delta))
+	_kick = lerpf(_kick, 0.0, 1.0 - exp(-16.0 * delta))
+	_kick_pitch = lerpf(_kick_pitch, 0.0, 1.0 - exp(-14.0 * delta))
+	_kick_roll = lerpf(_kick_roll, 0.0, 1.0 - exp(-14.0 * delta))
 	_flash_left -= delta
 	_flash.visible = _flash_left > 0.0
 
 
 func shoot() -> void:
-	_kick = 0.05
-	_flash_left = 0.04
-	_shot.pitch_scale = randf_range(0.94, 1.06)
+	_kick = 0.065
+	_kick_pitch = randf_range(0.055, 0.08)
+	_kick_roll = randf_range(-0.03, 0.03)
+	_flash_left = 0.045
+	_flash.light_energy = randf_range(2.2, 3.6)
+	_shot.pitch_scale = randf_range(0.93, 1.07)
 	_shot.play()
 
 

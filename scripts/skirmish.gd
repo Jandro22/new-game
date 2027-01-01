@@ -341,6 +341,15 @@ func heart(soldier: Soldier) -> float:
 ## Rounds passing close frighten the other side.
 func _on_passed(from: Vector3, to: Vector3, energy: float, shooter: RID, side: int) -> void:
 	var team: int = BLUE if side == -1 and shooter == player.get_rid() else side
+	if team != BLUE and player.is_alive():
+		var p_head: Vector3 = player.head_marker.global_position
+		var p_closest: Vector3 = Geometry3D.get_closest_point_to_segment(p_head, from, to)
+		if not p_closest.is_equal_approx(from):
+			var p_dist: float = p_head.distance_to(p_closest)
+			if p_dist < Nerve.RADIUS:
+				player.suppress(
+					(1.0 - p_dist / Nerve.RADIUS) * sqrt(energy / Nerve.ROUND_ENERGY) * 0.25
+				)
 	for bot: Bot in bots:
 		if bot.soldier.team == team or not bot.soldier.is_fit():
 			continue

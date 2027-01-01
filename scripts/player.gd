@@ -43,6 +43,9 @@ var _coyote: float = 0.0
 var _buffered_jump: float = 0.0
 var _swallow_fire: bool = false
 var _recoil: float = 0.0
+var _recoil_yaw: float = 0.0
+var _suppression: float = 0.0
+var _breath_t: float = 0.0
 var _down_left: float = 0.0
 var _unhurt_for: float = 0.0
 var _eye: float = STAND_HEIGHT - EYE_BELOW_TOP
@@ -140,6 +143,9 @@ func hurt(damage: float) -> void:
 		return
 	health = maxf(health - damage, 0.0)
 	_unhurt_for = 0.0
+	_recoil += clampf(damage * 0.0012, 0.015, 0.07)
+	_recoil_yaw += randf_range(-0.025, 0.025)
+	suppress(clampf(damage * 0.012, 0.15, 0.5))
 	if is_alive():
 		return
 	_down_left = DOWN_TIME
@@ -148,6 +154,13 @@ func hurt(damage: float) -> void:
 	sliding = false
 	aiming = false
 	_view.visible = false
+
+
+## Adds incoming-fire stress to the player: subtle flinch, heavier breathing sway, wider spread.
+func suppress(amount: float) -> void:
+	_suppression = clampf(_suppression + (1.0 - _suppression) * clampf(amount, 0.0, 0.6), 0.0, 1.0)
+	_recoil += amount * 0.018
+	_recoil_yaw += randf_range(-1.0, 1.0) * amount * 0.012
 
 
 func _physics_process(delta: float) -> void:
@@ -202,9 +215,23 @@ func _physics_process(delta: float) -> void:
 func _process(delta: float) -> void:
 	var target_fov: float = AIM_FOV if aiming else HIP_FOV
 	_camera.fov = lerpf(_camera.fov, target_fov, 1.0 - exp(-18.0 * delta))
-	_recoil = lerpf(_recoil, 0.0, 1.0 - exp(-9.0 * delta))
+	_recoil = lerpf(_recoil, 0.0, 1.0 - exp(-11.0 * delta))
+	_recoil_yaw = lerpf(_recoil_yaw, 0.0, 1.0 - exp(-11.0 * delta))
+	_suppression *= exp(-delta / 4.5)
+	_breath_t += delta * (1.2 + _suppression * 2.4)
 	_update_head(delta)
-	_view.animate(delta, aiming, MovementModel.horizontal(velocity).length(), is_on_floor())
+	var sway_scale: float = (0.0025 if crouched else 0.0055) * (1.0 + _suppression * 2.2)
+	var sway: Vector2 = Vector2(
+		sin(_breath_t * 0.9) * sway_scale, sin(_breath_t * 1.8) * sway_scale * 0.65
+	)
+	_view.animate(
+		delta,
+		aiming,
+		MovementModel.horizontal(velocity).length(),
+		is_on_floor(),
+		weapon.reload_left > 0.0,
+		sway
+	)
 
 
 func look_direction() -> Vector3:
@@ -223,7 +250,7 @@ func _update_head(delta: float) -> void:
 	var height: float = _capsule.height - EYE_BELOW_TOP if is_alive() else 0.35
 	_eye = height if delta == 0.0 else lerpf(_eye, height, 1.0 - exp(-14.0 * delta))
 	_head.global_position = get_global_transform_interpolated().origin + Vector3.UP * _eye
-	_head.rotation = Vector3(pitch + _recoil, yaw, 0.0)
+	_head.rotation = Vector3(pitch + _recoil, yaw + _recoil_yaw, 0.0)
 
 
 func _update_stance(grounded: bool) -> void:
@@ -298,8 +325,8 @@ func _update_weapon(delta: float) -> void:
 	if not weapon.tick(delta, held and not _swallow_fire) or projectiles == null:
 		return
 	var moving: float = clampf(horizontal_speed() / MovementModel.SPRINT_SPEED, 0.0, 1.0)
-	var spread: float = weapon.spread(aiming, moving, is_on_floor())
-	var aim: Basis = Basis.from_euler(Vector3(pitch + _recoil, yaw, 0.0))
+	var spread: float = weapon.spread(aiming, moving, is_on_floor()) * (1.0 + _suppression * 1.8)
+	var aim: Basis = Basis.from_euler(Vector3(pitch + _recoil, yaw + _recoil_yaw, 0.0))
 	var offset: Vector2 = Vector2.from_angle(randf() * TAU) * sqrt(randf()) * spread
 	var direction: Vector3 = (
 		aim
@@ -307,7 +334,9 @@ func _update_weapon(delta: float) -> void:
 		* Vector3.FORWARD
 	)
 	projectiles.fire(eye_position(), direction * weapon.muzzle_velocity, weapon, get_rid())
-	_recoil += weapon.recoil_kick * (0.6 if aiming or crouched else 1.0)
-	pitch += weapon.recoil_kick * 0.25
-	yaw += randf_range(-0.4, 0.4) * weapon.recoil_kick
+	var stance_scale: float = (0.55 if crouched else 1.0) * (0.72 if aiming else 1.0)
+	_recoil += weapon.recoil_kick * stance_scale * 1.15
+	_recoil_yaw += randf_range(-0.45, 0.45) * weapon.recoil_kick * stance_scale
+	pitch += weapon.recoil_kick * 0.28 * stance_scale
+	yaw += randf_range(-0.35, 0.35) * weapon.recoil_kick * stance_scale
 	_view.shoot()
