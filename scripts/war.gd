@@ -14,9 +14,8 @@ enum Event { REVIEW, ARRIVED, HANDLED, LOST }
 
 const HOUR: float = 3600.0
 const DAY: float = 86400.0
-## What one soldier with equipment takes up in a vehicle, and soldiers represented per Ledger entry.
+## What one soldier with equipment takes up in a vehicle. One Ledger entry = one soldier.
 const SOLDIER: float = 0.35
-const SOLDIERS_PER_ENTRY: float = 20.0
 ## By mode: truck convoy (8 trucks), river barge, cargo ship, transport plane.
 const PAYLOAD: Array[float] = [80.0, 300.0, 1000.0, 20.0]
 const FLEET: Array[int] = [14, 5, 3, 8]
@@ -63,6 +62,20 @@ const FUEL_WEIGHT: float = 100.0 * HOUR
 ## Finite production rate at landing zones (tonnes/second) and finite storage caps.
 const LANDING_RATE: Array[float] = [0.025, 0.08, 0.06, 0.02]
 const LANDING_CAP: Array[float] = [1400.0, 5000.0, 3000.0, 1000.0]
+
+
+## A battle produced by the war for the player to fight in the depot.
+class Battle:
+	extends RefCounted
+	var node: int = -1
+	var from_node: int = -1
+	var attacker: int = 0
+	var defender: int = 1
+	var attacker_ledger: Ledger = null
+	var defender_ledger: Ledger = null
+	var ammo_mags: int = 24
+	var mortar_bombs: int = 4
+	var convoy_coming: bool = false
 
 
 class Base:
@@ -153,7 +166,8 @@ static func start(on: SupplyNet, seed_value: int = 1) -> War:
 		war.bases[faction].faction = faction
 		war.bases[faction].is_lz = true
 		war.bases[faction].stock = PackedFloat64Array(LANDING_CAP)
-		war.bases[faction].ledger = Ledger.create(GARRISON[0] / 20, seed_value + faction * 31, 7)
+		war.bases[faction].ledger = Ledger.create(16, seed_value + faction * 31, 7)
+		war.sync_troops_stock(faction)
 		war.intel.append(Intel.new())
 		war.delivered.append(PackedFloat64Array([0.0, 0.0, 0.0, 0.0]))
 		war.burnt.append(0.0)
@@ -193,6 +207,53 @@ func advance(until: float) -> void:
 			Event.LOST:
 				_lose(vehicle)
 	now = until
+
+
+## Keeps Good.TROOPS synced to the base's Ledger (1 entry = 1 soldier, single pool).
+func sync_troops_stock(node: int) -> void:
+	var base: Base = bases[node]
+	if base.ledger != null:
+		base.stock[Good.TROOPS] = float(base.ledger.fit_count()) * SOLDIER
+
+
+## Builds a Battle object from the real war state at a depot/enemy base.
+## Ammo and mortar bombs are drawn from real base SUPPLIES stock, never from nothing.
+func make_battle(from_node: int, target_node: int) -> Battle:
+	var b: Battle = Battle.new()
+	b.from_node = from_node
+	b.node = target_node
+	b.attacker = bases[from_node].faction
+	b.defender = bases[target_node].faction
+	if bases[from_node].ledger == null:
+		bases[from_node].ledger = Ledger.create(
+			maxi(int(round(bases[from_node].stock[Good.TROOPS] / SOLDIER)), 4),
+			int(now) + from_node * 13,
+			7
+		)
+	if bases[target_node].ledger == null:
+		bases[target_node].ledger = Ledger.create(
+			maxi(int(round(bases[target_node].stock[Good.TROOPS] / SOLDIER)), 4),
+			int(now) + target_node * 29,
+			7
+		)
+	b.attacker_ledger = bases[from_node].ledger
+	b.defender_ledger = bases[target_node].ledger
+	var sup: float = maxf(bases[from_node].stock[Good.SUPPLIES], 0.0)
+	b.ammo_mags = clampi(int(sup * 0.15), 0, 96)
+	b.mortar_bombs = clampi(int(sup * 0.01), 0, 8)
+	b.convoy_coming = bases[from_node].inbound[Good.SUPPLIES] > 0.0
+	return b
+
+
+## Writes the outcome of a fought Battle back into the war without replacing dead/wounded.
+func apply_battle_result(battle: Battle, attacker_won: bool) -> void:
+	if attacker_won:
+		capture(battle.node, battle.attacker, battle.from_node)
+	else:
+		if battle.attacker_ledger != null:
+			battle.attacker_ledger.recover_morale(2.0)
+	sync_troops_stock(battle.from_node)
+	sync_troops_stock(battle.node)
 
 
 ## Hands a base to a faction, moving surviving attackers in when `from_node` is provided.
@@ -763,12 +824,11 @@ func _finish_handling(vehicle: Vehicle) -> void:
 		if base.faction != -1:
 			_divert(vehicle)
 			return
-		var delivered_entries: int = maxi(
-			int(round(vehicle.cargo[Good.TROOPS] / (SOLDIER * SOLDIERS_PER_ENTRY))), 1
-		)
+		var delivered_entries: int = maxi(int(round(vehicle.cargo[Good.TROOPS] / SOLDIER)), 0)
 		# Move expedition troops into the ledger only; do not double-count in stock[TROOPS].
 		vehicle.cargo[Good.TROOPS] = 0.0
 		capture(vehicle.at, vehicle.faction, -1, delivered_entries)
+		sync_troops_stock(vehicle.at)
 		base.busy[vehicle.mode] += 1
 	base.busy[vehicle.mode] = maxi(base.busy[vehicle.mode] - 1, 0)
 	if not base.queue[vehicle.mode].is_empty():

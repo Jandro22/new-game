@@ -79,12 +79,16 @@ var _launch_sound: AudioStreamWAV = Ordnance.make_launch_sound()
 var _whistle_sound: AudioStreamWAV = Ordnance.make_whistle_sound()
 var _burst_sound: AudioStreamWAV = Ordnance.make_burst_sound()
 
+## Optional Battle loaded from War: drives faction colors, ledgers, ammo, and writeback.
+var battle: War.Battle = null
 var _region: NavigationRegion3D = NavigationRegion3D.new()
 var _sound: AudioStreamWAV = WeaponView.make_shot()
 var _spawns: Array[Vector3] = []
 var _banner: Label = Label.new()
 var _break_left: float = 0.0
 var _withdrawn: Array[float] = [0.0, 0.0]
+var _bot_ledger_ids: Dictionary[int, int] = {}
+var _facts_label: Label = Label.new()
 var _layout_routes: Dictionary[String, Array] = {}
 
 
@@ -119,6 +123,10 @@ func _build() -> void:
 	player.spare_magazines = MAGAZINES
 	player.weapon.spares = MAGAZINES
 	_add_banner()
+	_add_facts_label()
+	if battle != null:
+		store = [battle.ammo_mags, battle.ammo_mags]
+		mortar_bombs = [battle.mortar_bombs, battle.mortar_bombs]
 	_form_squads()
 
 
@@ -144,6 +152,7 @@ func _physics_process(delta: float) -> void:
 		quiet_time += delta
 	_step_objectives(delta)
 	_step_orders(delta)
+	_update_facts()
 	elapsed_time += delta
 	_judge(delta)
 
@@ -645,17 +654,64 @@ func _on_casualty(bot: Bot) -> void:
 
 
 func _form_squads() -> void:
+	_bot_ledger_ids.clear()
 	orders = SquadOrders.new()
 	var blue_ids: Array[int] = []
 	var red_ids: Array[int] = []
-	for i: int in squad_size - 1:
+	var att_entries: Array[Ledger.Entry] = []
+	var def_entries: Array[Ledger.Entry] = []
+	if battle != null and battle.attacker_ledger != null and battle.defender_ledger != null:
+		for e: Ledger.Entry in battle.attacker_ledger.entries:
+			if e.is_fit():
+				att_entries.append(e)
+		for e: Ledger.Entry in battle.defender_ledger.entries:
+			if e.is_fit():
+				def_entries.append(e)
+	var n_blue: int = mini(squad_size - 1, att_entries.size()) if battle != null else squad_size - 1
+	var n_red: int = mini(squad_size, def_entries.size()) if battle != null else squad_size
+	for i: int in n_blue:
 		_spawn(BLUE, i)
+		if battle != null:
+			var e: Ledger.Entry = att_entries[i]
+			_apply_entry(bots[-1], e)
 		blue_ids.append(bots[-1].soldier.get_instance_id())
-	for i: int in squad_size:
+	for i: int in n_red:
 		_spawn(RED, i)
+		if battle != null:
+			var e: Ledger.Entry = def_entries[i]
+			_apply_entry(bots[-1], e)
 		red_ids.append(bots[-1].soldier.get_instance_id())
 	orders.form_teams(BLUE, blue_ids, _layout_routes, objectives, defender_team == BLUE)
 	orders.form_teams(RED, red_ids, _layout_routes, objectives, defender_team == RED)
+
+
+func _apply_entry(bot: Bot, entry: Ledger.Entry) -> void:
+	_bot_ledger_ids[bot.soldier.get_instance_id()] = entry.id
+	bot.soldier.health = entry.health
+	bot.nerve.temper = entry.temper
+	bot.weapon.spares = maxi(entry.mags_left - 1, 0)
+
+
+## Writes dead, wounded, remaining mags, and morale back into the Battle ledgers.
+func write_back_battle() -> void:
+	if battle == null:
+		return
+	for bot: Bot in bots:
+		var bid: int = bot.soldier.get_instance_id()
+		if not _bot_ledger_ids.has(bid):
+			continue
+		var entry_id: int = _bot_ledger_ids[bid]
+		var target_ledger: Ledger = (
+			battle.attacker_ledger if bot.soldier.team == BLUE else battle.defender_ledger
+		)
+		if target_ledger != null:
+			target_ledger.absorb(
+				entry_id,
+				bot.soldier.health,
+				bot.soldier.down,
+				bot.weapon.spares,
+				bot.nerve.morale()
+			)
 
 
 func _step_orders(delta: float) -> void:
@@ -816,6 +872,7 @@ func _judge(delta: float) -> void:
 				all_taken = false
 				break
 		if all_taken:
+			write_back_battle()
 			result = "Blue takes the depot"
 			_break_left = BREAK_TIME
 			_banner.text = result
@@ -844,3 +901,26 @@ func _add_banner() -> void:
 	_banner.offset_top = 120.0
 	layer.add_child(_banner)
 	add_child(layer)
+
+
+func _add_facts_label() -> void:
+	var layer: CanvasLayer = CanvasLayer.new()
+	_facts_label.name = "Facts"
+	_facts_label.add_theme_font_size_override(&"font_size", 16)
+	_facts_label.add_theme_color_override(&"font_outline_color", Color.BLACK)
+	_facts_label.add_theme_constant_override(&"outline_size", 4)
+	_facts_label.position = Vector2(16.0, 16.0)
+	layer.add_child(_facts_label)
+	add_child(layer)
+
+
+func _update_facts() -> void:
+	var place: String = "DEPOT" if not objectives.is_empty() else "SKIRMISH"
+	var holder: String = "RED" if defender_team == RED else "BLUE"
+	var convoy: String = (
+		"CONVOY: YES" if (battle != null and battle.convoy_coming) else "CONVOY: NO"
+	)
+	_facts_label.text = (
+		"%s (%s) | Blue %d (ammo %d, mortar %d) | Red %d | %s"
+		% [place, holder, _fit(BLUE), store[BLUE], mortar_bombs[BLUE], _fit(RED), convoy]
+	)
