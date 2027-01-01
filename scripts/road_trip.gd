@@ -339,6 +339,13 @@ func _sleep(seconds: float) -> void:
 	_told = why == Passage.Wake.ARRIVED
 	hud.say("%s\n%s" % [Passage.WAKE_TEXT[why], passage.clock()], 6.0)
 	await _fade(0.0)
+	if why == Passage.Wake.ARRIVED:
+		truck.throttle = 0.0
+		truck.hand_brake = true
+		_dismount_squad()
+		if seat >= 0:
+			_get_out()
+		staging_ready.emit()
 
 
 func _fade(to: float) -> void:
