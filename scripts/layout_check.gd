@@ -14,8 +14,15 @@ const RUN_ATTACK: Vector2 = Vector2(20.0, 40.0)
 const RUN_DEFEND: Vector2 = Vector2(8.0, 15.0)
 const MAX_COVER_GAP: float = 8.0
 const BROKEN_COVER_GAP: float = 16.0
+## Stretches longer than this are offered to the solver, which leaves it some slack.
+const BARE: float = 13.0
 const COVER_REACH: float = 3.0
 const MAX_SIGHTLINE: float = 60.0
+## A base may keep a few deliberate long lanes, up to this length.
+const MAX_LANE: float = 90.0
+const MAX_LANES: int = 3
+## Long lines inside one strip this wide are the same lane.
+const LANE_WIDTH: float = 10.0
 ## Enemies closer than this to a spawn are inside it, not firing into it.
 const SPAWN_ZONE: float = 16.0
 const SPAWN_EXITS: int = 3
@@ -35,9 +42,21 @@ var lines: Array[String] = []
 var errors: Array[String] = []
 var warnings: Array[String] = []
 
+## The routes by objective and team, as "name team".
+var found: Dictionary[String, Array] = {}
 ## For the solver: the worst cover gap on any route, and how many routes are short of the target.
 var worst_gap: RouteGrid.Gap = RouteGrid.Gap.new()
 var missing_routes: int = 0
+## Every open line near or over the limit and every line into a spawn, as pairs of eye positions.
+var long_lines: Array[PackedVector3Array] = []
+## The lanes over the limit, each as its longest line.
+var lanes: Array[PackedVector3Array] = []
+## Stretches of route with too little cover.
+var bare: Array[PackedVector3Array] = []
+## Where routes could not be parted.
+var pinches: Array[Vector2] = []
+## The defender's run to each objective over the straight distance.
+var detours: Dictionary = {}
 
 ## What the measurements found, for drawing. Routes are indexed by team.
 var routes: Array[Array] = [[], []]
@@ -51,12 +70,16 @@ var overlooks: Array[Vector3] = []
 ## Spots that can fire into each team's spawn.
 var exposed: Array[Array] = [[], []]
 
+## The walking grid, which the solver reuses to try things before they are built.
+var grid: RouteGrid = RouteGrid.new()
+
 var _entries: Array[int] = []
 var _visibility := Vector2.ZERO
 var _world: Skirmish
-var _grid: RouteGrid = RouteGrid.new()
 ## Floor points spread out, for sight measurements.
 var _spots: Array[Vector3] = []
+## Routes the layout draws, by objective and team.
+var _drawn: Dictionary[String, Array] = {}
 var _defender: int = -1
 
 
@@ -65,29 +88,31 @@ static func run(world: Skirmish, layout: Layout) -> LayoutCheck:
 	var check: LayoutCheck = LayoutCheck.new()
 	check._world = world
 	# Thin walls can fall between two grid points that both count as floor.
-	check._grid.blocked = func(a: Vector3, b: Vector3) -> bool:
+	check.grid.blocked = func(a: Vector3, b: Vector3) -> bool:
 		var chest: Vector3 = Vector3.UP * CHEST
 		return not (
 			world.clear_line(a + chest, b + chest) and world.clear_line(b + chest, a + chest)
 		)
 	check._defender = layout.defender
+	check._drawn = layout.routes
 	check.covers = world.cover.points.duplicate()
 	check.firing_points = world.cover.firing_points()
 	check._sample(layout.ground, layout.boundary)
 	check._size(layout)
 	check._massing(layout)
-	check._grid.prefer_cover(check.covers, COVER_REACH)
+	check.grid.prefer_cover(check.covers, COVER_REACH)
 	check._objectives(layout)
 	check._deck_views()
 	check._transfer(layout)
 	check._sightlines()
+	check._longest()
 	check._spawns(layout)
 	check.interest.measure(
 		layout,
 		check,
 		check._spots,
 		check._entries,
-		check._grid.sheltered_points(),
+		check.grid.sheltered_points(),
 		check._visibility
 	)
 	if check.interest.upper_floating > 0:
@@ -157,7 +182,7 @@ func _add_floor(at: Vector3, map: RID, spread: bool) -> void:
 	var rise: float = near.y - at.y
 	if Vector2(near.x - at.x, near.z - at.z).length() > 0.3 or rise < -0.1 or rise > 0.8:
 		return
-	_grid.add(at)
+	grid.add(at)
 	if spread and _world.reachable(at):
 		_spots.append(at)
 
@@ -182,7 +207,7 @@ func _objectives(layout: Layout) -> void:
 	for objective: Layout.Objective in layout.objectives:
 		for team: int in Layout.TEAMS.size():
 			_approach(objective, team, layout.spawns[team])
-		var entries: int = _grid.ways_out(objective.at, ENTRY_RADIUS, ENTRIES)
+		var entries: int = grid.ways_out(objective.at, ENTRY_RADIUS, ENTRIES)
 		_entries.append(entries)
 		lines.append("%s: ways in %d" % [objective.name, entries])
 		if entries < ENTRIES:
@@ -191,31 +216,39 @@ func _objectives(layout: Layout) -> void:
 
 func _approach(objective: Layout.Objective, team: int, spawn: Vector3) -> void:
 	var title: String = "%s from %s" % [objective.name, Layout.TEAMS[team]]
-	var found: Array[PackedVector3Array] = []
+	var ways: Array[PackedVector3Array] = []
 	if _world.reachable(objective.at):
-		found = _grid.routes(spawn, objective.at, MAX_COVER_GAP)
+		ways = grid.prove(spawn, objective.at, _drawn.get("%s %d" % [objective.name, team], []))
+		if ways.size() < RouteGrid.ROUTES_WANTED:
+			ways = grid.routes(spawn, objective.at, MAX_COVER_GAP)
 	# The grid takes the nearest floor, so make sure the route really arrives.
-	if found.is_empty() or found[0][found[0].size() - 1].distance_to(objective.at) > 1.5:
+	if ways.is_empty() or ways[0][ways[0].size() - 1].distance_to(objective.at) > 1.5:
 		errors.append("%s: no way there" % title)
 		return
-	var seconds: float = _grid.shortest / Bot.RUN_SPEED
+	var seconds: float = grid.shortest / Bot.RUN_SPEED
 	var gap: float = 0.0
-	routes[team].append_array(found)
-	for route: PackedVector3Array in found:
+	routes[team].append_array(ways)
+	found["%s %d" % [objective.name, team]] = ways
+	for route: PackedVector3Array in ways:
 		var stretch: RouteGrid.Gap = RouteGrid.worst_gap(route, _world.cover.points, COVER_REACH)
 		gap = maxf(gap, stretch.length)
 		if stretch.length > worst_gap.length:
 			worst_gap = stretch
-	missing_routes += maxi(RouteGrid.ROUTES_WANTED - found.size(), 0)
+		bare.append_array(RouteGrid.bare(route, _world.cover.points, COVER_REACH, BARE))
+	missing_routes += maxi(RouteGrid.ROUTES_WANTED - ways.size(), 0)
+	if ways.size() < RouteGrid.ROUTES_WANTED and grid.pinch != Vector3.INF:
+		pinches.append(Vector2(grid.pinch.x, grid.pinch.z))
+	if team == _defender:
+		detours[objective.name] = grid.shortest / maxf(spawn.distance_to(objective.at), 1.0)
 	lines.append(
-		"%s: %.1f s run, routes %d, longest cover gap %.0f m" % [title, seconds, found.size(), gap]
+		"%s: %.1f s run, routes %d, longest cover gap %.0f m" % [title, seconds, ways.size(), gap]
 	)
 	var allowed: Vector2 = RUN_ANY
 	if _defender >= 0:
 		allowed = RUN_DEFEND if team == _defender else RUN_ATTACK
 	if seconds < allowed.x or seconds > allowed.y:
 		warnings.append("%s: run outside %.0f to %.0f s" % [title, allowed.x, allowed.y])
-	if found.size() < RouteGrid.ROUTES_WANTED:
+	if ways.size() < RouteGrid.ROUTES_WANTED:
 		_broken("%s: fewer than %d routes" % [title, RouteGrid.ROUTES_WANTED])
 	if gap > BROKEN_COVER_GAP:
 		_broken("%s: cover gap over %.0f m" % [title, BROKEN_COVER_GAP])
@@ -255,7 +288,7 @@ func _deck_views() -> void:
 					if (
 						_world.clear_line(spot + Vector3.UP * EYE, target + Vector3.UP * CHEST)
 						and _world.clear_line(target + Vector3.UP * EYE, spot + Vector3.UP * CHEST)
-						and _grid.ways_out(spot, 10, 2) == 2
+						and grid.ways_out(spot, 10, 2) == 2
 					):
 						interest.zones.append(spot)
 						break
@@ -272,14 +305,8 @@ func _transfer(layout: Layout) -> void:
 		return
 	var ends: Array[Vector3] = []
 	for objective: Layout.Objective in layout.objectives:
-		var nearest := 16.0
-		var best := Vector3.ZERO
-		for spot: Vector3 in _spots:
-			var distance := spot.distance_to(objective.at)
-			if spot.y >= 2.9 and distance < nearest:
-				best = spot
-				nearest = distance
-		if best == Vector3.ZERO:
+		var best := grid.nearest_raised(objective.at, 2.9, 16.0)
+		if best == Vector3.INF:
 			return
 		ends.append(best)
 	var path := _world.path(ends[0], ends[1])
@@ -292,7 +319,7 @@ func _transfer(layout: Layout) -> void:
 	lines.append("upper transfer: %.0f m" % RouteGrid.length_of(path))
 
 
-## The longest sightline, and places that see much while being hard to see.
+## Places that see much while being hard to see.
 func _sightlines() -> void:
 	var stride: int = maxi(ceili(float(_spots.size()) / MAX_PAIRED), 1)
 	var paired: Array[Vector3] = []
@@ -303,8 +330,6 @@ func _sightlines() -> void:
 	sees.resize(paired.size())
 	seen.resize(paired.size())
 	var distances := PackedFloat32Array()
-	var longest: float = 0.0
-	var ends: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
 	for i: int in paired.size():
 		for j: int in paired.size():
 			if i == j:
@@ -315,10 +340,6 @@ func _sightlines() -> void:
 				distances.append(paired[i].distance_to(paired[j]))
 			if _world.clear_line(eye, paired[j] + Vector3.UP * CROUCHED):
 				seen[j] += 1
-			var length: float = paired[i].distance_to(paired[j])
-			if length > longest and _world.clear_line(eye, paired[j] + Vector3.UP * EYE):
-				longest = length
-				ends = [paired[i], paired[j]]
 	distances.sort()
 	if distances:
 		_visibility.x = minf(1, distances[floori(0.9 * distances.size())] / MAX_SIGHTLINE)
@@ -332,11 +353,63 @@ func _sightlines() -> void:
 				_visibility.y += absf(sees[i] - sees[j]) / maxf(1, maxi(sees[i], sees[j]))
 				comparisons += 1
 	_visibility.y /= maxi(1, comparisons)
-	sightline = ends
-	lines.append("longest sightline: %.0f m, %s to %s" % [longest, _spot(ends[0]), _spot(ends[1])])
-	if longest > MAX_SIGHTLINE:
-		_broken("a sightline is over %.0f m" % MAX_SIGHTLINE)
 	_overlooks(paired, sees, seen)
+
+
+## Every open line over the limit, between all spots rather than a thinned share of them.
+func _longest() -> void:
+	var longest: float = 0.0
+	var limit: float = MAX_SIGHTLINE - 1.0
+	sightline = [Vector3.ZERO, Vector3.ZERO]
+	for i: int in _spots.size():
+		var a: Vector3 = _spots[i]
+		for j: int in i:
+			var length: float = a.distance_to(_spots[j])
+			if length <= longest and length <= limit:
+				continue
+			if not _world.clear_line(a + Vector3.UP * EYE, _spots[j] + Vector3.UP * EYE):
+				continue
+			if length > limit:
+				long_lines.append(
+					PackedVector3Array([a + Vector3.UP * EYE, _spots[j] + Vector3.UP * EYE])
+				)
+			if length > longest:
+				longest = length
+				sightline = [a, _spots[j]]
+	lines.append(
+		"longest sightline: %.0f m, %s to %s" % [longest, _spot(sightline[0]), _spot(sightline[1])]
+	)
+	lanes = lanes_of(long_lines)
+	lines.append("long lanes: %d" % lanes.size())
+	if longest > MAX_LANE:
+		_broken("a sightline is over %.0f m" % MAX_LANE)
+	if lanes.size() > MAX_LANES:
+		_broken("more than %d lanes are over %.0f m" % [MAX_LANES, MAX_SIGHTLINE])
+
+
+## The lanes that lines over the limit fall into, each as its longest line.
+static func lanes_of(open: Array[PackedVector3Array]) -> Array[PackedVector3Array]:
+	var left: Array[PackedVector3Array] = open.filter(
+		func(line: PackedVector3Array) -> bool: return line[0].distance_to(line[1]) > MAX_SIGHTLINE
+	)
+	left.sort_custom(
+		func(a: PackedVector3Array, b: PackedVector3Array) -> bool:
+			return a[0].distance_squared_to(a[1]) > b[0].distance_squared_to(b[1])
+	)
+	var found: Array[PackedVector3Array] = []
+	while not left.is_empty():
+		var lane: PackedVector3Array = left[0]
+		found.append(lane)
+		var from: Vector2 = Vector2(lane[0].x, lane[0].z)
+		var across: Vector2 = (Vector2(lane[1].x, lane[1].z) - from).normalized().orthogonal()
+		left = left.filter(
+			func(line: PackedVector3Array) -> bool:
+				for end: Vector3 in line:
+					if absf((Vector2(end.x, end.z) - from).dot(across)) > LANE_WIDTH * 0.5:
+						return true
+				return false
+		)
+	return found
 
 
 func _overlooks(paired: Array[Vector3], sees: PackedInt32Array, seen: PackedInt32Array) -> void:
@@ -372,6 +445,7 @@ func _spawns(layout: Layout) -> void:
 				if _world.clear_line(spot + Vector3.UP * EYE, body):
 					firing += 1
 					exposed[team].append(spot)
+					long_lines.append(PackedVector3Array([spot + Vector3.UP * EYE, body]))
 					break
 		(
 			lines
@@ -389,7 +463,7 @@ func _spawns(layout: Layout) -> void:
 		)
 		if firing > 0:
 			_broken("%s spawn can be fired into from outside" % Layout.TEAMS[team])
-		var exits: int = _grid.ways_out(spawn, SPAWN_ZONE, SPAWN_EXITS)
+		var exits: int = grid.ways_out(spawn, SPAWN_ZONE, SPAWN_EXITS)
 		lines.append("%s spawn: ways out %d" % [Layout.TEAMS[team], exits])
 		if exits < SPAWN_EXITS:
 			_broken("%s spawn has fewer than %d ways out" % [Layout.TEAMS[team], SPAWN_EXITS])

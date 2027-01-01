@@ -78,24 +78,22 @@ The outer berm is a physical retaining wall, not a terrain heightmap.
 
 | Approach | Fastest run | Separate routes | Worst cover gap |
 |---|---:|---:|---:|
-| Blue to Pumps | 22.7 s | 3 | 11 m |
-| Red to Pumps | 15.7 s | 2 | 4 m |
-| Blue to Control | 22.4 s | 3 | 5 m |
-| Red to Control | 16.2 s | 2 | 4 m |
+| Blue to Pumps | 22.6 s | 3 | 2 m |
+| Red to Pumps | 16.1 s | 3 | 12 m |
+| Blue to Control | 21.4 s | 3 | 9 m |
+| Red to Control | 18.2 s | 3 | 7 m |
 
-**It does not pass yet.** Three errors remain: Red has 2 routes to each point, not 3, and the longest
-sampled line of sight is 97 m against a limit of 60. No spawn is seen from outside.
-The longest line moves between 83 and 102 m from one small change to the next, so several lines are open.
+**It passes with no errors.** Three lanes are longer than 60 m, the longest 75 m. Nothing outside can fire
+into a spawn. Four warnings remain: Red's two runs are over 15 s, and two cover gaps are over 8 m.
 
 ## Repairing a draft
 
 ```sh
-godot --headless -s res://tools/solve_blueprint.gd -- res://assets/layouts/drafts/depot.blueprint 40
+godot --headless -s res://tools/solve_blueprint.gd -- res://assets/layouts/drafts/depot.blueprint
 ```
 
-It tries walls across the longest line, cover on the barest stretch and moving a building, scores each with the
-checker and keeps what improves. It rewrites the file without its comments. About 3 s a try. It has closed
-cover gaps here, but not routes or long lines: those need a change of shape.
+See "How a base is solved" in [base-design.md](base-design.md). It rewrites the file without its comments
+and takes 1 to 3 minutes. Add a number to solve that many shuffled copies instead.
 
 ## Wall joins
 Facing wall ends up to 8.5 m apart now count as a doorway or gate (it was 5.5 m), so the figure is not

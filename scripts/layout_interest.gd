@@ -51,6 +51,9 @@ func _geometry(layout: Layout) -> void:
 			length = maxf(length, maxf(piece.size.x, piece.size.z))
 			if not low and piece.size.y >= 2.5:
 				_walls.append(piece)
+			# A container is a closed box: it has no loose wall ends to join.
+			if placement.module in ["container", "stack"]:
+				continue
 			if piece.size.x != piece.size.z and piece.size.y >= 1.2:
 				var axis: Vector3 = Vector3.RIGHT if piece.size.x > piece.size.z else Vector3.BACK
 				var half := axis.rotated(Vector3.UP, piece.yaw) * length / 2

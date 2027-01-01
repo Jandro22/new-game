@@ -65,7 +65,7 @@ Layout files are not Godot resources: an export preset must include `*.layout`.
 | Corridor | 3 m or more | Navigation needs room, and several fighters pass |
 | Ramp | 30° or less | Comfortable to run and aim on |
 | Gap between cover | 6 to 8 m | About 2 s exposed for a bot, 1 s sprinting |
-| Sightline | Interior 25 m, courtyard 45 m, never over 60 m | Each space has its own range |
+| Sightline | Interior 25 m, courtyard 45 m, normally under 60 m, with up to 3 deliberate lanes of up to 90 m | Each space has its own range |
 | Run to objective | Defenders 8 to 15 s, attackers 20 to 40 s | Defence gets there first, attack can still commit |
 
 ## What makes a base entertaining
@@ -98,7 +98,7 @@ says it is a real base. Without that line it is a test field and only the first 
 - **Errors anywhere:** unreadable line, no objective, no usable cover, a side that cannot reach an objective.
 - **Errors in a base** (warnings in a test field):
   - a spawn seen from farther than 16 m, or with fewer than 3 ways out
-  - a sightline over 60 m
+  - a sightline over 90 m, or more than 3 lanes over 60 m (lines in one 10 m wide strip are one lane)
   - fewer than 2 objectives, fewer than 3 separate routes to one, or fewer than 4 ways into one
   - under 40% of wall length at full height
   - a stretch of a route over 16 m with no cover
@@ -108,7 +108,26 @@ says it is a real base. Without that line it is a test field and only the first 
   overlooks and the spots that see into a spawn. Read the numbers first; open the plan to see where.
 
 Not measured yet: limits per zone, cross-links between lanes, lane widths and visible object count.
-Large layouts are sampled more coarsely for sightlines, so a very narrow long line can slip through.
+Sightlines are measured between standing spots 3 m apart, so a very narrow long line can slip through.
+
+## How a base is solved
+`tools/solve_blueprint.gd` computes repairs from everything the checker found, one method per kind of fault:
+
+| Fault | Method |
+|---|---|
+| Overlaps, run times | Push footprints apart along the shortest way out until all fit; small halls shrink if they must |
+| Empty corners | Redraw the boundary as the hull of what was built, plus 8 m |
+| Long lines, exposed spawns | Cover them all with the fewest blocks: take the block that cuts most, then drop redundant ones |
+| Cover gaps | Place islands at even steps along the bare stretch |
+| Routes | Before a block is placed, bend any route it touches round it, or refuse the block |
+
+Finding three separate routes is hard, but checking them is easy, so the solver writes its routes into the
+blueprint (`routes:`) and the checker walks them under the same rules. Blocks are containers, sheds and blast
+walls (`containers:`), on the ground or on decks, and never take more than half a road.
+
+The depot passes, and so did 1 of 6 shuffled copies (moved, resized and turned buildings, new outlines). The
+other 5 kept too many long lanes, and one of them also left Red's spawn exposed.
+That batch ran before blocks were kept out of open objective yards and raised crossings, and has not been repeated.
 The skirmish is an open test field and is expected to raise many warnings.
 
 ## Art pass (Blender or other)

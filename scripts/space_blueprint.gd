@@ -13,6 +13,8 @@ const CELL: float = Layout.CELL
 const COVER_MAX_GAP: float = 12.0
 ## Buildings and spawns must stand this far inside the boundary.
 const CONTAINMENT: float = 2.0
+## How far past its middle a spawn bunker's front hood reaches.
+const HOOD_REACH: float = 2.5
 
 var errors: Array[String] = []
 var warnings: Array[String] = []
@@ -88,6 +90,18 @@ func compile(text: String) -> String:
 	_pass3_upper_and_bridges(data)
 	_pass4_objectives(data)
 	_pass5_cover_islands(data)
+	# Proven routes: {to: objective, team: blue, turns: [x, z, x, z, ...]}.
+	for route: Dictionary in data.get("routes", []):
+		var turns: PackedStringArray = PackedStringArray()
+		for value: Variant in route["turns"]:
+			turns.append(str(int(value)))
+		_out.append("route %s %s %s" % [route["to"], route["team"], " ".join(turns)])
+	# Containers and closed sheds, each [x, z, degrees, how many high, floor, length, width].
+	for spot: Variant in data.get("containers", []):
+		var values: Array = spot
+		var module: String = "stack" if int(values[3]) > 1 else "container"
+		var size: Vector2 = Vector2(float(values[5]), float(values[6]))
+		_emit_plate(module, _to_vec2(values), size, float(values[2]), int(values[4]))
 	# Islands placed by hand or by the solver, each [x, z, degrees].
 	for island: Variant in data.get("islands", []):
 		var values: Array = island
@@ -119,31 +133,30 @@ static func is_space_blueprint(text: String) -> bool:
 	return false
 
 
+## The boundary a blueprint describes.
+static func outline(data: Dictionary) -> PackedVector2Array:
+	var spec: Variant = data.get("boundary", null)
+	var found: PackedVector2Array = PackedVector2Array()
+	if spec is Array:
+		for point: Variant in spec as Array:
+			found.append(_to_vec2(point))
+	elif spec is String and (spec as String).begins_with("polygon_"):
+		found = SpaceGeom.make_organic_boundary(spec as String)
+	else:
+		found = SpaceGeom.make_organic_boundary("polygon_organic(radius=76, sides=12, seed=42)")
+	# `north_clip: 50` cuts the outline off at z = -50, dropping ground nobody fights over.
+	var clip: float = float(data.get("north_clip", 0.0))
+	if clip > 0.0:
+		for i: int in found.size():
+			found[i].y = maxf(found[i].y, -clip)
+	return found
+
+
 # ---------------------------------------------------------------------------
 # Pass 1: Protected Voids First (Zero FULL WALL allowed inside)
 # ---------------------------------------------------------------------------
 func _pass1_voids(data: Dictionary) -> void:
-	var bspec: Variant = data.get("boundary", null)
-	if (
-		bspec is String
-		and (
-			(bspec as String).begins_with("polygon_organic(")
-			or (bspec as String).begins_with("polygon_concave(")
-		)
-	):
-		_boundary = _make_organic_boundary(bspec as String)
-	elif bspec is Array:
-		for pt: Variant in bspec as Array:
-			_boundary.append(_to_vec2(pt))
-	else:
-		_boundary = _make_organic_boundary("polygon_organic(radius=76, sides=12, seed=42)")
-
-	# `north_clip: 50` cuts the outline off at z = -50, dropping ground nobody fights over.
-	var clip: float = float(data.get("north_clip", 0.0))
-	if clip > 0.0:
-		for i: int in _boundary.size():
-			_boundary[i].y = maxf(_boundary[i].y, -clip)
-
+	_boundary = outline(data)
 	var max_abs: float = 40.0
 	for p: Vector2 in _boundary:
 		max_abs = maxf(max_abs, maxf(absf(p.x), absf(p.y)))
@@ -330,10 +343,11 @@ func _emit_spawn_bunker(
 	)
 
 	# Front wall with offset doorway (west side) overlapped by the welded L-vestibule hood
-	# extending from (-hw, vest_y) across to (+hw, vest_y) — leaving a wide east-facing exit.
+	# extending from (-hw, vest_y) to just past the middle. That is as far as a line through the
+	# doorway to anyone inside can reach, so a longer hood only adds a detour to every front route.
 	_emit_seg("screen", p.call(-hw, front_y), p.call(-hw + 2.0, front_y), 0, false)
 	_emit_seg("screen", p.call(-hw + 2.0 + door_w, front_y), p.call(hw, front_y), 0, false)
-	_emit_seg("screen", p.call(-hw, vest_y), p.call(hw, vest_y), 0, false)
+	_emit_seg("screen", p.call(-hw, vest_y), p.call(HOOD_REACH, vest_y), 0, false)
 	_no_cover_pts.append({"pos": p.call(0.0, vest_y), "radius": 4.0})
 	_no_cover_pts.append({"pos": p.call(-wing_x, pos.y * 0.0), "radius": 2.5})
 	_no_cover_pts.append({"pos": p.call(wing_x, pos.y * 0.0), "radius": 2.5})
@@ -922,10 +936,6 @@ func _emit_plate_yaw(
 # ---------------------------------------------------------------------------
 # Geometry Helpers
 # ---------------------------------------------------------------------------
-func _make_organic_boundary(expr: String) -> PackedVector2Array:
-	return SpaceGeom.make_organic_boundary(expr)
-
-
 static func _local_to_world(origin: Vector2, angle_deg: float, local_pt: Vector2) -> Vector2:
 	return SpaceGeom.local_to_world(origin, angle_deg, local_pt)
 

@@ -18,6 +18,8 @@ var objectives: Array[Objective] = []
 var defender: int = -1
 ## One message for each line that could not be read.
 var errors: Array[String] = []
+## Routes drawn in advance, by "objective team": the cells where each turns, in metres.
+var routes: Dictionary[String, Array] = {}
 
 
 class Placement:
@@ -31,7 +33,13 @@ class Placement:
 
 	func pieces(kit: Kit) -> Array[Kit.Piece]:
 		var result := kit.pieces(module, at, turn)
-		if span > 0:
+		if depth > 0 and result.size() > 1:
+			# A plate of several boxes turns as one and keeps its own size.
+			for p: Kit.Piece in result:
+				p.at = at + Basis(Vector3.UP, yaw) * (p.at - at)
+				p.yaw = yaw
+				p.segment = true
+		elif span > 0:
 			var p: Kit.Piece = result[0]
 			p.size.x = span
 			if depth > 0:
@@ -85,6 +93,8 @@ func _read(words: PackedStringArray, kit: Kit, spawned: Dictionary[int, bool]) -
 			problem = _read_ground(words)
 		"spawn":
 			problem = _read_spawn(words, spawned)
+		"route":
+			problem = _read_route(words)
 		"objective":
 			problem = _read_objective(words)
 		"defender":
@@ -118,6 +128,22 @@ func _read_objective(words: PackedStringArray) -> String:
 	objective.name = words[1]
 	objective.at = _position(words, 2)
 	objectives.append(objective)
+	return ""
+
+
+## route <objective> <team> <x z at every turn>
+func _read_route(words: PackedStringArray) -> String:
+	if words.size() < 5 or words.size() % 2 == 0 or words[2] not in TEAMS:
+		return "route takes an objective, a team and x z pairs"
+	var turns: PackedInt32Array = PackedInt32Array()
+	for i: int in range(3, words.size()):
+		if not words[i].is_valid_int():
+			return "invalid route value '%s'" % words[i]
+		turns.append(words[i].to_int())
+	var key: String = "%s %d" % [words[1], TEAMS.find(words[2])]
+	if not routes.has(key):
+		routes[key] = []
+	routes[key].append(turns)
 	return ""
 
 
