@@ -49,7 +49,9 @@ var killed_count: Array[int] = [0, 0]
 var wounded_count: Array[int] = [0, 0]
 var pinned_time: Array[float] = [0.0, 0.0]
 var active_time: Array[float] = [0.0, 0.0]
+var quiet_time: float = 0.0
 var elapsed_time: float = 0.0
+var _shots_this_tick: int = 0
 
 ## Set true to let both squads call mortar fire during the skirmish.
 var mortars_enabled: bool = false
@@ -96,6 +98,7 @@ func _physics_process(delta: float) -> void:
 	if not cover_checked and _navigation_ready():
 		cover_checked = true
 		cover.prune(reachable)
+	_shots_this_tick = 0
 	for bot: Bot in bots:
 		bot.step(delta)
 		if bot.soldier.is_fit():
@@ -108,6 +111,8 @@ func _physics_process(delta: float) -> void:
 	if mortars_enabled and result == "":
 		_step_mortar_calls(delta)
 	_supply_player()
+	if _shots_this_tick == 0:
+		quiet_time += delta
 	elapsed_time += delta
 	_judge(delta)
 
@@ -133,6 +138,7 @@ func restart() -> void:
 	wounded_count = [0, 0]
 	pinned_time = [0.0, 0.0]
 	active_time = [0.0, 0.0]
+	quiet_time = 0.0
 	elapsed_time = 0.0
 	result = ""
 	_banner.text = ""
@@ -318,6 +324,7 @@ func crowding(soldier: Soldier, spacing: float) -> Vector3:
 
 func shot(soldier: Soldier, muzzle: Vector3, velocity: Vector3, weapon: Weapon) -> void:
 	shots_fired[soldier.team] += 1
+	_shots_this_tick += 1
 	projectiles.fire(muzzle, velocity, weapon, RID(), soldier.team)
 	var sound: AudioStreamPlayer3D = soldier.get_node("Shot") as AudioStreamPlayer3D
 	sound.pitch_scale = rng.randf_range(0.9, 1.1)
