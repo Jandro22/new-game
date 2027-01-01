@@ -11,6 +11,7 @@ const RADIO_DELAY: float = 3.0
 ## Seconds between one soldier's radio reports.
 const RADIO_EVERY: float = 2.0
 const OVERHEARD: float = 18.0
+const NEARBY: float = 40.0
 
 
 static func report(battle: Skirmish, bot: Bot, enemy_at: Vector3) -> void:
@@ -21,7 +22,10 @@ static func report(battle: Skirmish, bot: Bot, enemy_at: Vector3) -> void:
 	bot.report_after = battle.elapsed_time + RADIO_EVERY * 0.25
 	var at: Vector3 = bot.soldier.position
 	var spread: float = 0.0
-	for other: Bot in battle.bots:
+	# Only those close by are looked at, so this stays cheap in a big fight.
+	var near: PackedInt32Array = battle._neighbours.slots_at(at, NEARBY, battle.bots.size())
+	for slot: int in near:
+		var other: Bot = battle.bots[slot]
 		if team.member_ids.has(other.soldier.soldier_id()):
 			spread = maxf(spread, other.soldier.position.distance_to(at))
 	var delay: float = SquadOrders.CONTACT_DELAY + spread * PER_METRE
@@ -34,8 +38,8 @@ static func report(battle: Skirmish, bot: Bot, enemy_at: Vector3) -> void:
 		bot.radio_after = battle.elapsed_time + RADIO_EVERY
 		battle.orders.relay_contact(team, enemy_at, delay + RADIO_DELAY)
 	# The shout gives the shouter away.
-	for other: Bot in battle.bots:
-		var body: Soldier = other.soldier
+	for slot: int in near:
+		var body: Soldier = battle.bots[slot].soldier
 		if (
 			body.team != bot.soldier.team
 			and body.is_fit()
