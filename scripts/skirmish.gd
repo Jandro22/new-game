@@ -362,11 +362,18 @@ func crowding(soldier: Soldier, spacing: float) -> Vector3:
 
 
 func shot(
-	soldier: Soldier, muzzle: Vector3, velocity: Vector3, weapon: Weapon, aim_pos: Vector3
+	soldier: Soldier,
+	muzzle: Vector3,
+	velocity: Vector3,
+	weapon: Weapon,
+	aim_pos: Vector3,
+	suppressive: bool = false
 ) -> void:
 	shots_fired[soldier.team] += 1
 	_shots_this_tick += 1
-	projectiles.fire(muzzle, velocity, weapon, RID(), soldier.team, muzzle.distance_to(aim_pos))
+	projectiles.fire(
+		muzzle, velocity, weapon, RID(), soldier.team, muzzle.distance_to(aim_pos), suppressive
+	)
 
 
 ## Stage 3: Calls an indirect-fire shell from range onto `target_pos` along a full ballistic arc.

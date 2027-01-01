@@ -16,17 +16,14 @@ const HOUR: float = 3600.0
 const DAY: float = 86400.0
 ## What one soldier with equipment takes up in a vehicle. One Ledger entry = one soldier.
 const SOLDIER: float = 0.35
-## By mode: truck convoy (8 trucks), river barge, cargo ship, transport plane.
 const PAYLOAD: Array[float] = [80.0, 300.0, 1000.0, 20.0]
 const FLEET: Array[int] = [14, 5, 3, 8]
 ## A faction whose landing zone has no road out.
 const SEA_FLEET: Array[int] = [8, 12, 3, 10]
-## Tonnes an hour that one bay handles.
 const HANDLING: Array[float] = [80.0, 200.0, 450.0, 40.0]
 ## Tonnes of fuel a kilometre, and for each metre climbed (raising the load, at 35% efficiency).
 const BURN: Array[float] = [0.0028, 0.006, 0.025, 0.0043]
 const BURN_CLIMB: float = 0.0000094
-## Share of the full-load burn used when empty, by mode.
 const EMPTY_BURN: Array[float] = [0.62, 0.6, 0.72, 0.8]
 ## Share of a full load worth leaving for, when there is time to wait.
 const WORTHWHILE: Array[float] = [0.35, 0.75, 0.5, 0.75]
@@ -125,6 +122,7 @@ var expanding: bool = true
 ## Stage 5-9 live integration hooks. Attacks stay off until Section E conservation is signed off.
 var attacks_enabled: bool = false
 var use_intel: bool = false
+var before_capture: Callable
 var intel: Array[Intel] = []
 var mutations: MapMutation = MapMutation.new()
 ## Cover broken at each site, as places measured from the site's middle.
@@ -255,6 +253,8 @@ func apply_battle_result(
 func capture(node: int, faction: int, from_node: int = -1, expedition_troops: int = 0) -> void:
 	var base: Base = bases[node]
 	_settle(base)
+	if before_capture.is_valid():
+		before_capture.call(self, node, faction)
 	if base.ledger != null and base.faction != -1 and base.faction != faction:
 		WarRout.clear(self, node)
 	var kept: float = (

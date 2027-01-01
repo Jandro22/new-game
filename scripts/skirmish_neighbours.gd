@@ -67,7 +67,7 @@ func begin_tick(
 	positions[count] = player.position
 	_chests[count] = player.chest_marker.global_position
 	_heads[count] = player.head_marker.global_position
-	teams[count] = (player_team if player_team >= 0 else 2) if player.is_alive() else -1
+	teams[count] = player_team if player_team >= 0 and player.is_alive() else -1
 	_positions = positions
 	_grid.call(&"rebuild", positions, _chests, teams)
 	if queries.active():
@@ -181,7 +181,7 @@ func visible_enemy(
 		var other: Soldier = bot.soldier
 		if other.team != watcher.team and other.is_fit() and not bot.nerve.surrendered:
 			candidates.append([other.part("Chest"), other.part("Head")])
-	if watcher.team != player_team and player.is_alive():
+	if player_team >= 0 and watcher.team != player_team and player.is_alive():
 		candidates.append([player.chest_marker, player.head_marker])
 	for points: Array in candidates:
 		var distance: float = eye.distance_to((points[0] as Node3D).global_position)

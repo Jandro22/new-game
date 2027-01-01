@@ -6,6 +6,8 @@ extends RefCounted
 
 enum Phase { APPROACH, FIGHT, RETURN }
 
+static var _macro_calibration: Calibration.Result
+
 var node: int = -1
 var from_node: int = -1
 var attacker: int = 0
@@ -98,6 +100,17 @@ static func _config(attacker: int, defender: int, site_type: int) -> Attrition.C
 	cfg.frontage_b = frontage
 	cfg.exposure_a = 0.42
 	cfg.exposure_b = 0.26 if site_type == Theatre.Type.FORT else 0.36
+	if _macro_calibration == null:
+		_macro_calibration = Calibration.run_regime(Calibration.Regime.DUG_IN_DEFENSE, 16, 17)
+	# The proxy's casualty rate already includes the sampled cover. Normalize to this
+	# encounter's mean exposure because Attrition applies each side's exposure separately.
+	cfg.rounds_per_casualty = maxf(
+		1.0, _macro_calibration.rounds_per_casualty * (cfg.exposure_a + cfg.exposure_b) * 0.5
+	)
+	cfg.p0 = _macro_calibration.fitted_p0
+	cfg.beta = _macro_calibration.fitted_beta
+	var ratio: float = _macro_calibration.wounded_to_killed
+	cfg.wounded_share = ratio / (1.0 + ratio)
 	cfg.break_loss_a = fa.break_loss_pct
 	cfg.break_loss_b = fb.break_loss_pct
 	cfg.fire_discipline_a = fa.fire_discipline

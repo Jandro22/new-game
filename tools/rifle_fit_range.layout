@@ -1,0 +1,5 @@
+# Open 80 m starting separation for distant-rifle calibration.
+ground 32 32
+spawn blue 0 0 10
+spawn red 0 0 -10
+objective centre 0 0 0

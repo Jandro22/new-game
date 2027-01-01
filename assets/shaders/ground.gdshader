@@ -38,7 +38,7 @@ float noise(vec2 p) {
 }
 
 // A picture sampled twice at offsets chosen by slow noise, so its repeat cannot be seen.
-vec3 untiled(sampler2D picture, vec2 uv) {
+void untiled_pair(sampler2D picture, sampler2D normals, vec2 uv, out vec3 color, out vec2 tilt) {
 	float k = noise(uv * 0.37) * 6.0;
 	float f = fract(k);
 	vec2 dx = dFdx(uv);
@@ -47,7 +47,10 @@ vec3 untiled(sampler2D picture, vec2 uv) {
 	vec2 b = sin(vec2(3.0, 7.0) * (floor(k) + 1.0));
 	vec3 one = textureGrad(picture, uv + a, dx, dy).rgb;
 	vec3 two = textureGrad(picture, uv + b, dx, dy).rgb;
-	return mix(one, two, smoothstep(0.2, 0.8, f - 0.1 * dot(one - two, vec3(1.0))));
+	float blend = smoothstep(0.2, 0.8, f - 0.1 * dot(one - two, vec3(1.0)));
+	color = mix(one, two, blend);
+	tilt = mix(textureGrad(normals, uv + a, dx, dy).xy,
+		textureGrad(normals, uv + b, dx, dy).xy, blend) * 2.0 - 1.0;
 }
 
 void fragment() {
@@ -66,9 +69,12 @@ void fragment() {
 	vec2 grass_uv = at.xz / 2.4;
 	vec2 soil_uv = at.xz / 2.1;
 	vec2 gravel_uv = at.xz / 1.7;
-	vec3 grass = untiled(grass_col, grass_uv);
-	vec3 soil = untiled(soil_col, soil_uv);
-	vec3 gravel = untiled(gravel_col, gravel_uv);
+	vec3 grass; vec2 grass_tilt;
+	vec3 soil; vec2 soil_tilt;
+	vec3 gravel; vec2 gravel_tilt;
+	untiled_pair(grass_col, grass_nor, grass_uv, grass, grass_tilt);
+	untiled_pair(soil_col, soil_nor, soil_uv, soil, soil_tilt);
+	untiled_pair(gravel_col, gravel_nor, gravel_uv, gravel, gravel_tilt);
 
 	// Rock is laid on from three sides, its layers bent a little, so cliffs do not smear.
 	vec3 w = pow(abs(up), vec3(4.0));
@@ -110,10 +116,15 @@ void fragment() {
 	ROUGHNESS = mix(mix(0.96, 0.8, rut * bed), 0.22, soaked);
 	SPECULAR = 0.2 + soaked * 0.3;
 
-	vec2 tilt = (texture(grass_nor, grass_uv).xy * share.x
-		+ texture(soil_nor, soil_uv).xy * share.y
-		+ texture(gravel_nor, gravel_uv).xy * share.z
-		+ texture(rock_nor, at.xz / 3.6).xy * share.w) * 2.0 - 1.0;
-	vec3 normal = normalize(up + vec3(tilt.x, 0.0, -tilt.y) * 0.9);
+	vec2 tilt = grass_tilt * share.x + soil_tilt * share.y + gravel_tilt * share.z;
+	vec2 rock_x = texture(rock_nor, vec2(at.z, bent) / 3.6).xy * 2.0 - 1.0;
+	vec2 rock_y = texture(rock_nor, at.xz / 3.6).xy * 2.0 - 1.0;
+	vec2 rock_z = texture(rock_nor, vec2(at.x, bent) / 3.6).xy * 2.0 - 1.0;
+	vec3 perturb = vec3(tilt.x, 0.0, -tilt.y)
+		+ share.w * (vec3(0.0, rock_x.y, rock_x.x) * w.x
+		+ vec3(rock_y.x, 0.0, -rock_y.y) * w.y
+		+ vec3(rock_z.x, rock_z.y, 0.0) * w.z);
+	perturb -= up * dot(perturb, up);
+	vec3 normal = normalize(up + perturb * 0.9);
 	NORMAL = normalize((VIEW_MATRIX * vec4(normal, 0.0)).xyz);
 }

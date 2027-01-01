@@ -9,10 +9,11 @@ extends RefCounted
 
 enum Regime { MEETING, DUG_IN_DEFENSE, PREPARED_ASSAULT }
 
-## Per-regime exposure, range, and target certainty multipliers.
+## Per-regime exposure and representative range. Hit odds come from the measured 3D fit;
+## suppression and casualty conversion below remain an approximate fast proxy.
 const EXPOSURE_A: Array[float] = [0.45, 0.55, 0.70]
 const EXPOSURE_B: Array[float] = [0.45, 0.16, 0.18]
-const HIT_PROB: Array[float] = [0.0085, 0.0065, 0.0055]
+const REGIME_RANGE: Array[float] = [30.0, 45.0, 70.0]
 ## Minimum target certainty before a bot spends ammunition (below dug-in exposure 0.16-0.18).
 const CERTAINTY_GATE: float = 0.10
 const MAG_ROUNDS: int = 30
@@ -41,6 +42,7 @@ class _SimUnit:
 	var alive: Array[bool] = []
 	var down: Array[bool] = []
 	var mags: Array[int] = []
+	var health: Array[float] = []
 	var exposure: float = 0.45
 
 	func fit_count() -> int:
@@ -111,8 +113,9 @@ static func run_regime(regime: Regime, runs: int = 40, seed_value: int = 1) -> R
 		while t < MAX_SECONDS:
 			t += DT
 			var shots_this_tick: int = 0
-			var a_fire: int = _step_side(a, b, HIT_PROB[regime], rng, DT)
-			var b_fire: int = _step_side(b, a, HIT_PROB[regime], rng, DT)
+			var odds: float = DistantRifleFit.probability(REGIME_RANGE[regime])
+			var a_fire: int = _step_side(a, b, odds, rng, DT)
+			var b_fire: int = _step_side(b, a, odds, rng, DT)
 			shots_this_tick = a_fire + b_fire
 			total_rounds += shots_this_tick
 			if shots_this_tick == 0:
@@ -175,6 +178,7 @@ static func _make_unit(rng: RandomNumberGenerator, exposure: float) -> _SimUnit:
 		u.alive.append(true)
 		u.down.append(false)
 		u.mags.append(START_MAGS)
+		u.health.append(100.0)
 	return u
 
 
@@ -227,15 +231,19 @@ static func _step_side(
 			break
 		var tn: Nerve = defender.nerves[target_idx]
 		tn.near_miss(rng.randf_range(0.4, 2.2), Nerve.ROUND_ENERGY)
-		var p_hit: float = base_hit_prob * defender.exposure * float(fired)
+		# The measured odds already include cover. Exposure still gates whether a target is seen.
+		var p_hit: float = 1.0 - pow(1.0 - base_hit_prob, float(fired))
 		if rng.randf() < p_hit:
-			if rng.randf() < 0.35:
-				defender.alive[target_idx] = false
-			else:
-				defender.down[target_idx] = true
-			for j: int in defender.nerves.size():
-				if j != target_idx and defender.alive[j] and not defender.down[j]:
-					defender.nerves[j].casualty(1.0 / float(SQUAD_SIZE))
+			defender.health[target_idx] -= 38.0
+			if defender.health[target_idx] < Soldier.DOWN_BELOW:
+				if rng.randf() < 0.35:
+					defender.alive[target_idx] = false
+				else:
+					defender.down[target_idx] = true
+			if not defender.alive[target_idx] or defender.down[target_idx]:
+				for j: int in defender.nerves.size():
+					if j != target_idx and defender.alive[j] and not defender.down[j]:
+						defender.nerves[j].casualty(1.0 / float(SQUAD_SIZE))
 	return shots
 
 

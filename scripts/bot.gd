@@ -223,7 +223,7 @@ func step(delta: float) -> void:
 			aim_pos += along * sin(_skirmish.elapsed_time * 1.7) * RoleTactics.SWEEP
 		_face(aim_pos - soldier.position, delta)
 		var shake: float = 2.2 * (1.0 + SHAKE * nerve.suppression())
-		_shoot_at(delta, aim_pos, shake)
+		_shoot_at(delta, aim_pos, shake, true)
 	else:
 		_reaction = REACTION_TIME
 		weapon.tick(delta, false)
@@ -608,7 +608,9 @@ func _shoot(delta: float, spread_scale: float) -> void:
 
 
 ## Fires at a world point (either a live target or a last-seen cover position for suppression).
-func _shoot_at(delta: float, aim_pos: Vector3, spread_scale: float) -> void:
+func _shoot_at(
+	delta: float, aim_pos: Vector3, spread_scale: float, suppressive: bool = false
+) -> void:
 	if weapon.jammed:
 		weapon.clear_jam()
 	_reaction = maxf(_reaction - delta, 0.0)
@@ -624,6 +626,11 @@ func _shoot_at(delta: float, aim_pos: Vector3, spread_scale: float) -> void:
 	# Judged across the ground, so targets well above or below can still be shot.
 	ready = ready and Vector3(aim.x, 0.0, aim.z).normalized().dot(soldier.basis.z) > 0.9
 	ready = ready and not _skirmish.friend_in_the_way(soldier, muzzle, aim_pos)
+	if suppressive:
+		ready = (
+			ready
+			and _skirmish.clear_line(muzzle, muzzle + aim * minf(3.0, muzzle.distance_to(aim_pos)))
+		)
 	if aim_pos == target.global_position if target != null and is_instance_valid(target) else false:
 		ready = ready and _skirmish.clear_line(muzzle, aim_pos)
 		if prone and not _skirmish.clear_line(muzzle, aim_pos):
@@ -634,11 +641,14 @@ func _shoot_at(delta: float, aim_pos: Vector3, spread_scale: float) -> void:
 	_shots_here += 1
 	var side: Vector3 = aim.cross(Vector3.UP).normalized()
 	var up: Vector3 = side.cross(aim)
-	var wobble: Vector2 = Vector2.from_angle(rng.randf() * TAU) * sqrt(rng.randf())
+	var radius: float = minf(sqrt(-2.0 * log(maxf(rng.randf(), 0.000001))), 3.0)
+	var wobble: Vector2 = Vector2.from_angle(rng.randf() * TAU) * radius / 3.0
 	wobble *= SPREAD * spread_scale * weapon.bot_spread
 	var direction: Vector3 = (aim + side * wobble.x + up * wobble.y).normalized()
 	direction = direction.rotated(side, weapon.zero_angle())
-	_skirmish.shot(soldier, muzzle, direction * weapon.muzzle_velocity, weapon, aim_pos)
+	_skirmish.shot(
+		soldier, muzzle, direction * weapon.muzzle_velocity, weapon, aim_pos, suppressive
+	)
 	_burst_left = mini(_burst_left, weapon.burst) - 1
 	if weapon.ammo == 0:
 		_skirmish.callout(self, 6 if weapon.spares == 0 else 5)

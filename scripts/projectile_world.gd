@@ -60,7 +60,8 @@ func fire(
 	weapon: Weapon,
 	shooter: RID,
 	side: int = -1,
-	aim_range: float = -1.0
+	aim_range: float = -1.0,
+	suppressive: bool = false
 ) -> void:
 	var bullet: Projectile = Projectile.new()
 	bullet.origin = origin
@@ -72,6 +73,7 @@ func fire(
 	bullet.shooter = shooter
 	bullet.side = side
 	bullet.aim_range = aim_range
+	bullet.suppressive = suppressive
 	bullet.suppression = weapon.suppression
 	bullet.warhead = weapon.kind == Weapon.Kind.LAUNCHER
 	_live.append(bullet)
@@ -434,6 +436,7 @@ class Projectile:
 	var side: int = -1
 	var cracked: bool = false
 	var aim_range: float = -1.0
+	var suppressive: bool = false
 	var suppression: float = 1.0
 	var warhead: bool = false
 	var tumbling: bool = false

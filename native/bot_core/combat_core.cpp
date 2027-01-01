@@ -13,10 +13,68 @@
 #include <mutex>
 #include <numeric>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 
 namespace godot {
 namespace {
+
+// Built once on the calling thread and read by all workers. Candidates are sorted by slot
+// so floating-point accumulation and equal-distance target selection stay deterministic.
+class SoldierGrid {
+    real_t cell_size;
+    std::unordered_map<uint64_t, std::vector<int32_t>> cells;
+
+    static uint64_t key(int32_t x, int32_t z) {
+        return (static_cast<uint64_t>(static_cast<uint32_t>(x)) << 32) |
+                static_cast<uint32_t>(z);
+    }
+    int32_t cell(real_t value) const { return static_cast<int32_t>(std::floor(value / cell_size)); }
+
+public:
+    struct CellVisit {
+        real_t lower_bound;
+        uint64_t id;
+        const std::vector<int32_t> *slots;
+    };
+
+    SoldierGrid(const Vector3 *positions, int32_t count, real_t size) : cell_size(size) {
+        cells.reserve(count);
+        for (int32_t slot = 0; slot < count; ++slot) {
+            cells[key(cell(positions[slot].x), cell(positions[slot].z))].push_back(slot);
+        }
+    }
+
+    void candidates(const Vector3 &center, real_t radius, std::vector<int32_t> &out) const {
+        out.clear();
+        for (int32_t x = cell(center.x - radius); x <= cell(center.x + radius); ++x) {
+            for (int32_t z = cell(center.z - radius); z <= cell(center.z + radius); ++z) {
+                const auto found = cells.find(key(x, z));
+                if (found != cells.end()) {
+                    out.insert(out.end(), found->second.begin(), found->second.end());
+                }
+            }
+        }
+        std::sort(out.begin(), out.end());
+    }
+
+    void ordered_cells(const Vector3 &eye, std::vector<CellVisit> &out) const {
+        out.clear();
+        out.reserve(cells.size());
+        for (const auto &item : cells) {
+            const int32_t x = static_cast<int32_t>(item.first >> 32);
+            const int32_t z = static_cast<int32_t>(item.first & 0xffffffffu);
+            const real_t x0 = static_cast<real_t>(x) * cell_size;
+            const real_t z0 = static_cast<real_t>(z) * cell_size;
+            const real_t dx = std::max({x0 - eye.x, eye.x - (x0 + cell_size), static_cast<real_t>(0)});
+            const real_t dz = std::max({z0 - eye.z, eye.z - (z0 + cell_size), static_cast<real_t>(0)});
+            out.push_back({dx * dx + dz * dz, item.first, &item.second});
+        }
+        std::sort(out.begin(), out.end(), [](const CellVisit &a, const CellVisit &b) {
+            return a.lower_bound != b.lower_bound ? a.lower_bound < b.lower_bound : a.id < b.id;
+        });
+    }
+};
 
 struct Hit {
     real_t fraction = 1;
@@ -370,6 +428,7 @@ PackedInt32Array BotCombatCore::observe(const PackedVector3Array &positions,
     const auto *team = teams.ptr();
     const auto *requested = requests.ptr();
     const int32_t size = static_cast<int32_t>(positions.size());
+    const SoldierGrid grid(c, size, 24.0);
     PackedInt32Array result;
     result.resize(requests.size());
     int32_t *out = result.ptrw();
@@ -380,23 +439,28 @@ PackedInt32Array BotCombatCore::observe(const PackedVector3Array &positions,
             return;
         }
         const Vector3 eye = p[watcher] + Vector3(0, eye_height, 0);
-        std::vector<std::pair<real_t, int32_t>> candidates;
-        candidates.reserve(size);
-        for (int32_t other = 0; other < size; ++other) {
-            if (team[other] >= 0 && team[other] != team[watcher]) {
-                candidates.emplace_back(eye.distance_squared_to(c[other]), other);
+        thread_local std::vector<SoldierGrid::CellVisit> cells;
+        grid.ordered_cells(eye, cells);
+        real_t best = std::numeric_limits<real_t>::infinity();
+        int32_t best_slot = -1;
+        for (const auto &cell : cells) {
+            if (cell.lower_bound > best) {
+                break;
             }
-        }
-        std::sort(candidates.begin(), candidates.end());
-        for (const auto &candidate : candidates) {
-            const int32_t slot = candidate.second;
-            if (clear_sight(eye, c[slot])) {
-                out[index] = slot * 2;
-                return;
-            }
-            if (clear_sight(eye, h[slot])) {
-                out[index] = slot * 2 + 1;
-                return;
+            for (const int32_t slot : *cell.slots) {
+                if (team[slot] < 0 || team[slot] == team[watcher]) {
+                    continue;
+                }
+                const real_t distance = eye.distance_squared_to(c[slot]);
+                if (distance > best || (distance == best && best_slot >= 0 && slot > best_slot)) {
+                    continue;
+                }
+                const bool chest_visible = clear_sight(eye, c[slot]);
+                if (chest_visible || clear_sight(eye, h[slot])) {
+                    best = distance;
+                    best_slot = slot;
+                    out[index] = slot * 2 + (chest_visible ? 0 : 1);
+                }
             }
         }
     });
@@ -415,6 +479,7 @@ PackedVector3Array BotCombatCore::plan_motion(const PackedVector3Array &position
     const int32_t *valid = fit.ptr();
     const double *speed = speeds.ptr();
     const Vector3 *rules = tactics.ptr();
+    const SoldierGrid grid(position, count + 1, std::max(std::abs(spacing), static_cast<real_t>(2)));
     PackedVector3Array result;
     result.resize(count * 3);
     Vector3 *out = result.ptrw();
@@ -443,7 +508,9 @@ PackedVector3Array BotCombatCore::plan_motion(const PackedVector3Array &position
         const Vector3 motion = offset * (std::min(static_cast<real_t>(speed[slot]) * delta, length) / length);
         const Vector3 next = position[slot] + motion;
         Vector3 separation;
-        for (int32_t other = 0; other <= count; ++other) {
+        thread_local std::vector<int32_t> nearby;
+        grid.candidates(next, std::abs(spacing), nearby);
+        for (const int32_t other : nearby) {
             if (other == slot || (other < count && !valid[other])) {
                 continue;
             }
@@ -473,7 +540,7 @@ PackedVector3Array BotCombatCore::plan_distant(const PackedVector3Array &positio
     const Vector3 *position = positions.ptr();
     const Vector3 *goal = goals.ptr();
     const int32_t *team = teams.ptr();
-    const double *roll = rolls.ptr();
+    const SoldierGrid grid(position, count, 24.0);
     PackedVector3Array result;
     result.resize(count * 2);
     Vector3 *out = result.ptrw();
@@ -481,7 +548,9 @@ PackedVector3Array BotCombatCore::plan_distant(const PackedVector3Array &positio
         const Vector3 eye = position[slot] + Vector3(0, 1.5, 0);
         int32_t enemy = -1;
         real_t range_sq = 85 * 85;
-        for (int32_t other = 0; other < count; ++other) {
+        thread_local std::vector<int32_t> nearby;
+        grid.candidates(eye, 85.0, nearby);
+        for (const int32_t other : nearby) {
             if (team[slot] == team[other]) {
                 continue;
             }
@@ -499,9 +568,7 @@ PackedVector3Array BotCombatCore::plan_distant(const PackedVector3Array &positio
         }
         out[slot * 2] = position[slot] + movement.limit_length(static_cast<real_t>(2.0) * delta);
         const real_t distance = std::sqrt(range_sq);
-        const real_t hit_probability = std::clamp((static_cast<real_t>(90) - distance) * .0015f,
-                static_cast<real_t>(0.015), static_cast<real_t>(0.13));
-        out[slot * 2 + 1] = Vector3(enemy, roll[slot] < hit_probability ? 1 : 0, distance);
+        out[slot * 2 + 1] = Vector3(enemy, 0, distance);
     });
     return result;
 }

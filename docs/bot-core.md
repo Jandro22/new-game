@@ -130,13 +130,19 @@ Report per-scenario estimates and paired 95% confidence intervals. Increase the 
 
 The requested realism work now runs in the persistent campaign while the bot-core performance and behavior gates remain open. Player wounds, dressings, carried grenades and stamina are saved with the world. The tactical layer uses existing soldier IDs for mortar and artillery crews, and draws their ammunition from battle supply.
 
-The 6 Hz local distant encounter now uses rifle hit odds sampled from real 3D skirmishes. To reproduce the capture, run Godot 4.8 with `--headless --path . --fixed-fps 60 -s res://tools/fit_distant_rifle.gd`. The tool runs the skirmish and depot layouts at up to 100 seconds with 12 slots per side, no active player and indirect fire disabled. It counts the first damaging enemy hit per rifle round by intended aim range. Seeds 27 through 29 per layout fit the odds with Jeffreys smoothing. Seed 30 per layout is held out.
+The 6 Hz local distant encounter uses rifle hit odds sampled from real 3D skirmishes. To reproduce the capture, run Godot 4.8 with `--headless --path . --fixed-fps 60 -s res://tools/fit_distant_rifle.gd`. The tool runs the skirmish, depot, and open 80 m range layouts at up to 100 seconds with 12 slots per side, no active player, rifles only, and indirect fire and grenades disabled. It counts the first damaging enemy hit per round by intended aim range and reports aimed and suppressive fire separately. Seeds 27 through 29 per layout fit the aimed-fire odds with Jeffreys smoothing; seed 30 per layout is held out.
 
-| Aim range | Fit hits / rounds | Fitted chance | Holdout hits / rounds | Expected holdout hits |
-|---|---:|---:|---:|---:|
-| Under 18 m | 5 / 62 | 8.73% | 0 / 10 | 0.87 |
-| 18 to under 34 m | 12 / 657 | 1.90% | 8 / 470 | 8.93 |
-| 34 to under 55 m | 21 / 784 | 2.74% | 9 / 418 | 11.45 |
-| 55 m and up | 0 / 12,310 | 0.0041% | 0 / 4,827 | 0.20 |
+| Aim range | Fit hits / rounds | Smoothed chance | Holdout hits / rounds |
+|---|---:|---:|---:|
+| Under 18 m | 21 / 93 | 22.87% | 12 / 29 |
+| 18 to under 34 m | 16 / 137 | 11.96% | 27 / 69 |
+| 34 to under 55 m | 34 / 404 | 8.52% | 42 / 242 |
+| 55 m and up | 25 / 637 | 4.00% | 9 / 213 |
 
-The holdout exercises rifle hit rate only. Close-range samples remain small, and the depot fights produced zero damaging rifle hits in the sampled window. The hourly strategic attrition model, indirect-fire outcomes, per-side casualty rates and time to pin or break still need a separate paired milestone comparison. The fitted odds alone cannot establish those tolerances.
+The earlier table mixed suppressive shots and other weapon types with aimed rifle fire, and inactive-player targeting polluted the long-range counts. It has been superseded. The far-band samples predominantly come from an open range, so the cover mix and the inverse-square adjustment past 70 m remain approximations. Holdout rates differ substantially in the first three bands; these small scenario samples do not establish calibration accuracy. The hourly strategic attrition model, indirect-fire outcomes, per-side casualty rates and time to pin or break still need separate paired comparisons.
+
+`Calibration` now uses these range-based rifle odds as input to its fast nerve and casualty proxy, and `Battle` uses the proxy's cached dug-in estimates for macro attrition. This connects the tiers but does not make the proxy a 3D calibration: its exposure, damage, morale and casualty rules are approximations. Paired 3D-versus-macro outcome validation remains open.
+
+The three-way campaign tournament can be run with `godot --headless --path . -s res://tools/tournament.gd -- 3 14` (wars per mode, days). Each match runs the real continental logistics and attacks, with fog enabled in the latter two modes. The mutation mode applies scorched earth when Black loses an occupied base; other mutation types are not yet chosen by doctrine. A winner uniquely holds the most non-landing bases at the time limit. The reported utilization is the fraction of non-landing bases ever captured, starvation is the fraction of contested captures where the defender had essentially no supplies, and lead changes compare unique daily leaders after day five. These are observable proxies, not proof that a supply cutoff caused a capture or that an occupied base was operationally useful.
+
+An isolated headless 512-soldier comparison on the development machine measured mean bot time of 14.10 ms before and 14.20 ms after the spatial changes (p95 21.57 ms and 20.28 ms respectively); mean physics time was 26.16 ms and 26.17 ms. This run did not establish a mean speedup. The grid reduces candidate scans in sparse scenes but dense formations can still produce quadratic work, and the workload needs profiling before claiming a performance gate has been met.

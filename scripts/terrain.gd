@@ -472,7 +472,14 @@ func _roughness(at: Vector2, ground: float) -> float:
 		size *= 0.5
 		wave *= 2.0
 	# Fades out at the shore, so the coastline stays where the grid put it.
-	return total * strength * smoothstep(0.5, 6.0, ground)
+	var river: float = 0.0
+	if drainage.size() == heights.size() and not drainage.is_empty():
+		river = smoothstep(
+			Transport.BRIDGE_FLOW * 0.5,
+			Transport.BRIDGE_FLOW * 2.0,
+			_sample(drainage, at) / SECONDS_A_YEAR
+		)
+	return total * strength * smoothstep(0.5, 6.0, ground) * (1.0 - 0.8 * river)
 
 
 func _sample(field: PackedFloat32Array, at: Vector2) -> float:

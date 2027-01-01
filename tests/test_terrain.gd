@@ -48,3 +48,14 @@ func test_a_pad_is_level() -> void:
 	var level: float = land.height(Vector2(200, 100))
 	for offset: Vector2 in [Vector2(70, 0), Vector2(0, -75), Vector2(-40, 40)]:
 		assert_float(land.height(Vector2(200, 100) + offset)).is_equal_approx(level, 0.01)
+
+
+func test_river_flow_dampens_micro_roughness() -> void:
+	var land: Terrain = Terrain.grow(3, WIDTH, 33)
+	var at := Vector2(1200.0, 800.0)
+	land.drainage.fill(0.0)
+	var dry: float = land._roughness(at, 100.0)
+	land.drainage.fill(Transport.BRIDGE_FLOW * Terrain.SECONDS_A_YEAR * 4.0)
+	var river: float = land._roughness(at, 100.0)
+	assert_float(absf(dry)).is_greater(0.0001)
+	assert_float(river).is_equal_approx(dry * 0.2, 0.001)

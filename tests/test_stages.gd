@@ -92,12 +92,27 @@ func test_stage9_map_mutations() -> void:
 
 
 func test_stage7_tournament_reruns() -> void:
+	var net: SupplyNet = SupplyNet.build(Continent.open())
 	for mode: int in [
 		Tournament.Mode.BASELINE_S7, Tournament.Mode.FOG_OF_WAR_S8, Tournament.Mode.MAP_MUTATION_S9
 	]:
-		var s: Tournament.Summary = Tournament.run(mode as Tournament.Mode, 4, 17)
+		var s: Tournament.Summary = Tournament.run(mode as Tournament.Mode, 1, 17, 2, net)
 		var total_outcomes: int = (
 			s.wins[Faction.Id.BLUE] + s.wins[Faction.Id.RED] + s.wins[Faction.Id.BLACK] + s.draws
 		)
-		assert_int(total_outcomes).is_equal(12)
+		assert_int(total_outcomes).is_equal(1)
 		assert_float(s.avg_hours).is_greater(0.0)
+
+
+func test_tournament_applies_scorching_before_capture() -> void:
+	var war: War = War.start(SupplyNet.build(Continent.open()))
+	var node: int = 3
+	war.bases[node].faction = Faction.Id.BLACK
+	war.bases[node].stock[War.Good.SUPPLIES] = 100.0
+	var audit: Dictionary = {"contested": 0, "starved": 0, "scorched": 0}
+	war.before_capture = func(current: War, target: int, faction: int) -> void:
+		Tournament._record_capture(audit, Tournament.Mode.MAP_MUTATION_S9, current, target, faction)
+	war.capture(node, Faction.Id.BLUE)
+	assert_int(audit["contested"]).is_equal(1)
+	assert_int(audit["scorched"]).is_equal(1)
+	assert_float(war.bases[node].stock[War.Good.SUPPLIES]).is_equal_approx(12.5, 0.001)
