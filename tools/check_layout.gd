@@ -3,6 +3,8 @@ extends SceneTree
 ## godot --headless --path . -s res://tools/check_layout.gd [-- res://assets/layouts/x.layout]
 
 const FOLDER: String = "res://assets/layouts"
+## Plan images go here; Git and the editor ignore it.
+const PLANS: String = "res://.screenshots"
 
 
 func _initialize() -> void:
@@ -48,5 +50,15 @@ func _check(path: String) -> bool:
 		print("ERROR ", problem)
 	for problem: String in check.warnings:
 		print("WARN ", problem)
+	_save_plan(path, PlanImage.draw(layout, Kit.load_file(), check))
 	world.free()
 	return not check.errors.is_empty()
+
+
+func _save_plan(path: String, plan: Image) -> void:
+	DirAccess.make_dir_recursive_absolute(PLANS)
+	var out: String = PLANS.path_join("plan_%s.png" % path.get_file().get_basename())
+	if plan.save_png(out) == OK:
+		print("plan: ", ProjectSettings.globalize_path(out))
+	else:
+		print("WARN could not save the plan to ", out)

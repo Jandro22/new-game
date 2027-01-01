@@ -69,3 +69,19 @@ func _grid(open: Callable) -> RouteGrid:
 			if open.call(x, z):
 				grid.add(Vector3(x, 0, z))
 	return grid
+
+
+func test_the_plan_marks_routes_and_tells_full_walls_from_low() -> void:
+	var check: LayoutCheck = await _check(Skirmish.LAYOUT)
+	var kit: Kit = Kit.load_file()
+	var layout: Layout = Layout.load_file(Skirmish.LAYOUT, kit)
+	var image: Image = PlanImage.draw(layout, kit, check)
+	assert_vector(image.get_size()).is_equal(PlanImage.SIZE)
+	assert_int(check.routes[0].size()).is_greater(0)
+	# Eleven pixels to the metre, blue's end at the bottom.
+	var window: Vector2i = Vector2i(14 + 6 * 11, 14 + 32 * 11)
+	assert_str(image.get_pixelv(window).to_html()).is_equal(PlanImage.HIGH.to_html())
+	var on_route: Vector3 = check.routes[0][0][8]
+	var at: Vector2i = Vector2i((Vector2(on_route.x, on_route.z) + Vector2(24, 32)) * 11.0)
+	var color: Color = image.get_pixelv(at + Vector2i(14, 14))
+	assert_str(color.to_html()).is_equal(PlanImage.TEAM[0].to_html())

@@ -20,6 +20,15 @@ var lines: Array[String] = []
 var errors: Array[String] = []
 var warnings: Array[String] = []
 
+## What the measurements found, for drawing. Routes are indexed by team.
+var routes: Array[Array] = [[], []]
+var covers: Array[Vector3] = []
+## Both ends of the longest sightline.
+var sightline: Array[Vector3] = []
+var overlooks: Array[Vector3] = []
+## Spots that can fire into each team's spawn.
+var exposed: Array[Array] = [[], []]
+
 var _world: Skirmish
 var _grid: RouteGrid = RouteGrid.new()
 ## Floor points spread out, for sight measurements.
@@ -30,6 +39,7 @@ var _spots: Array[Vector3] = []
 static func run(world: Skirmish, layout: Layout) -> LayoutCheck:
 	var check: LayoutCheck = LayoutCheck.new()
 	check._world = world
+	check.covers = world.cover.points.duplicate()
 	check._sample(layout.ground)
 	check._size(layout)
 	check._objectives(layout)
@@ -87,28 +97,29 @@ func _objectives(layout: Layout) -> void:
 		errors.append("there is no objective")
 	for objective: Layout.Objective in layout.objectives:
 		for team: int in Layout.TEAMS.size():
-			_approach(objective, Layout.TEAMS[team], layout.spawns[team])
+			_approach(objective, team, layout.spawns[team])
 
 
-func _approach(objective: Layout.Objective, team: String, spawn: Vector3) -> void:
-	var title: String = "%s from %s" % [objective.name, team]
-	var routes: Array[PackedVector3Array] = []
+func _approach(objective: Layout.Objective, team: int, spawn: Vector3) -> void:
+	var title: String = "%s from %s" % [objective.name, Layout.TEAMS[team]]
+	var found: Array[PackedVector3Array] = []
 	if _world.reachable(objective.at):
-		routes = _grid.routes(spawn, objective.at)
+		found = _grid.routes(spawn, objective.at)
 	# The grid takes the nearest floor, so make sure the route really arrives.
-	if routes.is_empty() or routes[0][routes[0].size() - 1].distance_to(objective.at) > 1.5:
+	if found.is_empty() or found[0][found[0].size() - 1].distance_to(objective.at) > 1.5:
 		errors.append("%s: no way there" % title)
 		return
-	var seconds: float = RouteGrid.length_of(routes[0]) / Bot.RUN_SPEED
+	var seconds: float = RouteGrid.length_of(found[0]) / Bot.RUN_SPEED
 	var gap: float = 0.0
-	for route: PackedVector3Array in routes:
+	routes[team].append_array(found)
+	for route: PackedVector3Array in found:
 		gap = maxf(gap, RouteGrid.cover_gap(route, _world.cover.points, COVER_REACH))
 	lines.append(
-		"%s: %.1f s run, routes %d, longest cover gap %.0f m" % [title, seconds, routes.size(), gap]
+		"%s: %.1f s run, routes %d, longest cover gap %.0f m" % [title, seconds, found.size(), gap]
 	)
 	if seconds < RUN_RANGE.x or seconds > RUN_RANGE.y:
 		warnings.append("%s: run outside %d to %d s" % [title, RUN_RANGE.x, RUN_RANGE.y])
-	if routes.size() < RouteGrid.ROUTES_WANTED:
+	if found.size() < RouteGrid.ROUTES_WANTED:
 		warnings.append("%s: fewer than %d routes" % [title, RouteGrid.ROUTES_WANTED])
 	if gap > MAX_COVER_GAP:
 		warnings.append("%s: cover gap over %d m" % [title, MAX_COVER_GAP])
@@ -135,6 +146,7 @@ func _sightlines() -> void:
 			if length > longest and _world.clear_line(eye, _spots[j] + Vector3.UP * EYE):
 				longest = length
 				ends = [_spots[i], _spots[j]]
+	sightline = ends
 	lines.append("longest sightline: %.0f m, %s to %s" % [longest, _spot(ends[0]), _spot(ends[1])])
 	if longest > MAX_SIGHTLINE:
 		warnings.append("a sightline is over %d m" % MAX_SIGHTLINE)
@@ -148,6 +160,7 @@ func _overlooks(sees: PackedInt32Array, seen: PackedInt32Array) -> void:
 		if sees[i] < _spots.size() * OVERLOOK_SHARE or seen[i] * 2 >= sees[i]:
 			continue
 		count += 1
+		overlooks.append(_spots[i])
 		if worst < 0 or sees[i] - seen[i] > sees[worst] - seen[worst]:
 			worst = i
 	lines.append("overlooks: %d of %d spots" % [count, _spots.size()])
@@ -172,6 +185,7 @@ func _spawns(layout: Layout) -> void:
 				var body: Vector3 = spawn + Vector3(offset, CHEST, 0.0)
 				if _world.clear_line(spot + Vector3.UP * EYE, body):
 					firing += 1
+					exposed[team].append(spot)
 					break
 		lines.append(
 			"%s spawn: exposed to %d of %d spots" % [Layout.TEAMS[team], firing, _spots.size()]

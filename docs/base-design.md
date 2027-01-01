@@ -73,6 +73,8 @@ A layout names what is fought over with `objective <name> <x> <level> <z>`.
 - **Warnings** (off target): run outside 8 to 25 s, fewer than 3 routes that share no ground, cover gap over 8 m,
   sightline over 100 m, a spawn that can be fired into, a spot that sees far more than can see it.
 - **Also printed:** modules, boxes, triangles, usable cover points.
+- **Plan:** each run saves `.screenshots/plan_<layout>.png`: modules, cover points, routes, longest sightline,
+  overlooks and the spots that see into a spawn. Read the numbers first; open the plan to see where.
 
 Not measured yet: limits per zone, attacker and defender run times (a layout has no such roles), and visible object count.
 Warnings are prompts to look, not rules: the skirmish is open ground and is expected to raise several.
