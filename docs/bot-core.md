@@ -1,5 +1,7 @@
 # Bot core proposal
 
+Implementation is paused after stage one for the persistent-world integration. The campaign war ledger now allocates soldier IDs. Future native state must retain those IDs across roster moves, detail changes, and save/load.
+
 ## Measured baseline
 
 Current GDScript skirmish on Godot 4.8, Vulkan Forward+, at 1152×648 with seed 7. Counts include the player. Measurements cover six seconds after warm-up.

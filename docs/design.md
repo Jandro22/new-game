@@ -14,6 +14,14 @@ A singleplayer RTS/FPS: a huge war with the feel of an MMOFPS such as PlanetSide
 
 ## Decided
 
+### Persistent world
+
+The campaign starts in one `CampaignWorld`. The truck, player and depot share a coordinate system and the war clock. The depot sits at its supply-network position. The truck stages outside the west berm, where passengers dismount after it stops. West and east openings connect the depot to the surrounding terrain. Road travel and combat use the same scene. `scenes/test_range.tscn` is a standalone developer scene.
+
+The war assigns soldier IDs at enlistment. Garrisons and convoys hold references to those records. The live depot uses the same health, weapons and ammunition as the ledger and draws on base stocks as it uses supplies. The depot switches to aggregate combat outside the player's local range. Other strategic contacts currently use the road network and squad attrition model.
+
+F5 saves and F9 loads the campaign. The save contains the war, event queue, soldiers, convoy cargo and routes, player, truck, and active depot engagement. Scene presentation is rebuilt from that world state.
+
 ### Battle scale and simulation
 
 Fights must support 500+ soldiers. The new bot core will be a C++ GDExtension that owns soldier state, neighbour search, decisions and movement without scene nodes. The same seed and inputs must produce the same result. Regression tests must preserve the current behaviour of nerve, squad orders and ballistics as they move into the core.

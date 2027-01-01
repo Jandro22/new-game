@@ -14,8 +14,8 @@ const KNOWN: int = 3
 const DRIFT: float = 4000.0
 const BOARD_REACH: float = 5.0
 
-var continent: Continent = Continent.open()
-var war: War = War.start(SupplyNet.build(continent))
+var continent: Continent
+var war: War
 ## True when main.gd provides a shared War already advanced to campaign time.
 var shared_war: bool = false
 var target_override: int = -1
@@ -37,6 +37,10 @@ var _riders: Array[Soldier] = []
 
 
 func _build() -> void:
+	if continent == null:
+		continent = Continent.open()
+	if war == null:
+		war = War.start(SupplyNet.build(continent))
 	if not shared_war:
 		war.advance(BEGUN)
 	var dest: int = target_override if target_override >= 0 else _pick_target()
@@ -308,7 +312,7 @@ func _go_to_passage() -> void:
 	truck.freeze = true
 	var at: Vector2 = passage.place()
 	var stretch: int = int(at.x)
-	landscape.move_to(landscape.roads.place(passage.chain[stretch]))
+	_set_land_origin(stretch)
 	_draw_line(stretch)
 	var i: int = clampi(roundi(_ends[0] * at.y), 2, driver.line.size() - 4)
 	if i > _ends[0] - 4 and _ends.size() == 1:
@@ -322,6 +326,10 @@ func _go_to_passage() -> void:
 		wheel.spin = 0.0
 	truck.reset_physics_interpolation()
 	driver.set_line(driver.line, truck.position)
+
+
+func _set_land_origin(stretch: int) -> void:
+	landscape.move_to(landscape.roads.place(passage.chain[stretch]))
 
 
 ## Someone else drives while you sleep.

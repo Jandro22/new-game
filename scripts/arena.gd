@@ -15,11 +15,16 @@ void fragment() {
 }
 """
 
-var player: Player = Player.new()
-var projectiles: ProjectileWorld = ProjectileWorld.new()
+var player: Player
+var projectiles: ProjectileWorld
 
 ## Where static blocks are added.
 var _solids: Node3D = self
+
+
+func _init(existing_player: Player = null, existing_projectiles: ProjectileWorld = null) -> void:
+	player = existing_player if existing_player != null else Player.new()
+	projectiles = existing_projectiles if existing_projectiles != null else ProjectileWorld.new()
 
 
 func _ready() -> void:

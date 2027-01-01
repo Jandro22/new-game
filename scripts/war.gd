@@ -99,6 +99,7 @@ class Vehicle:
 	var target: int = -1
 	## Aboard, or set aside for it at the source.
 	var cargo: PackedFloat64Array = [0.0, 0.0, 0.0, 0.0]
+	var roster: Ledger = Ledger.new()
 	var loaded: bool = false
 	## It goes to take an empty base rather than to supply one.
 	var expedition: bool = false
@@ -112,6 +113,10 @@ class Vehicle:
 	var plan: int = 0
 
 
+var soldiers: Dictionary[int, Ledger.Entry] = {}
+var next_soldier_id: int = 1
+var local_engagement: Vector2i = Vector2i(-1, -1)
+var approaches: Dictionary[Vector2i, float] = {}
 var net: SupplyNet
 var now: float = 0.0
 var bases: Array[Base] = []
@@ -153,6 +158,7 @@ static func start(on: SupplyNet, seed_value: int = 1) -> War:
 		war.bases[faction].is_lz = true
 		war.bases[faction].stock = PackedFloat64Array(LANDING_CAP)
 		war.bases[faction].ledger = Ledger.create(16, seed_value + faction * 31, 7)
+		war.register_ledger(war.bases[faction].ledger)
 		war.sync_troops_stock(faction)
 		war.intel.append(Intel.new())
 		war.delivered.append(PackedFloat64Array([0.0, 0.0, 0.0, 0.0]))
@@ -171,6 +177,18 @@ static func start(on: SupplyNet, seed_value: int = 1) -> War:
 		war._schedule(faction * 60.0, Event.REVIEW, faction)
 	war._reorganise()
 	return war
+
+
+## Enlists a new roster. Transfers keep their existing entries and IDs.
+func register_ledger(ledger: Ledger) -> void:
+	for entry: Ledger.Entry in ledger.entries:
+		_register_soldier(entry)
+
+
+func _register_soldier(entry: Ledger.Entry) -> void:
+	entry.id = next_soldier_id
+	next_soldier_id += 1
+	soldiers[entry.id] = entry
 
 
 ## Runs the war up to a moment.
@@ -224,6 +242,13 @@ func capture(node: int, faction: int, from_node: int = -1, expedition_troops: in
 		var killed_here: int = fit_def >> 1
 		defeated_killed += killed_here
 		defeated_prisoners += base.ledger.entries.size() - killed_here
+		for entry: Ledger.Entry in base.ledger.entries:
+			if entry.is_fit() and killed_here > 0:
+				entry.health_state = Ledger.HealthState.DEAD
+				entry.health = 0.0
+				killed_here -= 1
+			elif entry.is_alive():
+				entry.health_state = Ledger.HealthState.CAPTURED
 		base.ledger = null
 	var kept: float = SPOILS * mutations.scorched_multiplier(node)
 	for good: int in Good.size():
@@ -236,6 +261,7 @@ func capture(node: int, faction: int, from_node: int = -1, expedition_troops: in
 		)
 	elif expedition_troops > 0:
 		base.ledger = Ledger.create(expedition_troops, int(now) + node * 17, 7)
+		register_ledger(base.ledger)
 	elif base.ledger == null:
 		base.ledger = Ledger.new()
 	base.ordering = false
@@ -490,6 +516,11 @@ func _resolve_attacks(faction: int) -> void:
 			continue
 		for trip: SupplyNet.Trip in net.trips[Journey.Ride.TRUCK][node]:
 			var enemy_node: int = trip.to
+			if (
+				node in [local_engagement.x, local_engagement.y]
+				or enemy_node in [local_engagement.x, local_engagement.y]
+			):
+				continue
 			if not _is_enemy(enemy_node, faction) or mutations.is_edge_closed(node, enemy_node):
 				continue
 			var enemy: Base = bases[enemy_node]
@@ -502,42 +533,13 @@ func _resolve_attacks(faction: int) -> void:
 				var report: Intel.Report = intel[faction].get_report(enemy_node, now)
 				if report != null and report.estimated_strength > base.ledger.fit_count() * 2:
 					continue
-			var fb: Faction.Profile = Faction.profile(enemy.faction as Faction.Id)
-			var frontage: int = 8 if net.types[enemy_node] == Theatre.Type.FORT else 14
-			var cfg: Attrition.Config = Attrition.Config.new()
-			cfg.frontage_a = frontage
-			cfg.frontage_b = frontage
-			cfg.exposure_a = 0.42
-			cfg.exposure_b = 0.26 if net.types[enemy_node] == Theatre.Type.FORT else 0.36
-			cfg.break_loss_a = fa.break_loss_pct
-			cfg.break_loss_b = fb.break_loss_pct
-			cfg.fire_discipline_a = fa.fire_discipline
-			cfg.fire_discipline_b = fb.fire_discipline
-			var step: Attrition.StepResult = Attrition.step_hour(
-				base.ledger, enemy.ledger, cfg, _rng
-			)
-			base.ledger.step_casualties(2.0, _rng)
-			enemy.ledger.step_casualties(2.0, _rng)
-			if base.stock[Good.SUPPLIES] > 1.0:
-				var given: int = base.ledger.resupply_mags(
-					int(minf(base.stock[Good.SUPPLIES], 20.0))
-				)
-				base.stock[Good.SUPPLIES] = maxf(
-					base.stock[Good.SUPPLIES] - float(given) * 0.05, 0.0
-				)
-			if enemy.stock[Good.SUPPLIES] > 1.0:
-				var def_given: int = enemy.ledger.resupply_mags(
-					int(minf(enemy.stock[Good.SUPPLIES], 20.0))
-				)
-				enemy.stock[Good.SUPPLIES] = maxf(
-					enemy.stock[Good.SUPPLIES] - float(def_given) * 0.05, 0.0
-				)
-			battles += 1
-			if step.broken_b and not step.broken_a:
-				capture(enemy_node, faction, node)
-			elif step.broken_a and not step.broken_b:
-				base.ledger.recover_morale(2.0)
+			Battle.advance_approach(self, node, trip)
 			break
+
+
+## Advances an encounter against the same garrisons the local fight uses.
+func resolve_contact(node: int, enemy_node: int) -> bool:
+	return Battle.resolve_contact(self, node, enemy_node)
 
 
 ## Whether a base has the room to supply others and launch attacks.
@@ -705,6 +707,8 @@ func _send(vehicle: Vehicle, source: int, target: int, load: PackedFloat64Array)
 	vehicle.source = source
 	vehicle.target = target
 	vehicle.cargo = load.duplicate()
+	Ledger.embark(self, vehicle, source)
+	load = vehicle.cargo
 	vehicle.loaded = false
 	var there: Array[SupplyNet.Trip] = route(vehicle.faction, vehicle.mode, vehicle.at, source)
 	var fuel: float = _fuel(there, vehicle.mode)
@@ -782,11 +786,7 @@ func _finish_handling(vehicle: Vehicle) -> void:
 		if base.faction != -1:
 			_divert(vehicle)
 			return
-		var delivered_entries: int = maxi(int(round(vehicle.cargo[Good.TROOPS] / SOLDIER)), 0)
-		# Move expedition troops into the ledger only; do not double-count in stock[TROOPS].
-		vehicle.cargo[Good.TROOPS] = 0.0
-		capture(vehicle.at, vehicle.faction, -1, delivered_entries)
-		sync_troops_stock(vehicle.at)
+		capture(vehicle.at, vehicle.faction)
 		base.busy[vehicle.mode] += 1
 	base.busy[vehicle.mode] = maxi(base.busy[vehicle.mode] - 1, 0)
 	if not base.queue[vehicle.mode].is_empty():
@@ -810,17 +810,10 @@ func _unload(vehicle: Vehicle) -> void:
 	_settle(base)
 	for good: int in Good.size():
 		if good == Good.TROOPS and vehicle.cargo[good] > 0.0:
-			var arrived: int = int(round(vehicle.cargo[good] / SOLDIER))
 			if base.ledger == null:
 				base.ledger = Ledger.new()
-			for i: int in arrived:
-				var e: Ledger.Entry = Ledger.Entry.new()
-				e.id = base.ledger.next_id
-				base.ledger.next_id += 1
-				e.temper = Nerve.draw_temper(_rng.randf())
-				e.mags_left = 7
-				e.morale = Nerve.NERVE[e.temper]
-				base.ledger.entries.append(e)
+			base.ledger.entries.append_array(vehicle.roster.entries)
+			vehicle.roster.entries.clear()
 			sync_troops_stock(vehicle.at)
 		else:
 			base.stock[good] += vehicle.cargo[good]
@@ -854,6 +847,10 @@ func _rest(vehicle: Vehicle) -> void:
 
 func _lose(vehicle: Vehicle) -> void:
 	_drop_order(vehicle)
+	for entry: Ledger.Entry in vehicle.roster.entries:
+		entry.health = 0.0
+		entry.health_state = Ledger.HealthState.DEAD
+	vehicle.roster.entries.clear()
 	vehicle.state = State.LOST
 	vehicle.plan += 1
 	lost[vehicle.faction] += 1

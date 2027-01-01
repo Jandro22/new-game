@@ -22,6 +22,10 @@ const ADDED_A_FRAME: int = 3
 var roads: RoadNet
 ## Where the scene's zero point is on the continent.
 var origin: Vector2
+var foundation: Vector2 = Vector2.INF
+var foundation_height: float = 0.0
+var approach_start: Vector2 = Vector2.INF
+var approach_height: float = 0.0
 
 var _chunks: Dictionary[Vector2i, Node3D] = {}
 var _road_nodes: Dictionary[RoadShape, Node3D] = {}
@@ -201,7 +205,22 @@ func _build_chunk(key: Vector2i, age: int) -> void:
 	var corner: Vector2 = Vector2(key) * CHUNK
 	var patch: RoadNet.Patch = roads.patch(Rect2(corner, Vector2.ONE * CHUNK), corner)
 	var step: float = CHUNK / CELLS
-	var height: Callable = func(at: Vector2) -> float: return patch.height(at)
+	var height: Callable = func(at: Vector2) -> float:
+		var natural: float = patch.height(at)
+		var world_at: Vector2 = corner + at
+		var offset: Vector2 = (world_at - foundation).abs()
+		var mix: float = smoothstep(22.0, 48.0, maxf(offset.x, offset.y))
+		var ground: float = lerpf(foundation_height, natural, mix)
+		if approach_start.is_finite():
+			var run: Vector2 = foundation - approach_start
+			var share: float = (world_at - approach_start).dot(run) / run.length_squared()
+			if share >= 0.0 and share < 1.0:
+				var distance: float = world_at.distance_to(approach_start + run * share)
+				var grade: float = lerpf(
+					approach_height, foundation_height, minf(share / 0.72, 1.0)
+				)
+				ground = lerpf(grade, ground, smoothstep(5.0, 13.0, distance))
+		return ground
 	var skip: Callable = func(at: Vector2, low: float, high: float) -> bool:
 		return patch.in_bore(at, low, high)
 	var made: Array = _grid(CELLS, step, height, skip)

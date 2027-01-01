@@ -73,8 +73,8 @@ var mortars_enabled: bool = true
 var mortar_bombs: Array[int] = [MORTAR_BOMBS, MORTAR_BOMBS]
 ## Optional Battle and continent terrain context so the depot sits in the real world mesh.
 var battle: Battle = null
-var world_continent: Continent = null
-var world_at: Vector2 = Vector2.ZERO
+var campaign_war: War
+var campaign_draining: bool = false
 var _incoming_shells: Array[Dictionary] = []
 var _last_hit_by_mortar: Dictionary[int, bool] = {}
 var _mortar_cooldown: Array[float] = [14.0, 14.0]
@@ -98,6 +98,14 @@ var _def_wave_queue: Array[Ledger.Entry] = []
 var _facts_label: Label = Label.new()
 var _objective_markers: Array[MeshInstance3D] = []
 var _layout_routes: Dictionary[String, Array] = {}
+
+
+func _ready() -> void:
+	if campaign_war == null:
+		super()
+	else:
+		_build()
+		set_physics_process(false)
 
 
 func _build() -> void:
@@ -126,28 +134,21 @@ func _build() -> void:
 	cover_offered = cover.points.size()
 	_bake()
 	projectiles.passed.connect(_on_passed)
-	player.position = _spawns[BLUE] + Vector3(2.0, 0.0, 0.0)
-	player.spawn_point = player.position
-	player.spare_magazines = MAGAZINES
-	player.weapon.spares = MAGAZINES
+	if campaign_war == null:
+		player.position = _spawns[BLUE] + Vector3(2.0, 0.0, 0.0)
+		player.spawn_point = player.position
+		player.spare_magazines = MAGAZINES
+		player.weapon.spares = MAGAZINES
 	_add_banner()
 	_add_facts_label()
-	if battle != null:
+	if battle != null and campaign_war == null:
 		player.no_respawn = true
 		store = [battle.attacker_ammo_mags, battle.defender_ammo_mags]
 		mortar_bombs = [battle.attacker_mortar_bombs, battle.defender_mortar_bombs]
 		_spawn_staging_truck()
-	if world_continent != null:
-		var landscape: Landscape = Landscape.new()
-		landscape.name = "WorldTerrain"
-		landscape.roads = RoadNet.on(world_continent)
-		landscape.position = Vector3(
-			-world_at.x, -world_continent.land.height(world_at) - 0.5, -world_at.y
-		)
-		add_child(landscape)
-		landscape.follow(Vector3(world_at.x, 0.0, world_at.y))
 	_spawn_objective_markers()
-	_form_squads()
+	if campaign_war == null:
+		_form_squads()
 
 
 func _physics_process(delta: float) -> void:
@@ -158,13 +159,17 @@ func _physics_process(delta: float) -> void:
 	_neighbours.begin_tick(bots, player)
 	_shots_this_tick = 0
 	for bot: Bot in bots:
-		bot.step(delta)
+		if not campaign_draining:
+			bot.step(delta)
 		if bot.soldier.is_fit():
 			var t: int = bot.soldier.team
 			active_time[t] += delta
 			if bot.nerve.is_pinned():
 				pinned_time[t] += delta
 	_neighbours.end_tick()
+	if campaign_war != null:
+		for bot: Bot in bots:
+			bot.soldier.record.morale = bot.nerve.morale()
 	_step_shells(delta)
 	_step_flashes(delta)
 	if mortars_enabled and result == "":
@@ -182,7 +187,7 @@ func _physics_process(delta: float) -> void:
 ## Clears the field and starts again.
 func restart() -> void:
 	for bot: Bot in bots:
-		cover.release(bot.soldier.get_instance_id())
+		cover.release(bot.soldier.soldier_id())
 		remove_child(bot.soldier)
 		bot.soldier.queue_free()
 	bots.clear()
@@ -393,7 +398,7 @@ func call_mortar(
 
 func _step_mortar_calls(delta: float) -> void:
 	for team: int in 2:
-		if mortar_bombs[team] <= 0:
+		if _supply_count(team, true) <= 0:
 			continue
 		_mortar_cooldown[team] -= delta
 		if _mortar_cooldown[team] > 0.0:
@@ -401,7 +406,7 @@ func _step_mortar_calls(delta: float) -> void:
 		_mortar_cooldown[team] = rng.randf_range(16.0, 24.0)
 		var target_pos: Vector3 = _pick_mortar_target(team)
 		if target_pos != Vector3.INF:
-			mortar_bombs[team] -= 1
+			_draw(team, 1, true)
 			var scatter: Vector2 = Vector2.from_angle(rng.randf() * TAU) * rng.randf() * MORTAR_CEP
 			var aimed: Vector3 = target_pos + Vector3(scatter.x, 0.0, scatter.y)
 			var back: Vector3 = _spawns[team] - aimed
@@ -526,7 +531,7 @@ func _detonate_shell(shell: Dictionary, impact_pos: Vector3, impact_speed: float
 			)
 		var hits: float = float(res["hits"])
 		if hit_part != null and hits > 0.0 and rng.randf() < (1.0 - exp(-hits)):
-			var bid: int = body.get_instance_id()
+			var bid: int = body.soldier_id()
 			_last_hit_by_mortar[bid] = true
 			var push: Vector3 = (hit_part.global_position - origin).normalized() * 6.0
 			body.hurt(hit_part, float(res["damage"]), push, hit_part.global_position)
@@ -601,7 +606,7 @@ func _on_casualty(bot: Bot) -> void:
 		return
 	bot.counted = true
 	casualties_count[bot.soldier.team] += 1
-	if _last_hit_by_mortar.get(bot.soldier.get_instance_id(), false):
+	if _last_hit_by_mortar.get(bot.soldier.soldier_id(), false):
 		mortar_casualties[bot.soldier.team] += 1
 	else:
 		rifle_casualties[bot.soldier.team] += 1
@@ -609,7 +614,7 @@ func _on_casualty(bot: Bot) -> void:
 		wounded_count[bot.soldier.team] += 1
 	else:
 		killed_count[bot.soldier.team] += 1
-	cover.release(bot.soldier.get_instance_id())
+	cover.release(bot.soldier.soldier_id())
 	var shock: float = 1.0 / float(maxi(squad_size, 1))
 	for other: Bot in bots:
 		if other != bot and other.soldier.team == bot.soldier.team and other.soldier.is_fit():
@@ -647,7 +652,7 @@ func _form_squads() -> void:
 		if battle != null:
 			var e: Ledger.Entry = att_entries[i]
 			_apply_entry(bots[-1], e)
-		blue_ids.append(bots[-1].soldier.get_instance_id())
+		blue_ids.append(bots[-1].soldier.soldier_id())
 	for i: int in range(n_blue, att_entries.size()):
 		_att_wave_queue.append(att_entries[i])
 	for i: int in n_red:
@@ -655,15 +660,36 @@ func _form_squads() -> void:
 		if battle != null:
 			var e: Ledger.Entry = def_entries[i]
 			_apply_entry(bots[-1], e)
-		red_ids.append(bots[-1].soldier.get_instance_id())
+		red_ids.append(bots[-1].soldier.soldier_id())
 	for i: int in range(n_red, def_entries.size()):
 		_def_wave_queue.append(def_entries[i])
+	if campaign_war != null:
+		for team: int in [BLUE, RED]:
+			var ledger: Ledger = battle.attacker_ledger if team == BLUE else battle.defender_ledger
+			for entry: Ledger.Entry in ledger.entries:
+				if entry.health_state == Ledger.HealthState.DOWN and entry.has_pose:
+					_spawn(team, 0)
+					_apply_entry(bots[-1], entry)
+					bots[-1].counted = true
+					bots[-1].soldier.restore_down_pose()
 	orders.form_teams(BLUE, blue_ids, _layout_routes, objectives, defender_team == BLUE)
 	orders.form_teams(RED, red_ids, _layout_routes, objectives, defender_team == RED)
 
 
 func _apply_entry(bot: Bot, entry: Ledger.Entry) -> void:
-	_bot_ledger_ids[bot.soldier.get_instance_id()] = entry.id
+	if campaign_war != null:
+		bot.soldier.record = entry
+		bot.nerve = entry.nerve
+		bot.nerve.temper = entry.temper
+		bot.weapon = entry.weapon
+		if entry.has_pose:
+			bot.soldier.position = entry.position
+			bot.soldier.rotation.y = entry.facing
+			for key: String in entry.tactics:
+				bot.set(key, entry.tactics[key])
+			bot.soldier.set_motion(bot._crouch, bot._stride, 0.0)
+		return
+	_bot_ledger_ids[bot.soldier.soldier_id()] = entry.id
 	bot.soldier.health = entry.health
 	bot.nerve.temper = entry.temper
 	bot.weapon.spares = maxi(entry.mags_left - 1, 0)
@@ -674,7 +700,7 @@ func write_back_battle() -> void:
 	if battle == null:
 		return
 	for bot: Bot in bots:
-		var bid: int = bot.soldier.get_instance_id()
+		var bid: int = bot.soldier.soldier_id()
 		if not _bot_ledger_ids.has(bid):
 			continue
 		var entry_id: int = _bot_ledger_ids[bid]
@@ -698,7 +724,7 @@ func _step_orders(delta: float) -> void:
 		var pinned_count: int = 0
 		var fit_count: int = 0
 		for bot: Bot in bots:
-			if bot.soldier.is_fit() and bot.soldier.get_instance_id() in ft.member_ids:
+			if bot.soldier.is_fit() and bot.soldier.soldier_id() in ft.member_ids:
 				fit_count += 1
 				if bot.nerve.is_pinned():
 					pinned_count += 1
@@ -708,7 +734,7 @@ func _step_orders(delta: float) -> void:
 
 ## Ordered goal point from the soldier's fire team, or fallback spawn/objective.
 func order_goal_for(soldier: Soldier) -> Vector3:
-	var ft: SquadOrders.FireTeam = orders.team_of(soldier.get_instance_id())
+	var ft: SquadOrders.FireTeam = orders.team_of(soldier.soldier_id())
 	if ft == null or objectives.is_empty():
 		return _spawns[1 - soldier.team]
 	var obj_pos: Vector3 = objectives[0].at
@@ -716,7 +742,7 @@ func order_goal_for(soldier: Soldier) -> Vector3:
 		if obj.name.to_lower() == ft.objective:
 			obj_pos = obj.at
 			break
-	return orders.goal_for(soldier.get_instance_id(), soldier.position, obj_pos)
+	return orders.goal_for(soldier.soldier_id(), soldier.position, obj_pos)
 
 
 ## How many of a side can still fight, the player included.
@@ -733,9 +759,26 @@ func _tended(casualty: Soldier) -> bool:
 	return bots.any(func(bot: Bot) -> bool: return bot.casualty == casualty)
 
 
-func _draw(team: int, wanted: int) -> int:
-	var given: int = clampi(wanted, 0, store[team])
-	store[team] -= given
+func _supply_count(team: int, mortar: bool = false) -> int:
+	if campaign_war == null:
+		return mortar_bombs[team] if mortar else store[team]
+	var node: int = battle.from_node if team == BLUE else battle.node
+	var price: float = 0.5 if mortar else 0.05
+	return int(campaign_war.bases[node].stock[War.Good.SUPPLIES] / price)
+
+
+func _draw(team: int, wanted: int, mortar: bool = false) -> int:
+	var given: int = clampi(wanted, 0, _supply_count(team, mortar))
+	if campaign_war != null:
+		var node: int = battle.from_node if team == BLUE else battle.node
+		var price: float = 0.5 if mortar else 0.05
+		campaign_war.bases[node].stock[War.Good.SUPPLIES] = maxf(
+			campaign_war.bases[node].stock[War.Good.SUPPLIES] - given * price, 0.0
+		)
+	elif mortar:
+		mortar_bombs[team] -= given
+	else:
+		store[team] -= given
 	return given
 
 
@@ -776,7 +819,7 @@ func _beaten(team: int, delta: float) -> bool:
 		fit += 1
 		dry += int(player.weapon.is_dry())
 	_withdrawn[team] = _withdrawn[team] + delta if fit > 0 and broken == fit else 0.0
-	var spent: bool = dry == fit and store[team] == 0
+	var spent: bool = dry == fit and _supply_count(team) == 0
 	return fit == 0 or spent or _withdrawn[team] >= WITHDRAWN_TIME
 
 
@@ -852,6 +895,12 @@ func _judge(delta: float) -> void:
 
 
 func _finish_or_pause(attacker_won: bool) -> void:
+	if campaign_war != null:
+		if not _battle_committed:
+			_battle_committed = true
+			_banner.text = result
+			battle_finished.emit(attacker_won, result)
+		return
 	if battle != null:
 		if not _battle_committed:
 			_battle_committed = true
@@ -935,5 +984,13 @@ func _update_facts() -> void:
 	)
 	_facts_label.text = (
 		"%s (%s) | Blue %d (ammo %d, mortar %d) | Red %d | %s"
-		% [place, holder, _fit(BLUE), store[BLUE], mortar_bombs[BLUE], _fit(RED), convoy]
+		% [
+			place,
+			holder,
+			_fit(BLUE),
+			_supply_count(BLUE),
+			_supply_count(BLUE, true),
+			_fit(RED),
+			convoy
+		]
 	)

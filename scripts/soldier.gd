@@ -57,15 +57,40 @@ const HINGE_JOINTS: Array[Array] = [
 	["ThighR", "ShinR", Vector3(0.11, 0.485, 0), -1.0],
 ]
 
-var health: float = 100.0
+var record: Ledger.Entry
+var health: float = 100.0:
+	get:
+		return record.health if record != null else health
+	set(value):
+		health = value
+		if record != null:
+			record.health = value
+			if value <= 0.0:
+				record.health_state = Ledger.HealthState.DEAD
+			elif not down:
+				record.health_state = (
+					Ledger.HealthState.WOUNDED if value < 99.0 else Ledger.HealthState.FIT
+				)
 var armored: bool = false
 var tint: Color = Color(0.25, 0.35, 0.3)
 var team: int = 0
 ## Holds a rifle up, and carries it in the hands.
 var armed: bool = false
 var can_go_down: bool = false
-var down: bool = false
-var bleeding: float = 0.0
+var down: bool = false:
+	get:
+		return record.health_state == Ledger.HealthState.DOWN if record != null else down
+	set(value):
+		down = value
+		if record != null and record.is_alive():
+			record.health_state = Ledger.HealthState.DOWN if value else Ledger.HealthState.WOUNDED
+var bleeding: float = 0.0:
+	get:
+		return record.bleeding if record != null else bleeding
+	set(value):
+		bleeding = value
+		if record != null:
+			record.bleeding = value
 
 var _parts: Dictionary[String, SoldierPart] = {}
 var _lean: Vector2 = Vector2.ZERO
@@ -75,6 +100,10 @@ var _stride: float = 0.0
 var _gait: float = 0.0
 var _aim: float = 0.0
 var _posed: bool = false
+
+
+func soldier_id() -> int:
+	return record.id if record != null else get_instance_id()
 
 
 func _ready() -> void:
@@ -221,6 +250,12 @@ static func _rest(part_name: String) -> Vector3:
 		if row[0] == part_name:
 			return row[2]
 	return Vector3.ZERO
+
+
+func restore_down_pose() -> void:
+	rotation.x = -PI * 0.5
+	for body: SoldierPart in _parts.values():
+		body.collision_layer = RAGDOLL_LAYER
 
 
 ## Flat on the back, out of everyone's way but still there to be hit.

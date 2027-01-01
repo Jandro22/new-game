@@ -176,7 +176,7 @@ func _pitch_to_target() -> float:
 
 ## Gives ground: to cover farther from the threat, or straight back toward where it came from.
 func fall_back() -> void:
-	var key: int = soldier.get_instance_id()
+	var key: int = soldier.soldier_id()
 	var pick: int = _field.choose(
 		soldier.position, _threat(), FALL_BACK_RANGE, false, key, is_protected
 	)
@@ -244,7 +244,7 @@ func _tend(delta: float) -> void:
 func _take_from_casualty() -> void:
 	casualty.stop_bleeding()
 	_skirmish.rearm(self)
-	var key: int = soldier.get_instance_id()
+	var key: int = soldier.soldier_id()
 	var pick: int = _field.choose(
 		soldier.position, _threat(), FALL_BACK_RANGE, false, key, is_protected
 	)
@@ -280,9 +280,9 @@ func _look() -> void:
 		# Remember where they stand and relay to the fire team after a short delay.
 		_last_seen = (target.get_parent() as Node3D).global_position
 		_age = 0.0
-		_skirmish.orders.report_contact(soldier.get_instance_id(), _last_seen)
+		_skirmish.orders.report_contact(soldier.soldier_id(), _last_seen)
 	else:
-		var shared: Vector3 = _skirmish.orders.shared_contact(soldier.get_instance_id())
+		var shared: Vector3 = _skirmish.orders.shared_contact(soldier.soldier_id())
 		if shared != Vector3.INF:
 			_last_seen = shared
 			_age = minf(_age, 1.0)
@@ -328,7 +328,7 @@ func _end_peek() -> void:
 func _relocate(push: bool) -> void:
 	_peeks = 0
 	var threat: Vector3 = _threat()
-	var key: int = soldier.get_instance_id()
+	var key: int = soldier.soldier_id()
 	var ft: SquadOrders.FireTeam = _skirmish.orders.team_of(key)
 	var anchor: Vector3 = soldier.position
 	if ft != null:

@@ -9,6 +9,7 @@ const SNAP: float = 0.25
 const TEAMS: Array[String] = ["blue", "red"]
 
 var boundary := PackedVector2Array()
+var boundary_gaps: Dictionary[int, float] = {}
 var ground: Vector2 = Vector2.ZERO
 ## Indexed by team.
 var spawns: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
@@ -59,7 +60,12 @@ class Objective:
 
 
 static func load_file(path: String, kit: Kit) -> Layout:
-	return parse(FileAccess.get_file_as_string(path), kit)
+	var source: String = FileAccess.get_file_as_string(path)
+	if source.is_empty() and FileAccess.file_exists(path.get_basename() + ".blueprint"):
+		var blueprint: String = FileAccess.get_file_as_string(path.get_basename() + ".blueprint")
+		if SpaceBlueprint.is_space_blueprint(blueprint):
+			source = SpaceBlueprint.new().compile(blueprint)
+	return parse(source, kit)
 
 
 static func parse(text: String, kit: Kit) -> Layout:
@@ -85,6 +91,17 @@ static func parse(text: String, kit: Kit) -> Layout:
 func _read(words: PackedStringArray, kit: Kit, spawned: Dictionary[int, bool]) -> String:
 	var problem: String = ""
 	match words[0]:
+		"boundary_gap":
+			if (
+				not boundary.is_empty()
+				or words.size() != 3
+				or not words[1].is_valid_int()
+				or not words[2].is_valid_float()
+				or words[1].to_int() < 0
+				or words[2].to_float() <= 0.0
+			):
+				return "boundary_gap takes an edge index and positive width in metres before boundary"
+			boundary_gaps[words[1].to_int()] = words[2].to_float()
 		"segment", "boundary":
 			problem = _segment(words, kit) if words[0] == "segment" else _boundary(words, kit)
 		"plate":
@@ -268,13 +285,41 @@ func _boundary(words: PackedStringArray, kit: Kit) -> String:
 		return "one boundary of at least three vertices required"
 	for i: int in range(1, words.size(), 2):
 		var j := i + 2 if i + 2 < words.size() else 1
-		var problem := _segment(
-			PackedStringArray(["segment", "berm", words[i], words[i + 1], words[j], words[j + 1]]),
-			kit
-		)
-		if problem != "":
+		var edge: int = (i - 1) >> 1
+		var original: PackedStringArray = [
+			"segment", "berm", words[i], words[i + 1], words[j], words[j + 1]
+		]
+		var problem: String = segment_error(original)
+		if not problem.is_empty():
+			return problem
+		var from: Vector2 = Vector2(words[i].to_float(), words[i + 1].to_float())
+		var to: Vector2 = Vector2(words[j].to_float(), words[j + 1].to_float())
+		problem = _boundary_edge(from, to, boundary_gaps.get(edge, 0.0) / CELL, kit)
+		if not problem.is_empty():
 			return problem
 		boundary.append(Vector2(float(words[i]), float(words[i + 1])) * CELL)
+	for edge: int in boundary_gaps:
+		if edge >= boundary.size():
+			return "boundary gap refers to a missing edge"
 	if Geometry2D.triangulate_polygon(boundary).is_empty():
 		return "invalid boundary"
+	return ""
+
+
+func _boundary_edge(from: Vector2, to: Vector2, width: float, kit: Kit) -> String:
+	if width > 0.0 and width >= from.distance_to(to) - 0.25:
+		return "boundary gap leaves too little berm"
+	var spans: Array[Vector2] = [from, to]
+	if width > 0.0:
+		var middle: Vector2 = (from + to) * 0.5
+		var half: Vector2 = (to - from).normalized() * width * 0.5
+		spans = [from, middle - half, middle + half, to]
+	for i: int in range(0, spans.size(), 2):
+		var a: Vector2 = spans[i]
+		var b: Vector2 = spans[i + 1]
+		var problem: String = _segment(
+			PackedStringArray(["segment", "berm", str(a.x), str(a.y), str(b.x), str(b.y)]), kit
+		)
+		if not problem.is_empty():
+			return problem
 	return ""

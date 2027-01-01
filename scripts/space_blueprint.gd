@@ -77,7 +77,7 @@ func compile(text: String) -> String:
 	if not errors.is_empty():
 		return ""
 
-	_emit_header()
+	_emit_header(data)
 	_pass2_spawns_and_buildings(data)
 	# Clean corner-to-corner curtains (joining building corners / boundary berm; zero dangling ends).
 	for c_var: Variant in data.get("curtains", []):
@@ -152,9 +152,7 @@ static func outline(data: Dictionary) -> PackedVector2Array:
 	return found
 
 
-# ---------------------------------------------------------------------------
 # Pass 1: Protected Voids First (Zero FULL WALL allowed inside)
-# ---------------------------------------------------------------------------
 func _pass1_voids(data: Dictionary) -> void:
 	_boundary = outline(data)
 	var max_abs: float = 40.0
@@ -215,20 +213,23 @@ func _pass1_voids(data: Dictionary) -> void:
 			)
 
 
-func _emit_header() -> void:
+func _emit_header(data: Dictionary) -> void:
 	var gw: int = roundi(_ground_size.x / CELL)
 	var gd: int = roundi(_ground_size.y / CELL)
 	_out.append("ground %d %d" % [gw, gd])
 	_out.append("defender %s" % _defender)
+	for gate: Variant in data.get("boundary_gaps", []):
+		if not gate is Array or gate.size() != 2:
+			errors.append("boundary_gaps entries need an edge index and width in metres")
+			continue
+		_out.append("boundary_gap %s %s" % [str(gate[0]), str(gate[1])])
 	var bparts := PackedStringArray()
 	for p: Vector2 in _boundary:
 		bparts.append("%.2f %.2f" % [p.x / CELL, p.y / CELL])
 	_out.append("boundary %s" % " ".join(bparts))
 
 
-# ---------------------------------------------------------------------------
 # Pass 2: Spawn Bunkers + Closed Building Footprints
-# ---------------------------------------------------------------------------
 func _pass2_spawns_and_buildings(data: Dictionary) -> void:
 	var spawns_dict: Dictionary = data.get("spawns", {})
 	for team: String in ["blue", "red"]:

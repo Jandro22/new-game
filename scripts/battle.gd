@@ -63,3 +63,55 @@ static func apply_to_war(
 		war.capture(battle.node, battle.attacker, battle.from_node)
 	war.sync_troops_stock(battle.from_node)
 	war.sync_troops_stock(battle.node)
+
+
+static func advance_approach(war: War, source: int, trip: SupplyNet.Trip) -> void:
+	var pair: Vector2i = Vector2i(source, trip.to)
+	if not war.approaches.has(pair):
+		war.approaches[pair] = war.now + trip.seconds()
+		return
+	if war.now >= war.approaches[pair] and resolve_contact(war, source, trip.to):
+		war.approaches.erase(pair)
+
+
+static func resolve_contact(war: War, node: int, enemy_node: int) -> bool:
+	var base: War.Base = war.bases[node]
+	var enemy: War.Base = war.bases[enemy_node]
+	if base.ledger == null or enemy.ledger == null or base.faction == enemy.faction:
+		return true
+	var faction: int = base.faction
+	var fa: Faction.Profile = Faction.profile(faction as Faction.Id)
+	var fb: Faction.Profile = Faction.profile(enemy.faction as Faction.Id)
+	var frontage: int = 8 if war.net.types[enemy_node] == Theatre.Type.FORT else 14
+	var cfg: Attrition.Config = Attrition.Config.new()
+	cfg.frontage_a = frontage
+	cfg.frontage_b = frontage
+	cfg.exposure_a = 0.42
+	cfg.exposure_b = 0.26 if war.net.types[enemy_node] == Theatre.Type.FORT else 0.36
+	cfg.break_loss_a = fa.break_loss_pct
+	cfg.break_loss_b = fb.break_loss_pct
+	cfg.fire_discipline_a = fa.fire_discipline
+	cfg.fire_discipline_b = fb.fire_discipline
+	var step: Attrition.StepResult = Attrition.step_hour(base.ledger, enemy.ledger, cfg, war._rng)
+	base.ledger.step_casualties(2.0, war._rng)
+	enemy.ledger.step_casualties(2.0, war._rng)
+	if base.stock[War.Good.SUPPLIES] > 1.0:
+		var given: int = base.ledger.resupply_mags(int(minf(base.stock[War.Good.SUPPLIES], 20.0)))
+		base.stock[War.Good.SUPPLIES] = maxf(
+			base.stock[War.Good.SUPPLIES] - float(given) * 0.05, 0.0
+		)
+	if enemy.stock[War.Good.SUPPLIES] > 1.0:
+		var def_given: int = enemy.ledger.resupply_mags(
+			int(minf(enemy.stock[War.Good.SUPPLIES], 20.0))
+		)
+		enemy.stock[War.Good.SUPPLIES] = maxf(
+			enemy.stock[War.Good.SUPPLIES] - float(def_given) * 0.05, 0.0
+		)
+	war.battles += 1
+	if step.broken_b and not step.broken_a:
+		war.capture(enemy_node, faction, node)
+	elif step.broken_a:
+		base.ledger.recover_morale(2.0)
+	war.sync_troops_stock(node)
+	war.sync_troops_stock(enemy_node)
+	return step.broken_a or step.broken_b

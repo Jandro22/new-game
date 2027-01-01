@@ -11,7 +11,6 @@ const KEYS: Dictionary[StringName, Array] = {
 	&"sprint": [KEY_SHIFT],
 	&"crouch": [KEY_CTRL, KEY_C],
 	&"reload": [KEY_R],
-	&"switch_area": [KEY_F1],
 	&"board": [KEY_E],
 	&"change_seat": [KEY_F],
 	&"sleep": [KEY_T],

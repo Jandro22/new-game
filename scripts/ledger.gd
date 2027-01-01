@@ -4,7 +4,7 @@ extends RefCounted
 ## Nothing is rolled twice: every unit carries its exact surviving soldiers, their temper,
 ## health state, remaining magazines, and morale across distant hourly ticks and live skirmishes.
 
-enum HealthState { FIT, WOUNDED, DOWN, DEAD }
+enum HealthState { FIT, WOUNDED, DOWN, DEAD, CAPTURED }
 
 
 class Entry:
@@ -13,8 +13,30 @@ class Entry:
 	var temper: Nerve.Temper = Nerve.Temper.FOLLOWER
 	var health_state: HealthState = HealthState.FIT
 	var health: float = 100.0
-	var mags_left: int = 7
+	var weapon: Weapon = Weapon.new()
+	var nerve: Nerve = Nerve.new()
+	var bleeding: float = 0.0
+	var has_pose: bool = false
+	var position: Vector3
+	var facing: float
+	var tactics: Dictionary = {}
+	var mags_left: int:
+		get:
+			return weapon.spares + int(weapon.ammo > 0)
+		set(value):
+			var count: int = maxi(value, 0)
+			if count == 0:
+				weapon.ammo = 0
+				weapon.spares = 0
+			elif weapon.ammo == 0 and weapon.spares <= 0:
+				weapon.ammo = weapon.magazine_size
+				weapon.spares = count - 1
+			else:
+				weapon.spares = count - int(weapon.ammo > 0)
 	var morale: float = 0.6
+
+	func _init() -> void:
+		weapon.spares = 6
 
 	func is_fit() -> bool:
 		return health_state == HealthState.FIT or health_state == HealthState.WOUNDED
@@ -35,6 +57,19 @@ class Entry:
 
 var entries: Array[Entry] = []
 var next_id: int = 1
+
+
+static func embark(war: War, vehicle: War.Vehicle, source: int) -> void:
+	var count: int = floori(vehicle.cargo[War.Good.TROOPS] / War.SOLDIER)
+	if count <= 0:
+		vehicle.cargo[War.Good.TROOPS] = 0.0
+		return
+	if war.is_landing(source):
+		vehicle.roster = Ledger.create(count, war._rng.randi())
+		war.register_ledger(vehicle.roster)
+	elif war.bases[source].ledger != null:
+		war.bases[source].ledger.transfer_fit_to(vehicle.roster, count)
+	vehicle.cargo[War.Good.TROOPS] = float(vehicle.roster.entries.size()) * War.SOLDIER
 
 
 static func create(count: int, seed_value: int = 1, start_mags: int = 7) -> Ledger:
