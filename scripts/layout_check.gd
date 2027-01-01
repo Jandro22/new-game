@@ -35,6 +35,10 @@ var lines: Array[String] = []
 var errors: Array[String] = []
 var warnings: Array[String] = []
 
+## For the solver: the worst cover gap on any route, and how many routes are short of the target.
+var worst_gap: RouteGrid.Gap = RouteGrid.Gap.new()
+var missing_routes: int = 0
+
 ## What the measurements found, for drawing. Routes are indexed by team.
 var routes: Array[Array] = [[], []]
 var firing_points: Array[Vector3] = []
@@ -198,7 +202,11 @@ func _approach(objective: Layout.Objective, team: int, spawn: Vector3) -> void:
 	var gap: float = 0.0
 	routes[team].append_array(found)
 	for route: PackedVector3Array in found:
-		gap = maxf(gap, RouteGrid.cover_gap(route, _world.cover.points, COVER_REACH))
+		var stretch: RouteGrid.Gap = RouteGrid.worst_gap(route, _world.cover.points, COVER_REACH)
+		gap = maxf(gap, stretch.length)
+		if stretch.length > worst_gap.length:
+			worst_gap = stretch
+	missing_routes += maxi(RouteGrid.ROUTES_WANTED - found.size(), 0)
 	lines.append(
 		"%s: %.1f s run, routes %d, longest cover gap %.0f m" % [title, seconds, found.size(), gap]
 	)

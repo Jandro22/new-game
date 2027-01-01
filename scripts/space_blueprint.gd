@@ -11,6 +11,8 @@ extends RefCounted
 
 const CELL: float = Layout.CELL
 const COVER_MAX_GAP: float = 12.0
+## Buildings and spawns must stand this far inside the boundary.
+const CONTAINMENT: float = 2.0
 
 var errors: Array[String] = []
 var warnings: Array[String] = []
@@ -86,6 +88,10 @@ func compile(text: String) -> String:
 	_pass3_upper_and_bridges(data)
 	_pass4_objectives(data)
 	_pass5_cover_islands(data)
+	# Islands placed by hand or by the solver, each [x, z, degrees].
+	for island: Variant in data.get("islands", []):
+		var values: Array = island
+		_emit_cover_island(_to_vec2(values), float(values[2]), true)
 
 	stats = {
 		"base": str(data.get("base", "unnamed")),
@@ -131,6 +137,12 @@ func _pass1_voids(data: Dictionary) -> void:
 			_boundary.append(_to_vec2(pt))
 	else:
 		_boundary = _make_organic_boundary("polygon_organic(radius=76, sides=12, seed=42)")
+
+	# `north_clip: 50` cuts the outline off at z = -50, dropping ground nobody fights over.
+	var clip: float = float(data.get("north_clip", 0.0))
+	if clip > 0.0:
+		for i: int in _boundary.size():
+			_boundary[i].y = maxf(_boundary[i].y, -clip)
 
 	var max_abs: float = 40.0
 	for p: Vector2 in _boundary:
@@ -218,6 +230,7 @@ func _pass2_spawns_and_buildings(data: Dictionary) -> void:
 		_spawns[team] = {"pos": pos, "size": size, "angle": angle, "exits": exits}
 		_out.append("spawn %s %.2f 0 %.2f" % [team, pos.x / CELL, pos.y / CELL])
 		_no_cover_pts.append({"pos": pos, "radius": maxf(size.x, size.y) * 0.65})
+		_require_inside("%s spawn" % team, _obb_poly(pos, size, angle))
 		_emit_spawn_bunker(team, pos, size, angle, exits)
 
 	var defender_spawn: Vector2 = _spawns[_defender]["pos"]
@@ -232,6 +245,7 @@ func _pass2_spawns_and_buildings(data: Dictionary) -> void:
 		var angle: float = float(b.get("angle", 0.0))
 		var floors: int = int(b.get("floors", 1))
 		var poly := _obb_poly(pos, size, angle)
+		_require_inside("building '%s'" % id, poly)
 		var bdata: Dictionary = {
 			"id": id,
 			"pos": pos,
@@ -270,6 +284,14 @@ func _pass2_spawns_and_buildings(data: Dictionary) -> void:
 			)
 		_emit_building_ground(bdata, defender_spawn, attacker_spawn)
 		_no_cover_pts.append({"pos": pos, "radius": 2.0})
+
+
+## Records an error if any corner of a footprint is outside the boundary or too close to it.
+func _require_inside(what: String, poly: PackedVector2Array) -> void:
+	for corner: Vector2 in poly:
+		if not _inside_boundary(corner, CONTAINMENT):
+			errors.append("%s leaves the boundary at (%.0f, %.0f)" % [what, corner.x, corner.y])
+			return
 
 
 func _emit_spawn_bunker(

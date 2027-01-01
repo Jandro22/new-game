@@ -1,5 +1,7 @@
 extends RefCounted
 ## Architectural preferences. Never trade a broken safety rule for a higher score.
+## Two wall ends facing each other across this much are a doorway or gate, not a loose end.
+const PORTAL: float = 8.5
 var spread := Vector3.ZERO
 var low_share := 0.0
 var elevated := 0.0
@@ -203,7 +205,7 @@ func _joins(
 		var nearest := Geometry3D.get_closest_point_to_segment(p, sill[0], sill[1])
 		if absf(nearest.y - p.y) < 0.5 and nearest.distance_to(p) < 0.35:
 			return true
-	# Collinear doorway portal check: opposing piers facing across a <= 5.5 m doorway on the
+	# Collinear portal check: opposing piers facing across a doorway or gate on the
 	# same wall line are structurally part of a closed building perimeter, not dangling shards.
 	var own_line := lines[skip]
 	var own_dir := (own_line[1] - own_line[0]).normalized()
@@ -221,7 +223,7 @@ func _joins(
 				continue
 			var gap := q - p
 			var dist := gap.length()
-			if dist >= 0.35 and dist <= 5.5 and gap.normalized().dot(outward) > 0.99:
+			if dist >= 0.35 and dist <= PORTAL and gap.normalized().dot(outward) > 0.99:
 				return true
 	var at := Vector2(p.x, p.z)
 	for i: int in boundary.size():

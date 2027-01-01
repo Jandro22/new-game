@@ -78,42 +78,25 @@ The outer berm is a physical retaining wall, not a terrain heightmap.
 
 | Approach | Fastest run | Separate routes | Worst cover gap |
 |---|---:|---:|---:|
-| Blue to Pumps | 29.5 s | 3 | 14 m |
-| Red to Pumps | 24.1 s | 3 | 15 m |
-| Blue to Control | 30.7 s | 3 | 6 m |
-| Red to Control | 23.2 s | 3 | 8 m |
+| Blue to Pumps | 22.7 s | 3 | 11 m |
+| Red to Pumps | 15.7 s | 2 | 4 m |
+| Blue to Control | 22.4 s | 3 | 5 m |
+| Red to Control | 16.2 s | 2 | 4 m |
 
-Both objectives have four ways in. The checker reports zero errors and four
-warnings for both Red run times and both Pumps cover gaps. No spawn exposure
-was found across 1,974 samples. The longest sampled line rounds to 60 m.
-Visibility is sampled and cannot rule out longer lines between samples.
+**It does not pass yet.** Three errors remain: Red has 2 routes to each point, not 3, and the longest
+sampled line of sight is 97 m against a limit of 60. No spawn is seen from outside.
+The longest line moves between 83 and 102 m from one small change to the next, so several lines are open.
 
-## Architectural score
+## Repairing a draft
 
-Depot scores 59.9/100. Safety checks run independently. The clearance term
-uses a Gaussian about the three target shares. Wall joins measure length-weighted
-endpoint connections, a proxy that cannot prove a room is enclosed. A 2 by 2
-floor test separates broad hubs from narrow links inside each connected deck.
-The three hubs have 7.1% narrow cells and a 132 m upper transfer.
+```sh
+godot --headless -s res://tools/solve_blueprint.gd -- res://assets/layouts/drafts/depot.blueprint 40
+```
 
-| Measure | Observed | Preference |
-|---|---:|---:|
-| Clearance at most 4 m / 4–8 m / over 8 m | 62.0 / 30.8 / 7.2% | 30 / 45 / 25% |
-| Active cover share | 19.9% | 15–25% |
-| Raised active samples | 11.7% | 15–25% |
-| Two-way firing zones | 4 | 4 or more |
-| Active samples | 83.2% | 90% |
-| Objective signature L1 distance | 0.378 | 0.5 for full credit |
+It tries walls across the longest line, cover on the barest stretch and moving a building, scores each with the
+checker and keeps what improves. It rewrites the file without its comments. About 3 s a try. It has closed
+cover gaps here, but not routes or long lines: those need a change of shape.
 
-Clearance uses horizontal distance to an oriented full wall at eye height.
-Active samples are within 12 m of a selected route or the upper transfer.
-Low and timber cover counts within 12 m of a route or objective. Long segments
-are sampled at intervals of at most 1 m. The main gaps are small open yards
-and limited upper floor area.
-
-The eight-value fingerprint records normalized mean clearance, three-band entropy,
-90th percentile visible range, elevated share weighted by tactical overlooks,
-cycles per route cell, route-use Gini, nearby visible-count contrast and signed
-Red-versus-Blue cover/elevation advantage mapped to 0â€“1. The last three are
-proxies derived from selected routes and sampled views. No continental archive
-or search runs during a level check.
+## Wall joins
+Facing wall ends up to 8.5 m apart now count as a doorway or gate (it was 5.5 m), so the figure is not
+comparable with earlier ones.

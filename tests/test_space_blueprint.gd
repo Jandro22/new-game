@@ -94,3 +94,10 @@ bridges:
 	assert_int(int(sbp.stats["bridges"])).is_equal(1)
 	assert_float(float(sbp.stats["bridge_min_width"])).is_equal_approx(6.0, 0.001)
 	assert_array(Layout.parse(text, _kit).errors).is_empty()
+
+
+func test_buildings_must_stand_inside_the_clipped_boundary() -> void:
+	var source := FileAccess.get_file_as_string("res://assets/layouts/drafts/depot.blueprint")
+	var blueprint := SpaceBlueprint.new()
+	blueprint.compile(source + "\nnorth_clip: 20\n")
+	assert_str("\n".join(blueprint.errors)).contains("leaves the boundary")

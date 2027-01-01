@@ -82,7 +82,8 @@ statements are listed at the top of `scripts/blueprint.gd`.
 
 - Roads are claimed first. Building on one, or on another building, is a compile error.
 - Check one with `check_layout.gd -- res://assets/layouts/drafts/depot.blueprint`; it writes the `.layout`.
-- Not there yet: upper floors, roofs, and any search that tunes positions by itself.
+- Space blueprints (first line `base:`) place rotated buildings, roads and upper floors in metres. They are
+  repaired with `tools/solve_blueprint.gd`. `north_clip` trims dead ground; buildings must stay inside the boundary.
 
 ## Validator
 Run after every layout change (`tools/check.ps1` runs it too, and fails on errors):

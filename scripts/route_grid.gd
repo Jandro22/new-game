@@ -2,6 +2,15 @@ class_name RouteGrid
 extends RefCounted
 ## Walkable floor as points one metre apart, for finding different ways between two places.
 
+
+## A stretch of route without cover.
+class Gap:
+	extends RefCounted
+	var length: float = 0.0
+	var at: Vector3
+	var along: Vector3
+
+
 ## Largest height change between neighbouring points: ramps pass, ledges do not.
 const MAX_RISE: float = 0.8
 const ROUTES_WANTED: int = 3
@@ -110,15 +119,30 @@ static func length_of(route: PackedVector3Array) -> float:
 
 ## The longest stretch of a route with no cover point within `reach`.
 static func cover_gap(route: PackedVector3Array, covers: Array[Vector3], reach: float) -> float:
-	var longest: float = 0.0
-	var run: float = 0.0
+	return worst_gap(route, covers, reach).length
+
+
+## That stretch: how long it is, its middle and its heading.
+static func worst_gap(route: PackedVector3Array, covers: Array[Vector3], reach: float) -> Gap:
+	var worst: Gap = Gap.new()
+	var run: PackedVector3Array = PackedVector3Array()
+	var length: float = 0.0
 	for i: int in range(1, route.size()):
 		var near: bool = covers.any(
 			func(cover: Vector3) -> bool: return cover.distance_to(route[i]) <= reach
 		)
-		run = 0.0 if near else run + route[i - 1].distance_to(route[i])
-		longest = maxf(longest, run)
-	return longest
+		if near:
+			run.clear()
+			length = 0.0
+			continue
+		run.append(route[i])
+		length += route[i - 1].distance_to(route[i])
+		if length > worst.length:
+			worst.length = length
+			var middle: int = floori(run.size() * 0.5)
+			worst.at = run[middle]
+			worst.along = (route[i] - route[i - 1]).normalized()
+	return worst
 
 
 ## How many separate ways, up to `wanted`, lead from a place to `radius` metres away.

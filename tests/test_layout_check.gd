@@ -149,3 +149,13 @@ func _check_crossing(world: Skirmish, start: Vector3, end: Vector3) -> void:
 	assert_bool(path.is_empty()).is_false()
 	for point: Vector3 in path:
 		assert_float(point.y).is_equal_approx(start.y, 0.6)
+
+
+func test_the_worst_cover_gap_reports_where_it_is() -> void:
+	var route: PackedVector3Array = PackedVector3Array()
+	for x: int in 31:
+		route.append(Vector3(x, 0, 0))
+	var covers: Array[Vector3] = [Vector3(0, 0, 0), Vector3(10, 0, 0), Vector3(30, 0, 0)]
+	var gap: RouteGrid.Gap = RouteGrid.worst_gap(route, covers, 2.0)
+	assert_float(gap.length).is_equal(15.0)
+	assert_float(gap.at.x).is_between(18.0, 22.0)
