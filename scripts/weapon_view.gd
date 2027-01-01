@@ -1,0 +1,94 @@
+class_name WeaponView
+extends Node3D
+## Placeholder rifle held in view: sway, kick, muzzle flash and a synthesized shot.
+
+const HIP: Vector3 = Vector3(0.2, -0.2, -0.52)
+const AIMED: Vector3 = Vector3(0.0, -0.075, -0.56)
+const SAMPLE_RATE: int = 22050
+
+var _kick: float = 0.0
+var _bob: float = 0.0
+var _flash_left: float = 0.0
+var _flash: OmniLight3D = OmniLight3D.new()
+var _shot: AudioStreamPlayer = AudioStreamPlayer.new()
+
+
+func _ready() -> void:
+	position = HIP
+	_box("Receiver", Vector3(0.05, 0.08, 0.34), Vector3.ZERO)
+	_box("Barrel", Vector3(0.022, 0.022, 0.26), Vector3(0.0, 0.012, -0.29))
+	_box("Magazine", Vector3(0.035, 0.12, 0.06), Vector3(0.0, -0.09, -0.04))
+	_box("Stock", Vector3(0.04, 0.07, 0.14), Vector3(0.0, -0.015, 0.23))
+	_box("RearSight", Vector3(0.005, 0.035, 0.01), Vector3(-0.016, 0.0575, 0.1))
+	_box("RearSightRight", Vector3(0.005, 0.035, 0.01), Vector3(0.016, 0.0575, 0.1))
+	_box("FrontSight", Vector3(0.003, 0.055, 0.006), Vector3(0.0, 0.0475, -0.4))
+	_flash.name = "Flash"
+	_flash.light_color = Color(1.0, 0.7, 0.35)
+	_flash.omni_range = 6.0
+	_flash.position = Vector3(0.0, 0.01, -0.46)
+	_flash.visible = false
+	add_child(_flash)
+	_shot.name = "Shot"
+	_shot.stream = _make_shot()
+	_shot.volume_db = -8.0
+	_shot.max_polyphony = 6
+	add_child(_shot)
+
+
+func animate(delta: float, aiming: bool, speed: float, grounded: bool) -> void:
+	var stride: float = speed if grounded else 0.0
+	_bob += delta * stride * 1.7
+	var sway: float = (
+		clampf(stride / MovementModel.SPRINT_SPEED, 0.0, 1.0) * (0.002 if aiming else 0.012)
+	)
+	var target: Vector3 = (
+		(AIMED if aiming else HIP) + Vector3(sin(_bob) * sway, absf(cos(_bob)) * sway, 0.0)
+	)
+	position = position.lerp(target + Vector3(0.0, 0.0, _kick), 1.0 - exp(-20.0 * delta))
+	_kick = lerpf(_kick, 0.0, 1.0 - exp(-14.0 * delta))
+	_flash_left -= delta
+	_flash.visible = _flash_left > 0.0
+
+
+func shoot() -> void:
+	_kick = 0.05
+	_flash_left = 0.04
+	_shot.pitch_scale = randf_range(0.94, 1.06)
+	_shot.play()
+
+
+func _box(part: String, size: Vector3, at: Vector3) -> void:
+	var mesh: BoxMesh = BoxMesh.new()
+	mesh.size = size
+	var material: StandardMaterial3D = StandardMaterial3D.new()
+	material.albedo_color = Color(0.13, 0.14, 0.15)
+	material.roughness = 0.55
+	material.metallic = 0.4
+	mesh.material = material
+	var node: MeshInstance3D = MeshInstance3D.new()
+	node.name = part
+	node.mesh = mesh
+	node.position = at
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(node)
+
+
+## A noise crack over a low thump, both fading fast.
+static func _make_shot() -> AudioStreamWAV:
+	var count: int = int(SAMPLE_RATE * 0.3)
+	var data: PackedByteArray = PackedByteArray()
+	data.resize(count * 2)
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = 1
+	var smooth: float = 0.0
+	for i: int in count:
+		var time: float = float(i) / SAMPLE_RATE
+		smooth = lerpf(smooth, rng.randf_range(-1.0, 1.0), 0.5)
+		var crack: float = smooth * exp(-time * 28.0)
+		var thump: float = sin(TAU * 85.0 * time) * exp(-time * 16.0)
+		data.encode_s16(i * 2, int(clampf(crack + thump * 0.6, -1.0, 1.0) * 32000.0))
+	var wav: AudioStreamWAV = AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = SAMPLE_RATE
+	wav.data = data
+	return wav

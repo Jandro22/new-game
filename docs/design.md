@@ -45,7 +45,7 @@ A singleplayer RTS/FPS: a huge war with the feel of an MMOFPS such as PlanetSide
 ## Open
 - Name, factions and their asymmetry.
 - Art pipeline (Blender, sculpting, art direction).
-- Mobility tools (jump jets, sliding, mantling).
+- Mobility tools: sprint slide is in as a trial; jump jets and mantling are undecided.
 - What death costs, and where you respawn.
 - How rank is earned and lost, and whether a sandbox mode unlocks everything.
 - How persistent the war is: what ends a campaign, what happens while you are away.
