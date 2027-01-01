@@ -14,8 +14,9 @@ enum Event { REVIEW, ARRIVED, HANDLED, LOST }
 
 const HOUR: float = 3600.0
 const DAY: float = 86400.0
-## What one soldier with equipment takes up in a vehicle.
+## What one soldier with equipment takes up in a vehicle, and soldiers represented per Ledger entry.
 const SOLDIER: float = 0.35
+const SOLDIERS_PER_ENTRY: float = 20.0
 ## By mode: truck convoy (8 trucks), river barge, cargo ship, transport plane.
 const PAYLOAD: Array[float] = [80.0, 300.0, 1000.0, 20.0]
 const FLEET: Array[int] = [14, 5, 3, 8]
@@ -762,8 +763,12 @@ func _finish_handling(vehicle: Vehicle) -> void:
 		if base.faction != -1:
 			_divert(vehicle)
 			return
-		var delivered_troops: int = int(round(vehicle.cargo[Good.TROOPS] / SOLDIER))
-		capture(vehicle.at, vehicle.faction, -1, delivered_troops)
+		var delivered_entries: int = maxi(
+			int(round(vehicle.cargo[Good.TROOPS] / (SOLDIER * SOLDIERS_PER_ENTRY))), 1
+		)
+		# Move expedition troops into the ledger only; do not double-count in stock[TROOPS].
+		vehicle.cargo[Good.TROOPS] = 0.0
+		capture(vehicle.at, vehicle.faction, -1, delivered_entries)
 		base.busy[vehicle.mode] += 1
 	base.busy[vehicle.mode] = maxi(base.busy[vehicle.mode] - 1, 0)
 	if not base.queue[vehicle.mode].is_empty():
