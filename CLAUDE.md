@@ -1,6 +1,6 @@
 # New Game
 
-Godot 4.8, GDScript. Game design not decided yet; record it in `docs/design.md` once it is.
+Godot 4.8, GDScript, 3D game. Game design not decided yet; record it in `docs/design.md` once it is.
 
 ## Commands
 - Verify (format, lint, load all scripts/scenes, tests): `powershell -ExecutionPolicy Bypass -File tools/check.ps1`. Run before calling work done.
