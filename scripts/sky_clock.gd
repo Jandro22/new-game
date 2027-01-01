@@ -77,3 +77,8 @@ static func _light(root: Node, air: Atmosphere) -> void:
 		sky.ground_color = ground.lerp(Color(0.42, 0.3, 0.17), air.dust)
 	# Haze thickens as the weather closes in.
 	environment.fog_density = 0.00009 + maxf(400.0 - air.visibility, 0.0) * 0.000012 * day
+	# Campaign coordinates are relative to the deployment site's elevation.
+	if root is CampaignWorld:
+		environment.fog_height = 40.0 - root._datum
+	var dawn: float = 1.0 - smoothstep(0.0, 2.0, absf(air.hour - 6.0))
+	environment.fog_height_density = 0.00015 + 0.00025 * maxf(dawn, air.rain)

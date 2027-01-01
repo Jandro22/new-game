@@ -65,15 +65,23 @@ func _build_environment() -> void:
 	environment.ssr_enabled = RenderingServer.get_current_rendering_method() == "forward_plus"
 	# Wide enough to darken where walls meet.
 	environment.ssao_radius = 1.6
+	environment.ssao_intensity = 1.45
+	environment.ssao_power = 1.5
+	environment.ssao_light_affect = 0.25
+	environment.ssil_enabled = false
 	environment.glow_enabled = true
 	environment.glow_intensity = 0.35
 	environment.fog_enabled = true
+	environment.volumetric_fog_enabled = false
+	environment.fog_aerial_perspective = 0.95
+	environment.fog_height = 40.0
+	environment.fog_height_density = 0.00015
 	environment.fog_light_color = Color(0.62, 0.68, 0.74)
 	environment.fog_density = 0.0009
 	environment.fog_sky_affect = 0.15
 	environment.adjustment_enabled = true
 	environment.adjustment_contrast = 1.1
-	environment.adjustment_saturation = 0.92
+	environment.adjustment_saturation = 0.88
 	var world: WorldEnvironment = WorldEnvironment.new()
 	world.name = "World"
 	world.environment = environment

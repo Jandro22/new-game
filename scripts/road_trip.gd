@@ -66,11 +66,6 @@ func _build() -> void:
 func _build_environment() -> void:
 	super()
 	var world: WorldEnvironment = get_node("World")
-	# Short-range occlusion seats tufts, stones and ditches on the ground.
-	world.environment.ssao_enabled = true
-	world.environment.ssao_radius = 1.4
-	world.environment.ssao_intensity = 2.5
-	world.environment.fog_aerial_perspective = 0.65
 	world.environment.fog_enabled = true
 	world.environment.fog_light_color = Color(0.84, 0.80, 0.72)
 	world.environment.fog_density = 0.00009
