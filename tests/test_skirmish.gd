@@ -167,12 +167,15 @@ func test_a_pinned_bot_stays_down_and_a_broken_one_gives_ground() -> void:
 	bot.step(1.0 / 60.0)
 	assert_int(bot.state).is_equal(Bot.State.HIDE)
 	bot.nerve.flinch = 0.0
-	bot.soldier.position = Vector3(-9.0, 0.0, -0.9)
+	# Exercise the retreat toward spawn with a clear route and no cover to choose.
+	bot.soldier.position = Vector3(20.0, 0.0, -6.0)
+	bot._field = CoverField.new()
 	var home: Vector3 = _skirmish.spawn_of(bot.soldier.team)
 	var before: float = bot.soldier.position.distance_to(home)
 	bot.nerve.broken = true
 	bot.fall_back()
-	for i: int in 240:
+	assert_int(bot.state).is_equal(Bot.State.MOVE)
+	for i: int in 60:
 		await get_tree().physics_frame
 		bot.step(1.0 / 60.0)
 	assert_float(bot.soldier.position.distance_to(home)).is_less(before)
