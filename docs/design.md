@@ -20,7 +20,7 @@ A singleplayer RTS/FPS: a huge war with the feel of an MMOFPS such as PlanetSide
 | War | Persistent, structured as a campaign of operations |
 | Scale | Thousands of fighters across the front |
 | Setting | Near-future ballistic weapons with sci-fi factions |
-| Factions | Three, asymmetric |
+| Factions | Blue, Red and Black, asymmetric. Personalities still to be designed |
 | Combat | Between tactical and arena: punchy, forgiving enough to push, with good mobility |
 | Forces (full game) | Ground vehicles, aircraft, artillery and drones, base building and logistics |
 | Visuals | Grounded semi-realism, tasteful and achievable |
@@ -77,7 +77,7 @@ under a second.
 
 `tools/audit_war.gd` compares the factions. On seed 5 after 14 days:
 
-| | Blue | Red | Violet |
+| | Blue | Red | Black |
 |---|---:|---:|---:|
 | First base | 2:54 | 11:32 | 3:32 |
 | Bases taken | 9 | 5 | 10 |
@@ -99,6 +99,16 @@ F1 reaches it, or open `scenes/road_trip.tscn`.
 
 Not built yet: riding boats, ships and planes, other soldiers in the truck, ambushes, per-soldier records, attacks
 on held bases, sediment, base layouts at the end of the road.
+
+## War depth (proposed, not decided)
+Strategy should come from conservation, geography, travel time and imperfect information rather than scripted
+events. Proposed, in order of what depends on what:
+1. **Attacks and battles** on held bases, with starvation weakening a garrison.
+2. **Finite sources.** Landing zones and depots produce at a rate. Today a landing zone never runs out.
+3. **Doctrine bots** playing hundreds of three-way wars, measuring win rates (none above 55-60%), bases in use
+   (70% or more), captures caused by cut supply (25-45%) and lead changes after day 5 (35-50% of runs).
+4. **Imperfect information:** noisy sightings of ships, sorties and truck traffic, which allows feints.
+5. **Scorched earth and a few map changes:** demolished stores, bridges, dirt strips, beach landings, mined straits.
 
 ## Technical direction (proposed)
 - **Layered simulation.** Only the area around the player is fully simulated (physics, per-soldier AI). Farther out, squads are simplified. The rest of the front is a strategic simulation with no scene nodes. Fighters move between layers without visible popping.

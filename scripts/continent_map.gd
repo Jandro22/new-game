@@ -14,7 +14,6 @@ const HUBS: Array[Color] = [
 	Color(0.6, 1.0, 0.45),
 ]
 
-const FACTIONS: Array[Color] = [Color(0.2, 0.5, 1.0), Color(1.0, 0.2, 0.2), Color(0.7, 0.3, 1.0)]
 const BASES: Array[Color] = [
 	Color(1.0, 0.55, 0.1), Color(1.0, 1.0, 1.0), Color(0.9, 0.9, 0.2), Color(0.3, 1.0, 0.6)
 ]
@@ -38,17 +37,20 @@ static func draw(land: Terrain, transport: Transport, theatre: Theatre = null) -
 		_dot(image, _pixel(land, hub.point), 9 - hub.tier * 2, HUBS[hub.kind])
 	if theatre != null:
 		for i: int in theatre.landings.size():
-			_square(image, _pixel(land, theatre.landings[i].point), 15, FACTIONS[i])
+			var at: Vector2i = _pixel(land, theatre.landings[i].point)
+			# A pale edge, so that Black shows against the sea.
+			_square(image, at, 15, Color.WHITE, 8)
+			_square(image, at, 15, Theatre.COLORS[i])
 		for site: Theatre.Site in theatre.sites:
 			_square(image, _pixel(land, site.hub.point), 9, BASES[site.type])
 	return image
 
 
 ## A hollow square around a place.
-static func _square(image: Image, at: Vector2i, reach: int, color: Color) -> void:
+static func _square(image: Image, at: Vector2i, reach: int, color: Color, width: int = 4) -> void:
 	for side: int in [-reach, reach]:
-		_line(image, at + Vector2i(-reach, side), at + Vector2i(reach, side), 4, color)
-		_line(image, at + Vector2i(side, -reach), at + Vector2i(side, reach), 4, color)
+		_line(image, at + Vector2i(-reach, side), at + Vector2i(reach, side), width, color)
+		_line(image, at + Vector2i(side, -reach), at + Vector2i(side, reach), width, color)
 
 
 static func _ground(land: Terrain, id: int) -> Color:

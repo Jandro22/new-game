@@ -96,7 +96,7 @@ func is_airfield(node: int) -> bool:
 
 func name_of(node: int) -> String:
 	if types[node] == -1:
-		return ["Blue", "Red", "Violet"][node] + " landing zone"
+		return Theatre.NAMES[node] + " landing zone"
 	return "%s %d" % [Theatre.TYPE_NAMES[types[node]], node]
 
 

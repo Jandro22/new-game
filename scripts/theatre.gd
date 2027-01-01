@@ -6,6 +6,8 @@ enum Type { DEPOT, URBAN, FORT, AIRFIELD }
 
 const TYPE_NAMES: Array[String] = ["depot", "urban block", "hill fort", "airfield"]
 const FACTIONS: int = 3
+const NAMES: Array[String] = ["Blue", "Red", "Black"]
+const COLORS: Array[Color] = [Color(0.2, 0.5, 1.0), Color(1.0, 0.2, 0.2), Color(0.05, 0.05, 0.05)]
 const BASES: int = 24
 const AIRFIELDS: int = 6
 ## An airfield needs ground flatter than this.
