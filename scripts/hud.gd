@@ -181,11 +181,18 @@ func _draw_weapon(size: Vector2) -> void:
 	var base: float = size.y - 74.0
 	var spare: String = "∞" if weapon.spares < 0 else str(weapon.spares)
 	var low: bool = weapon.ammo <= weapon.magazine_size / 4.0
-	if weapon.reload_left > 0.0:
+	var stopped: String = (
+		"JAMMED - R" if weapon.jammed else ("OVERHEATED" if weapon.overheated else "")
+	)
+	if weapon.reload_left > 0.0 or stopped != "":
 		FieldInterface.write(
 			_vitals,
 			Vector2(right, base),
-			"RELOADING",
+			(
+				"CLEARING"
+				if weapon.jammed and weapon.reload_left > 0.0
+				else ("RELOADING" if weapon.reload_left > 0.0 else stopped)
+			),
 			30,
 			FieldInterface.ACCENT,
 			HORIZONTAL_ALIGNMENT_RIGHT
@@ -206,7 +213,23 @@ func _draw_weapon(size: Vector2) -> void:
 	FieldInterface.write(
 		_vitals,
 		Vector2(right, base - 52),
-		"GRENADE %d   DRESSING %d" % [condition.grenades, condition.dressings],
+		(
+			"GRENADE %d   SMOKE %d   DRESSING %d"
+			% [condition.grenades, condition.smokes, condition.dressings]
+		),
+		14,
+		FieldInterface.MUTED,
+		HORIZONTAL_ALIGNMENT_RIGHT
+	)
+	var sights: String = "%s   ZERO %dm" % [weapon.title(), int(weapon.zero_distance)]
+	if _player.braced:
+		sights += "   RESTED"
+	if weapon.heat > 0.6:
+		sights += "   HOT"
+	FieldInterface.write(
+		_vitals,
+		Vector2(right, base - 72),
+		sights,
 		14,
 		FieldInterface.MUTED,
 		HORIZONTAL_ALIGNMENT_RIGHT

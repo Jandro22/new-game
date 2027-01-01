@@ -71,6 +71,14 @@ var health: float = 100.0:
 				record.health_state = (
 					Ledger.HealthState.WOUNDED if value < 99.0 else Ledger.HealthState.FIT
 				)
+## Which limbs are spoiled, and how much breath is left.
+var condition: InfantryCondition = InfantryCondition.new():
+	get:
+		return record.condition if record != null else condition
+## Flat on the belly, as opposed to down on the back with a wound.
+var prone: bool = false
+## Hands up and weapon gone.
+var surrendered: bool = false
 var armored: bool = false
 var tint: Color = Color(0.25, 0.35, 0.3)
 var team: int = 0
@@ -171,6 +179,7 @@ func hurt(hit_part: SoldierPart, damage: float, momentum: Vector3, at: Vector3) 
 		_death_impulse(hit_part, momentum, at)
 		return
 	health = maxf(health - damage, 0.0)
+	condition.injure(hit_part.name, damage)
 	if not is_alive():
 		_go_limp()
 		_death_impulse(hit_part, momentum, at)
@@ -197,6 +206,13 @@ func set_motion(crouch: float, stride: float, gait: float) -> void:
 	_crouch = crouch
 	_stride = stride
 	_gait = gait
+	_posed = false
+
+
+func set_prone(flat: bool) -> void:
+	if flat == prone:
+		return
+	prone = flat
 	_posed = false
 
 
@@ -255,6 +271,22 @@ func _pose() -> void:
 		_parts["Shin" + suffix].transform = Transform3D(shin, knee + shin * Vector3(0, -0.245, 0))
 		if armed:
 			_pose_arm(suffix, waist)
+	_pose_stance(waist)
+
+
+## Hands up, or the whole figure laid on its front.
+func _pose_stance(waist: Transform3D) -> void:
+	if surrendered:
+		for side: float in [-1.0, 1.0]:
+			var suffix: String = "L" if side < 0.0 else "R"
+			var raised := Transform3D(Basis(), waist * Vector3(side * 0.3, 1.68, 0.0))
+			_parts["UpperArm" + suffix].transform = raised
+			_parts["Forearm" + suffix].transform = raised.translated(Vector3.UP * 0.32)
+	if prone:
+		# Laid forward about the chest, so the body stays over the spot it held.
+		var lay := Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0.0, 0.22, -1.36))
+		for body: SoldierPart in _parts.values():
+			body.transform = lay * body.transform
 
 
 ## Both arms reach forward to the rifle.

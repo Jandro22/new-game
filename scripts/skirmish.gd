@@ -246,7 +246,14 @@ func rearm(bot: Bot) -> void:
 	var soldier: Soldier = bot.soldier
 	for slot: int in _neighbours.slots_at(soldier.position, SHARE_RANGE, bots.size()):
 		var other: Bot = bots[slot]
-		if other == bot or other.soldier.team != soldier.team or other.weapon.spares <= 0:
+		var rocket: int = Weapon.Kind.LAUNCHER
+		var alike: bool = (other.weapon.kind == rocket) == (bot.weapon.kind == rocket)
+		if (
+			other == bot
+			or not alike
+			or other.soldier.team != soldier.team
+			or other.weapon.spares <= 0
+		):
 			continue
 		var distance: float = soldier.position.distance_to(other.soldier.position)
 		var given: int = 0
@@ -259,7 +266,7 @@ func rearm(bot: Bot) -> void:
 			bot.weapon.spares += given
 			return
 	if soldier.position.distance_to(_spawns[soldier.team]) < STORE_RANGE:
-		bot.weapon.spares += _draw(soldier.team, MAGAZINES - bot.weapon.spares)
+		bot.weapon.spares += _draw(soldier.team, maxi(bot.weapon.max_spares - bot.weapon.spares, 0))
 
 
 func spawn_of(team: int) -> Vector3:
@@ -405,7 +412,8 @@ func callout(bot: Bot, cue: int) -> void:
 	if elapsed_time < _callout_next.get(key, 0.0):
 		return
 	_callout_next[key] = elapsed_time + 7.0
-	var clip: AudioStream = CombatAudio.CALLOUTS[cue]
+	var at: Vector3 = bot.soldier.position
+	var clip: AudioStream = CombatAudio.shout(cue, bot.soldier.team, at, bot._last_seen)
 	projectiles.audio.schedule(clip, bot.soldier.position + Vector3.UP, 29.0, -8.0)
 
 
@@ -481,76 +489,10 @@ func _step_flashes(delta: float) -> void:
 	_flash_meshes = kept
 
 
-func _detonate_shell(shell: Dictionary, impact_pos: Vector3, impact_speed: float) -> void:
-	var burst_pos: Vector3 = impact_pos
+func _detonate_shell(shell: Dictionary, impact_pos: Vector3, _impact_speed: float) -> void:
 	var kind: Ordnance.Kind = shell["kind"]
-	var flight_distance: float = shell["distance"]
-	var azimuth: float = shell["azimuth"]
-	var origin: Vector3 = burst_pos + Vector3.UP * Ordnance.BURST_HEIGHT
-	_spawn_flash(burst_pos)
-	SiteSkin.scorch(self, burst_pos)
-	projectiles.audio.burst(burst_pos)
-	for bot: Bot in bots:
-		if not bot.soldier.is_alive():
-			continue
-		var body: Soldier = bot.soldier
-		var head: SoldierPart = body.part("Head")
-		var chest: SoldierPart = body.part("Chest")
-		var legs: SoldierPart = body.part("Hips")
-		var los_head: bool = clear_line(origin, head.global_position)
-		var los_chest: bool = clear_line(origin, chest.global_position)
-		var los_legs: bool = clear_line(origin, legs.global_position)
-		var posture: Ordnance.Posture = Ordnance.Posture.STANDING
-		if body.down or bot.state == Bot.State.HIDE:
-			posture = Ordnance.Posture.PRONE
-		elif los_head and not los_chest:
-			posture = Ordnance.Posture.TRENCH
-		var hit_part: SoldierPart = null
-		if los_chest:
-			hit_part = chest
-		elif los_legs:
-			hit_part = legs
-		elif los_head:
-			hit_part = head
-		var res: Dictionary = Ordnance.evaluate_hit(
-			kind,
-			burst_pos,
-			body.position,
-			posture,
-			hit_part != null,
-			flight_distance,
-			azimuth,
-			impact_speed
-		)
-		var dist: float = body.position.distance_to(origin)
-		if float(res["suppression_energy"]) > 0.0:
-			bot.nerve.near_miss(
-				minf(dist * 0.15, Nerve.RADIUS - 0.1), float(res["suppression_energy"])
-			)
-		var hits: float = float(res["hits"])
-		if hit_part != null and hits > 0.0 and rng.randf() < (1.0 - exp(-hits)):
-			var bid: int = body.soldier_id()
-			_last_hit_by_mortar[bid] = true
-			var push: Vector3 = (hit_part.global_position - origin).normalized() * 6.0
-			body.hurt(hit_part, float(res["damage"]), push, hit_part.global_position)
-			_last_hit_by_mortar.erase(bid)
-	if player.is_alive():
-		var p_chest: Vector3 = player.chest_marker.global_position
-		if clear_line(origin, p_chest):
-			var p_res: Dictionary = Ordnance.evaluate_hit(
-				kind,
-				burst_pos,
-				player.position,
-				Ordnance.Posture.PRONE if player.prone else Ordnance.Posture.STANDING,
-				true,
-				flight_distance,
-				azimuth,
-				impact_speed
-			)
-			var p_hits: float = float(p_res["hits"])
-			if p_hits > 0.0 and rng.randf() < (1.0 - exp(-p_hits)):
-				player.hurt_at(float(p_res["damage"]), p_chest)
-	shell_burst.emit(burst_pos, kind)
+	Blast.detonate(projectiles, impact_pos, kind, shell["azimuth"], rng)
+	shell_burst.emit(impact_pos, kind)
 
 
 func _bake() -> void:
@@ -602,6 +544,7 @@ func _spawn(team: int, slot: int) -> void:
 		world_queries.invalidate()
 	var bot: Bot = Bot.new(soldier, self, cover)
 	bot.weapon.spares = MAGAZINES
+	Loadout.issue(bot.weapon, slot)
 	bots.append(bot)
 	soldier.downed.connect(_on_casualty.bind(bot))
 	soldier.died.connect(_on_casualty.bind(bot))
@@ -621,6 +564,7 @@ func _on_casualty(bot: Bot) -> void:
 	else:
 		killed_count[bot.soldier.team] += 1
 	cover.release(bot.soldier.soldier_id())
+	_report_casualty(bot)
 	var shock: float = 1.0 / float(maxi(squad_size, 1))
 	for other: Bot in bots:
 		if other != bot and other.soldier.team == bot.soldier.team and other.soldier.is_fit():
@@ -633,6 +577,16 @@ func _on_casualty(bot: Bot) -> void:
 		var next_entry: Ledger.Entry = queue.pop_front()
 		_spawn(bot.soldier.team, 0)
 		_apply_entry(bots[-1], next_entry)
+
+
+## Whoever is nearest calls it out.
+func _report_casualty(fallen: Bot) -> void:
+	for friend: Bot in bots:
+		var near: bool = friend.soldier.position.distance_to(fallen.soldier.position) < 15.0
+		if near and friend != fallen and friend.soldier.team == fallen.soldier.team:
+			if friend.soldier.is_fit():
+				callout(friend, 4)
+				return
 
 
 func _form_squads() -> void:
@@ -697,6 +651,7 @@ func _apply_entry(bot: Bot, entry: Ledger.Entry) -> void:
 		bot.soldier.record = entry
 		bot.nerve = entry.nerve
 		bot.nerve.temper = entry.temper
+		Loadout.issue(entry.weapon, entry.id)
 		bot.weapon = entry.weapon
 		if entry.bot_rng == null:
 			entry.bot_rng = bot.rng
@@ -794,7 +749,8 @@ func _draw(team: int, wanted: int, mortar: bool = false) -> int:
 
 func _supply_player() -> void:
 	var weapon: Weapon = player.weapon
-	if player_team < 0 or not player.is_alive() or weapon.spares < 0 or weapon.spares >= MAGAZINES:
+	var most: int = weapon.max_spares
+	if player_team < 0 or not player.is_alive() or weapon.spares < 0 or weapon.spares >= most:
 		return
 	for bot: Bot in bots:
 		if (
@@ -802,11 +758,11 @@ func _supply_player() -> void:
 			and bot.soldier.team == player_team
 			and player.position.distance_to(bot.soldier.position) < LOOT_RANGE
 		):
-			var taken: int = mini(bot.weapon.spares, MAGAZINES - weapon.spares)
+			var taken: int = mini(bot.weapon.spares, most - weapon.spares)
 			bot.weapon.spares -= taken
 			weapon.spares += taken
 	if player.position.distance_to(_spawns[player_team]) < STORE_RANGE:
-		weapon.spares += _draw(player_team, MAGAZINES - weapon.spares)
+		weapon.spares += _draw(player_team, most - weapon.spares)
 
 
 func is_encircled(soldier: Soldier) -> bool:

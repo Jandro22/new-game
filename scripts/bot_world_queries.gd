@@ -12,6 +12,7 @@ var body_usec: int = 0
 var path_deferrals: int = 0
 var ground_deferrals: int = 0
 var _world: Array[StaticBody3D] = []
+var _region: Node3D
 var _parts: Array[SoldierPart] = []
 var _body_transforms: Array[Transform3D] = []
 var _body_sizes: PackedVector3Array = []
@@ -27,9 +28,18 @@ func setup(region: Node3D, centre: Vector3, extent: Vector2) -> void:
 		return
 	core = ClassDB.instantiate(&"BotCombatCore") as RefCounted
 	bounds = Rect2(Vector2(centre.x, centre.z) - extent * 0.5, extent)
+	_region = region
+	rebuild()
+
+
+## Takes the fixed boxes afresh, after some of them have been broken.
+func rebuild() -> void:
+	if core == null or not is_instance_valid(_region):
+		return
+	_world.clear()
 	var transforms: Array[Transform3D] = []
 	var sizes: PackedVector3Array = []
-	for child: Node in region.get_children():
+	for child: Node in _region.get_children():
 		var body: StaticBody3D = child as StaticBody3D
 		if body == null:
 			continue

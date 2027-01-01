@@ -2,13 +2,13 @@
 
 importer="wav"
 type="AudioStreamWAV"
-uid="uid://1rhgiqnr3wsi"
-path="res://.godot/imported/pinned.wav-0a23dfddee5d7e730b0e1c37b2b8af0f.sample"
+uid="uid://c3llqqvp7bkc0"
+path="res://.godot/imported/1_no_ammo.wav-de72cb8eec94dd2eba54313cda0b25ab.sample"
 
 [deps]
 
-source_file="res://audio/callouts/pinned.wav"
-dest_files=["res://.godot/imported/pinned.wav-0a23dfddee5d7e730b0e1c37b2b8af0f.sample"]
+source_file="res://audio/callouts/1_no_ammo.wav"
+dest_files=["res://.godot/imported/1_no_ammo.wav-de72cb8eec94dd2eba54313cda0b25ab.sample"]
 
 [params]
 

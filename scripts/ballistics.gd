@@ -8,12 +8,13 @@ const MAX_STEP: float = 1.0 / 240.0
 
 ## Advances one projectile and returns [position, velocity].
 static func advance(
-	position: Vector3, velocity: Vector3, drag: float, delta: float
+	position: Vector3, velocity: Vector3, drag: float, delta: float, wind: Vector3 = Vector3.ZERO
 ) -> Array[Vector3]:
 	var steps: int = maxi(ceili(delta / MAX_STEP), 1)
 	var step: float = delta / steps
 	for i: int in steps:
-		var accel: Vector3 = Vector3.DOWN * GRAVITY - velocity * velocity.length() * drag
+		var air: Vector3 = velocity - wind
+		var accel: Vector3 = Vector3.DOWN * GRAVITY - air * air.length() * drag
 		position += velocity * step + accel * (0.5 * step * step)
 		velocity += accel * step
 	return [position, velocity]

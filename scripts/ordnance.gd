@@ -5,7 +5,7 @@ extends RefCounted
 ## drag on jagged splinters, waist-band spray geometry from impact angle, posture-based exposed
 ## area, and acoustic warning (subsonic mortar vs supersonic howitzer).
 
-enum Kind { MORTAR_81, HOWITZER_105 }
+enum Kind { MORTAR_81, HOWITZER_105, GRENADE, ROCKET }
 enum Posture { STANDING, PRONE, TRENCH }
 
 ## Recorded sounds (CC0), see assets/CREDITS.md.
@@ -22,18 +22,20 @@ const EXPOSED_AREA: Array[float] = [0.70, 0.15, 0.02]
 ## FRAG_COUNT, FRAG_MASS, and FRAG_DRAG below are engineering approximations from
 ## k_d = rho * Cd * A / (2 * m) with rho = 1.225 kg/m^3 and estimated Cd ~ 1.3 (jagged steel).
 ## Gurney equation velocity is from Gurney (1943).
-const FRAG_MASS: Array[float] = [0.004, 0.012]
-const FRAG_DRAG: Array[float] = [0.014, 0.009]
-const CASE_MASS: Array[float] = [2.2, 10.5]
-const CHARGE_MASS: Array[float] = [0.95, 2.3]
-const FRAG_COUNT: Array[int] = [600, 1400]
+const FRAG_MASS: Array[float] = [0.004, 0.012, 0.0006, 0.001]
+const FRAG_DRAG: Array[float] = [0.014, 0.009, 0.08, 0.05]
+const CASE_MASS: Array[float] = [2.2, 10.5, 0.21, 0.8]
+const CHARGE_MASS: Array[float] = [0.95, 2.3, 0.18, 0.6]
+const FRAG_COUNT: Array[int] = [600, 1400, 350, 450]
 ## Aerodynamic drag factor for Ballistics.advance() on whole shells (1/m, approximation).
-const SHELL_DRAG: Array[float] = [0.00045, 0.00025]
+const SHELL_DRAG: Array[float] = [0.00045, 0.00025, 0.001, 0.0006]
 const SAMPLE_RATE: int = 22050
 ## Typical terminal impact speeds, in m/s (mortar subsonic, howitzer supersonic).
-const TERMINAL_SPEED: Array[float] = [210.0, 480.0]
+const TERMINAL_SPEED: Array[float] = [210.0, 480.0, 12.0, 130.0]
 ## Typical impact angle from horizontal, in radians (steep mortar, shallow howitzer).
-const IMPACT_ANGLE: Array[float] = [deg_to_rad(72.0), deg_to_rad(28.0)]
+const IMPACT_ANGLE: Array[float] = [
+	deg_to_rad(72.0), deg_to_rad(28.0), deg_to_rad(88.0), deg_to_rad(5.0)
+]
 ## Minimum kinetic energy (J) to inflict a minor graze, disabling wound, or lethal hit.
 const GRAZE_ENERGY: float = 40.0
 const WOUND_ENERGY: float = 120.0

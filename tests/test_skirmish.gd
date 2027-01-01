@@ -77,7 +77,8 @@ func test_enemy_fire_can_down_the_player_who_then_respawns() -> void:
 	_skirmish.set_physics_process(false)
 	var player: Player = _skirmish.player
 	var weapon: Weapon = Weapon.new()
-	for i: int in 5:
+	# The plate stops the first rounds and wears away under them.
+	for i: int in 9:
 		var at: Vector3 = player.chest_marker.global_position
 		_skirmish.projectiles.fire(at + Vector3(0, 0, -3), Vector3(0, 0, 800), weapon, RID())
 		await _frames(3)

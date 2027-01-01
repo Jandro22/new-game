@@ -218,6 +218,7 @@ func _recentre() -> void:
 func _enlist_player() -> void:
 	player_record = Ledger.Entry.new()
 	war._register_soldier(player_record)
+	Loadout.fit_sidearm(player_record.weapon)
 	player.weapon = player_record.weapon
 
 

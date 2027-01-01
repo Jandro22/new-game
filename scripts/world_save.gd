@@ -14,6 +14,7 @@ var _types: Dictionary = {
 	"soldier": Ledger.Entry,
 	"weapon": Weapon,
 	"nerve": Nerve,
+	"condition": InfantryCondition,
 	"heap": MinHeap,
 	"intel": Intel,
 	"report": Intel.Report,

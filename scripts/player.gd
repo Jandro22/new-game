@@ -15,12 +15,22 @@ const HIP_FOV: float = 80.0
 const AIM_FOV: float = 45.0
 const MASS: float = 90.0
 const MAX_HEALTH: float = 100.0
-## Damage from a rifle round at muzzle speed.
-const BULLET_DAMAGE: float = 28.0
+## How close to the spawn store a different primary can be drawn.
+const ARMOURY_RANGE: float = 8.0
+const PRIMARIES: Array[Weapon.Kind] = [
+	Weapon.Kind.RIFLE, Weapon.Kind.LMG, Weapon.Kind.DMR, Weapon.Kind.SMG, Weapon.Kind.LAUNCHER
+]
 const PRONE_HEIGHT: float = RADIUS * 2.0
 const DOWN_TIME: float = 4.0
 
-var weapon: Weapon = Weapon.new()
+var weapon: Weapon = Loadout.arm(Weapon.Kind.RIFLE, -1)
+## The primary drawn again on coming back.
+var primary: Weapon.Kind = Weapon.Kind.RIFLE
+## Wear left in the plate carrier and helmet.
+var plate_mm: float = SoldierPart.PLATE_MM
+var helmet_mm: float = SoldierPart.HELMET_MM
+## Rested on a bipod or on cover.
+var braced: bool = false
 ## Magazines carried on coming back, or -1 for no limit.
 var spare_magazines: int = -1
 var projectiles: ProjectileWorld
@@ -186,16 +196,68 @@ func suppress(amount: float) -> void:
 
 
 func hurt_at(damage: float, point: Vector3) -> void:
-	if not is_alive():
-		return
+	if is_alive():
+		hurt(condition.wound(_height_fraction(point), damage))
+
+
+## A bullet against the player's own helmet and plates, judged as a bot's are. Applies no harm.
+func take_bullet(velocity: Vector3, at: Vector3, normal: Vector3) -> SoldierPart.Wound:
+	var wound := SoldierPart.Wound.new()
+	wound.velocity = velocity
+	var fraction: float = _height_fraction(at)
+	var helmet: bool = fraction >= 0.9
+	var plate: bool = fraction >= 0.56 and fraction < 0.8
+	plate = plate and absf(normal.dot(_flat_forward())) > 0.7
+	if helmet or plate:
+		var armor: float = helmet_mm if helmet else plate_mm
+		var result: Penetration.Result = Penetration.resolve(velocity, normal, armor, true)
+		wound.armored = true
+		wound.outcome = result.outcome
+		wound.velocity = result.velocity
+		if result.outcome == Penetration.Outcome.RICOCHET:
+			return wound
+		if helmet:
+			helmet_mm *= SoldierPart.PLATE_WEAR
+		else:
+			plate_mm *= SoldierPart.PLATE_WEAR
+		wound.damage = SoldierPart.BLUNT_DAMAGE
+		if result.outcome == Penetration.Outcome.STOPPED:
+			return wound
+	var energy: float = (wound.velocity / Penetration.REFERENCE_SPEED).length_squared()
+	# InfantryCondition scales heads up and legs down again, to match the bots' part scales.
+	var scale: float = 1.4 if fraction >= 0.84 else (1.0 if fraction >= 0.42 else 0.88)
+	wound.damage = maxf(wound.damage, SoldierPart.BASE_DAMAGE * scale * energy)
+	wound.velocity *= 0.6
+	return wound
+
+
+func hurt_wounded(damage: float, at: Vector3) -> void:
+	if damage > 0.0:
+		hurt_at(damage, at)
+
+
+## A splinter of `energy` joules at a point of the body.
+func take_fragment(energy: float, at: Vector3, toward: Vector3) -> void:
+	var fraction: float = _height_fraction(at)
+	var front: bool = absf(toward.dot(_flat_forward())) > 0.7
+	if fraction >= 0.9 or (fraction >= 0.56 and fraction < 0.8 and front):
+		energy -= 700.0
+	if energy > 0.0:
+		hurt_at(34.0 * clampf(energy / Ordnance.LETHAL_ENERGY, 0.1, 1.2), at)
+
+
+## Where on the body a world point falls, from 0 at the feet to 1 at the crown.
+func _height_fraction(point: Vector3) -> float:
 	var height: float = _capsule.height
 	var offset: float = point.y - global_position.y
 	if prone:
 		offset = 0.5 * height + (point - global_position).dot(_flat_forward())
-	var fraction: float = offset / height
 	if seat != null:
-		fraction = 1.0 if point.y >= eye_position().y - 0.12 else 0.65
-	hurt(condition.wound(fraction, damage))
+		var below: float = eye_position().y - point.y
+		if below < 0.12:
+			return 1.0
+		return 0.68 if below < 0.55 else (0.47 if below < 0.75 else 0.2)
+	return offset / height
 
 
 func _physics_process(delta: float) -> void:
@@ -269,7 +331,7 @@ func _physics_process(delta: float) -> void:
 
 
 func _process(delta: float) -> void:
-	var target_fov: float = AIM_FOV if aiming else HIP_FOV
+	var target_fov: float = weapon.optic_fov() if aiming else HIP_FOV
 	_camera.fov = lerpf(_camera.fov, target_fov, 1.0 - exp(-18.0 * delta))
 	_recoil = lerpf(_recoil, 0.0, 1.0 - exp(-11.0 * delta))
 	_recoil_yaw = lerpf(_recoil_yaw, 0.0, 1.0 - exp(-11.0 * delta))
@@ -435,8 +497,9 @@ func _respawn() -> void:
 	collision_layer = 1 | BotWorldQueries.DYNAMIC_LAYER
 	position = spawn_point
 	reset_physics_interpolation()
-	weapon = Weapon.new()
-	weapon.spares = spare_magazines
+	weapon = Loadout.arm(primary, spare_magazines)
+	plate_mm = SoldierPart.PLATE_MM
+	helmet_mm = SoldierPart.HELMET_MM
 	_view.visible = true
 
 
@@ -464,6 +527,15 @@ func _update_weapon(delta: float) -> void:
 	if condition.treating:
 		weapon.tick(delta, false)
 		return
+	_handle_kit()
+	braced = _resting()
+	if (
+		projectiles != null
+		and condition.smokes > 0
+		and Input.is_action_just_pressed(&"smoke")
+		and projectiles.throw_grenade(eye_position(), look_direction(), true)
+	):
+		condition.smokes -= 1
 	if (
 		projectiles != null
 		and condition.grenades > 0
@@ -482,7 +554,7 @@ func _update_weapon(delta: float) -> void:
 		return
 	var moving: float = clampf(horizontal_speed() / MovementModel.SPRINT_SPEED, 0.0, 1.0)
 	var spread: float = weapon.spread(aiming, moving, is_on_floor()) * (1.0 + _suppression * 1.8)
-	spread *= 1.0 + condition.arms * 0.6 + (1.0 - condition.stamina) * 0.3
+	spread *= condition.unsteadiness() * (weapon.brace_bonus if braced else 1.0)
 	var aim: Basis = Basis.from_euler(Vector3(pitch + _recoil, yaw + _recoil_yaw, 0.0))
 	var offset: Vector2 = Vector2.from_angle(randf() * TAU) * sqrt(randf()) * spread
 	var direction: Vector3 = (
@@ -493,6 +565,41 @@ func _update_weapon(delta: float) -> void:
 	projectiles.fire(eye_position(), direction * weapon.muzzle_velocity, weapon, get_rid())
 	# The view jumps and settles back: the aim the player set is never moved for them.
 	var stance_scale: float = (0.55 if crouched else 1.0) * (0.55 if aiming else 1.0)
+	stance_scale *= weapon.brace_bonus if braced else 1.0
 	_recoil += weapon.recoil_kick * stance_scale
 	_recoil_yaw += randf_range(-0.25, 0.25) * weapon.recoil_kick * stance_scale
 	_view.shoot()
+
+
+## Sidearm, sights and drawing a different primary.
+func _handle_kit() -> void:
+	if Input.is_action_just_pressed(&"sidearm"):
+		weapon = Loadout.swap(weapon)
+	if Input.is_action_just_pressed(&"optic"):
+		weapon.cycle_optic()
+	if Input.is_action_just_pressed(&"zero_up"):
+		weapon.adjust_zero(1)
+	if Input.is_action_just_pressed(&"zero_down"):
+		weapon.adjust_zero(-1)
+	if (
+		Input.is_action_just_pressed(&"armoury")
+		and global_position.distance_to(spawn_point) < ARMOURY_RANGE
+	):
+		primary = PRIMARIES[(PRIMARIES.find(primary) + 1) % PRIMARIES.size()]
+		weapon = Loadout.arm(primary, spare_magazines)
+
+
+## Lying down, or with the fore-end over a ledge that the eye can see past.
+func _resting() -> bool:
+	if prone:
+		return true
+	if seat != null or horizontal_speed() > 0.3:
+		return false
+	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
+	var ahead: Vector3 = _flat_forward() * 0.8
+	var low: Vector3 = eye_position() + Vector3.DOWN * 0.35
+	var ledge := PhysicsRayQueryParameters3D.create(low, low + ahead, 1, [get_rid()])
+	var over := PhysicsRayQueryParameters3D.create(
+		eye_position(), eye_position() + ahead * 1.5, 1, [get_rid()]
+	)
+	return not space.intersect_ray(ledge).is_empty() and space.intersect_ray(over).is_empty()

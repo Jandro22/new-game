@@ -61,6 +61,18 @@ func take_bullet(velocity: Vector3, at: Vector3, normal: Vector3, thickness: flo
 	return wound
 
 
+## A splinter of `energy` joules arriving from `toward` (world). Returns the damage it does.
+func take_fragment(energy: float, toward: Vector3) -> float:
+	if _covered(Vector3(0.0, 0.01, 0.0), global_basis.inverse() * toward):
+		# Helmets and plates stop all but the fastest splinters from close in.
+		if energy < 700.0:
+			armor_mm *= 0.97
+			return 0.0
+		energy -= 700.0
+	var severity: float = clampf(energy / Ordnance.LETHAL_ENERGY, 0.1, 1.2)
+	return 34.0 * severity * damage_scale
+
+
 ## Plates cover the front and back of the chest; a helmet covers the upper half of the head.
 func _covered(point: Vector3, normal: Vector3) -> bool:
 	match armor:

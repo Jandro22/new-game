@@ -18,6 +18,12 @@ const KEYS: Dictionary[StringName, Array] = {
 	&"board": [KEY_E],
 	&"change_seat": [KEY_F],
 	&"sleep": [KEY_T],
+	&"sidearm": [KEY_Q],
+	&"optic": [KEY_X],
+	&"zero_up": [KEY_BRACKETRIGHT, KEY_PAGEUP],
+	&"zero_down": [KEY_BRACKETLEFT, KEY_PAGEDOWN],
+	&"smoke": [KEY_B],
+	&"armoury": [KEY_N],
 }
 const BUTTONS: Dictionary[StringName, MouseButton] = {
 	&"fire": MOUSE_BUTTON_LEFT,

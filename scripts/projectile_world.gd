@@ -18,6 +18,8 @@ const SKIN: float = 0.002
 var active_battle: Skirmish
 var audio: CombatAudio = CombatAudio.new()
 var grenades: Grenades = Grenades.new()
+var atmosphere: Atmosphere = Atmosphere.new()
+var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 var _live: Array[Projectile] = []
 ## Untyped so that freed marks can still be held and replaced.
 var _marks: Array = []
@@ -60,6 +62,8 @@ func fire(
 	bullet.shooter = shooter
 	bullet.side = side
 	bullet.aim_range = aim_range
+	bullet.suppression = weapon.suppression
+	bullet.warhead = weapon.kind == Weapon.Kind.LAUNCHER
 	_live.append(bullet)
 	if launched.has_connections():
 		launched.emit(bullet)
@@ -75,11 +79,12 @@ func play_footstep(at: Vector3, sprinting: bool, low: bool) -> void:
 	audio.footstep(at, sprinting, low)
 
 
-func throw_grenade(at: Vector3, direction: Vector3) -> bool:
-	return grenades.throw_from(at, direction)
+func throw_grenade(at: Vector3, direction: Vector3, smoke: bool = false) -> bool:
+	return grenades.throw_from(at, direction, smoke)
 
 
 func _physics_process(delta: float) -> void:
+	atmosphere.step(delta)
 	if not grenades.live.is_empty():
 		grenades.step(self, get_world_3d().direct_space_state, delta)
 	if _live.is_empty():
@@ -102,7 +107,11 @@ func _fly(bullet: Projectile, space: PhysicsDirectSpaceState3D, delta: float) ->
 	var left: float = delta
 	for surface: int in MAX_SURFACES_PER_TICK:
 		var next: Array[Vector3] = Ballistics.advance(
-			bullet.position, bullet.velocity, bullet.drag, left
+			bullet.position,
+			bullet.velocity,
+			bullet.drag * atmosphere.density,
+			left,
+			atmosphere.wind
 		)
 		var query: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(
 			bullet.position, next[0], 0xFFFFFFFF, [bullet.shooter]
@@ -111,7 +120,7 @@ func _fly(bullet: Projectile, space: PhysicsDirectSpaceState3D, delta: float) ->
 		var end: Vector3 = next[0] if result.is_empty() else result["position"]
 		var energy: float = 0.5 * bullet.mass * bullet.velocity.length_squared()
 		_near_crack(bullet, end)
-		passed.emit(bullet.position, end, energy, bullet.shooter, bullet.side)
+		passed.emit(bullet.position, end, energy * bullet.suppression, bullet.shooter, bullet.side)
 		if result.is_empty():
 			bullet.age += left
 			bullet.position = next[0]
@@ -201,6 +210,15 @@ func _strike(bullet: Projectile, result: Dictionary) -> bool:
 	hit.round = bullet
 	hit.flight_time = bullet.age
 	hit.speed = bullet.velocity.length()
+	if bullet.warhead:
+		impacted.emit(hit)
+		Blast.detonate(
+			self,
+			hit.position + hit.normal * 0.1,
+			Ordnance.Kind.ROCKET,
+			atan2(bullet.velocity.z, bullet.velocity.x)
+		)
+		return false
 	var direction: Vector3 = bullet.velocity / maxf(hit.speed, 0.001)
 	var object: CollisionObject3D = hit.collider as CollisionObject3D
 	var shape: CollisionShape3D = object.shape_owner_get_owner(
@@ -213,6 +231,8 @@ func _strike(bullet: Projectile, result: Dictionary) -> bool:
 	var wound: SoldierPart.Wound = null
 	if soldier_part != null:
 		wound = soldier_part.take_bullet(bullet.velocity, hit.position, hit.normal, thickness)
+		# A bullet that has glanced or passed through something tumbles, and tears wider.
+		wound.damage *= 1.3 if bullet.tumbling else 1.0
 		hit.outcome = wound.outcome
 		hit.damage = wound.damage
 		hit.armored = wound.armored
@@ -222,16 +242,26 @@ func _strike(bullet: Projectile, result: Dictionary) -> bool:
 		var protection: float = INF
 		if Penetration.MATERIALS.has(material):
 			protection = thickness * 1000.0 * Penetration.MATERIALS[material]
-		var layer: Penetration.Result = Penetration.resolve(
-			bullet.velocity, hit.normal, protection, Penetration.HARD.has(material)
-		)
-		hit.outcome = layer.outcome
-		after = layer.velocity
 		var player: Player = object as Player
 		if player != null:
-			var energy: float = pow(hit.speed / Penetration.REFERENCE_SPEED, 2.0)
-			hit.damage = Player.BULLET_DAMAGE * energy
-			player.hurt_at(hit.damage, hit.position)
+			var struck: SoldierPart.Wound = player.take_bullet(
+				bullet.velocity, hit.position, hit.normal
+			)
+			# A round that gets through stays in the body; only a glance goes on.
+			if struck.outcome == Penetration.Outcome.RICOCHET:
+				hit.outcome = struck.outcome
+			hit.damage = struck.damage * (1.3 if bullet.tumbling else 1.0)
+			hit.armored = struck.armored
+			after = struck.velocity
+			player.hurt_wounded(hit.damage, hit.position)
+		else:
+			var layer: Penetration.Result = Penetration.resolve(
+				bullet.velocity, hit.normal, protection, Penetration.HARD.has(material)
+			)
+			hit.outcome = layer.outcome
+			after = layer.velocity
+			if Penetration.HARD.has(material):
+				_spall(hit, bullet)
 
 	# Mark before any damage, so the mark rides along with a falling body.
 	if not object is Player:
@@ -250,12 +280,34 @@ func _strike(bullet: Projectile, result: Dictionary) -> bool:
 	bullet.velocity = after
 	if hit.outcome == Penetration.Outcome.STOPPED:
 		return false
+	if not bullet.tumbling:
+		bullet.tumbling = true
+		bullet.drag *= 2.5
 	if hit.outcome == Penetration.Outcome.RICOCHET:
 		bullet.position = hit.position + hit.normal * SKIN
 		return true
 	bullet.position = hit.position + direction * (thickness + SKIN)
 	_add_mark(hit, hit.position + direction * thickness)
 	return true
+
+
+## A fast round breaking on steel, stone or concrete throws a few short-lived chips back off it.
+func _spall(hit: Impact, bullet: Projectile) -> void:
+	if bullet.chip or hit.speed < 350.0:
+		return
+	var across: Vector3 = hit.normal.cross(bullet.velocity).normalized()
+	for i: int in 3:
+		var chip: Projectile = Projectile.new()
+		chip.chip = true
+		chip.position = hit.position + hit.normal * 0.02
+		chip.origin = chip.position
+		chip.previous = chip.position
+		chip.velocity = (hit.normal + across * (i - 1) * 0.8).normalized() * hit.speed * 0.25
+		chip.mass = 0.0004
+		chip.drag = 0.02
+		chip.age = LIFETIME - 0.05
+		chip.side = bullet.side
+		_live.append(chip)
 
 
 ## Metres of a box shape along the path. Other shapes count as too thick to pass.
@@ -312,6 +364,10 @@ class Projectile:
 	var side: int = -1
 	var cracked: bool = false
 	var aim_range: float = -1.0
+	var suppression: float = 1.0
+	var warhead: bool = false
+	var tumbling: bool = false
+	var chip: bool = false
 
 
 class Impact:

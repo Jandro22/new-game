@@ -43,7 +43,7 @@ func begin_tick(
 		positions[slot] = soldier.position
 		fit[slot] = int(soldier.is_fit())
 		goals[slot] = bot.motion_waypoint()
-		speeds[slot] = Bot.RUN_SPEED * (Bot.HURT_SPEED if soldier.health < 100.0 else 1.0)
+		speeds[slot] = bot.pace()
 		bot.planned_goal = Vector3.INF
 		bot.planned_tactics = Vector3.INF
 		bot.detail = (

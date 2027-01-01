@@ -8,6 +8,7 @@ var arms: float = 0.0
 var bleeding: float = 0.0
 var dressings: int = 2
 var grenades: int = 2
+var smokes: int = 1
 var treating: bool = false
 var winded: bool = false
 var last_wound: String = ""
@@ -31,6 +32,19 @@ func wound(height_fraction: float, damage: float) -> float:
 	bleeding = minf(bleeding + scaled * 0.025, 3.0)
 	_treatment = 0.0
 	return scaled
+
+
+## Records which limbs a hit has spoiled, without touching bleeding or damage.
+func injure(part_name: String, damage: float) -> void:
+	if part_name.begins_with("Thigh") or part_name.begins_with("Shin"):
+		legs = minf(legs + damage / 65.0, 1.0)
+	elif part_name.contains("Arm") or part_name == "Chest":
+		arms = minf(arms + damage / 85.0, 1.0)
+
+
+## How much wider wounds and short breath throw a shot.
+func unsteadiness() -> float:
+	return 1.0 + arms * 0.6 + (1.0 - stamina) * 0.3
 
 
 func step(delta: float, dressing_held: bool) -> float:
@@ -63,6 +77,7 @@ func snapshot() -> Dictionary:
 		"bleeding": bleeding,
 		"dressings": dressings,
 		"grenades": grenades,
+		"smokes": smokes,
 		"last_wound": last_wound,
 	}
 
@@ -75,4 +90,5 @@ func restore(data: Dictionary) -> void:
 	bleeding = data.get("bleeding", 0.0)
 	dressings = data.get("dressings", 2)
 	grenades = data.get("grenades", 2)
+	smokes = data.get("smokes", 1)
 	last_wound = data.get("last_wound", "")

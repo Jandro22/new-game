@@ -77,6 +77,38 @@ foreach ($job in (Get-Content -Raw -Encoding UTF8 $args[0] | ConvertFrom-Json)) 
 """
 
 
+# Shouted by soldiers, one voice to a side so friend and foe can be told apart by ear.
+SHOUT_VOICES = [("Mark", 1.3, 1.1), ("David", 1.2, 0.75)]
+BEARINGS = ["north", "north east", "east", "south east", "south", "south west", "west", "north west"]
+SHOUTS = {
+    "pinned": "I'm pinned!",
+    "fallback": "Fall back!",
+    "grenade": "Frag out!",
+    "man_down": "Man down!",
+    "reloading": "Reloading!",
+    "no_ammo": "I'm out! Need ammo!",
+}
+for bearing, name in enumerate(BEARINGS):
+    SHOUTS["contact_%d" % bearing] = "Contact %s!" % name
+
+
+def shout(source, target):
+    """Trims the silence and pushes the voice, without the radio's narrow band."""
+    with wave.open(source, "rb") as clip:
+        rate = clip.getframerate()
+        data = array.array("h", clip.readframes(clip.getnframes()))
+    voice = [s / 32768.0 for s in data]
+    loud = [i for i, s in enumerate(voice) if abs(s) > 0.02]
+    voice = voice[max(loud[0] - rate // 50, 0) : loud[-1] + rate // 30]
+    peak = max(abs(s) for s in voice)
+    out = [math.tanh(s / peak * 2.0) * 0.9 for s in voice]
+    with wave.open(target, "wb") as clip:
+        clip.setnchannels(1)
+        clip.setsampwidth(2)
+        clip.setframerate(rate)
+        clip.writeframes(array.array("h", [int(s * 32000) for s in out]).tobytes())
+
+
 def biquad(samples, rate, freq, high):
     w = 2 * math.pi * freq / rate
     alpha = math.sin(w) / (2 * 0.707)
@@ -127,6 +159,10 @@ def main():
             voice, rate, pitch = VOICES[speaker]
             path = os.path.join(work, key + ".wav")
             jobs.append(dict(voice=voice, rate=rate, pitch=pitch, text=text, path=path))
+        for side, (voice, rate, pitch) in enumerate(SHOUT_VOICES):
+            for key, text in SHOUTS.items():
+                path = os.path.join(work, "%d_%s.wav" % (side, key))
+                jobs.append(dict(voice=voice, rate=rate, pitch=pitch, text=text, path=path))
         listing = os.path.join(work, "jobs.json")
         script = os.path.join(work, "speak.ps1")
         with open(listing, "w", encoding="utf-8") as file:
@@ -139,6 +175,11 @@ def main():
         )
         for seed, key in enumerate(LINES):
             radio(os.path.join(work, key + ".wav"), os.path.join(OUT, key + ".wav"), seed)
+        shouts = os.path.join(OUT, "..", "callouts")
+        for side in range(len(SHOUT_VOICES)):
+            for key in SHOUTS:
+                name = "%d_%s.wav" % (side, key)
+                shout(os.path.join(work, name), os.path.join(shouts, name))
     table = {key: {"speaker": s, "text": t} for key, (s, t) in LINES.items()}
     with open(os.path.join(OUT, "lines.json"), "w", encoding="utf-8") as file:
         json.dump(table, file, indent=1)

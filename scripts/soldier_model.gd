@@ -37,6 +37,7 @@ var _player: AnimationPlayer
 var _bones: Skeleton3D
 var _clip: String = ""
 var _waited: float = 0.0
+var _rifle: MeshInstance3D
 
 
 func _init(who: Soldier) -> void:
@@ -177,7 +178,7 @@ func _dress() -> void:
 	)
 	eyes.visibility_range_end = 30.0
 	if _who.armed:
-		put(_bones, "w_M16A2" if side == 0 else "w_M70", steel())
+		_rifle = put(_bones, "w_M16A2" if side == 0 else "w_M70", steel())
 
 
 func _follow() -> void:
@@ -185,7 +186,11 @@ func _follow() -> void:
 	if _who.down:
 		foot.y -= Soldier.LIE_HEIGHT
 	# The models face -Z and soldiers +Z.
-	global_transform = Transform3D(Basis(Vector3.UP, _who.rotation.y + PI), foot)
+	var facing := Basis(Vector3.UP, _who.rotation.y + PI)
+	if _who.prone:
+		foot += Vector3.UP * 0.2 - Basis(Vector3.UP, _who.rotation.y).z * 1.36
+		facing *= Basis(Vector3.RIGHT, -PI * 0.5)
+	global_transform = Transform3D(facing, foot)
 
 
 ## Returns the playing speed of the movement that suits what the soldier is doing.
@@ -197,6 +202,10 @@ func _choose() -> float:
 		wanted = "die_back"
 	elif _who.down:
 		wanted = "hurt"
+	elif _who.surrendered:
+		wanted = "surrender"
+	elif _who.prone:
+		wanted = "stand_aim"
 	elif _who.crouching() > 0.5:
 		wanted = "crouch_walk" if moving else "crouch_aim"
 		speed = 1.8 if moving else 1.0
@@ -210,6 +219,8 @@ func _choose() -> float:
 
 
 func _process(delta: float) -> void:
+	if _rifle != null:
+		_rifle.visible = not _who.surrendered
 	_follow()
 	var camera: Camera3D = get_viewport().get_camera_3d()
 	_waited += delta

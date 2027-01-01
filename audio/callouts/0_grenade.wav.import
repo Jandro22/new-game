@@ -2,13 +2,13 @@
 
 importer="wav"
 type="AudioStreamWAV"
-uid="uid://ddl26pd04oeq0"
-path="res://.godot/imported/fallback.wav-761574281330bb06c73c0a826772eec9.sample"
+uid="uid://q5ibboevxika"
+path="res://.godot/imported/0_grenade.wav-149c37d9582b52d364aa83df007eafac.sample"
 
 [deps]
 
-source_file="res://audio/callouts/fallback.wav"
-dest_files=["res://.godot/imported/fallback.wav-761574281330bb06c73c0a826772eec9.sample"]
+source_file="res://audio/callouts/0_grenade.wav"
+dest_files=["res://.godot/imported/0_grenade.wav-149c37d9582b52d364aa83df007eafac.sample"]
 
 [params]
 

@@ -31,8 +31,6 @@ const DRAG_TIME: float = 12.0
 ## A light wound shakes the aim and slows the legs.
 const HURT_SPREAD: float = 1.5
 const HURT_SPEED: float = 0.8
-const BURST: int = 4
-const BURST_PAUSE: float = 0.6
 const WANTED_RANGE: float = 16.0
 ## Farther than this from the enemy, a bot moves up after a couple of looks from one spot.
 const LONG_RANGE: float = 24.0
@@ -42,6 +40,12 @@ const SPACING: float = 0.8
 const STAND_EYE: float = 1.72
 ## Just under the eye, as a shouldered rifle is, so what is seen over a wall can be shot.
 const MUZZLE_HEIGHT: float = 1.68
+## The muzzle of a crouched soldier resting on low cover, and of one lying down.
+const LOW_MUZZLE: float = 1.25
+const PRONE_MUZZLE: float = 0.34
+## Beyond this a soldier caught without cover goes flat.
+const PRONE_BEYOND: float = 28.0
+const VAULT_SPEED: float = 2.6
 ## Largest change of floor height in one move: slopes pass, ledges and walls do not.
 const MAX_STEP: float = 0.4
 
@@ -57,6 +61,12 @@ var casualty: Soldier
 var counted: bool = false
 var support_post: bool = false
 var grenades: int = 1
+var smokes: int = 1
+## Able to shoot over the cover from a crouch, as judged at the last look.
+var low_firing: bool = false
+var prone: bool = false
+## The enemy marching this soldier away, once surrendered.
+var captor: Node3D
 var reserve_until: float = 0.0
 var detail: Detail = Detail.FULL
 var planned_tactics: Vector3 = Vector3.INF
@@ -77,7 +87,7 @@ var _step: int = 0
 var _timer: float = 0.0
 var _think: float = 0.0
 var _reaction: float = REACTION_TIME
-var _burst_left: int = BURST
+var _burst_left: int = 4
 var _pause: float = 0.0
 var _last_seen: Vector3
 var _age: float = INF
@@ -89,6 +99,7 @@ var _fired: bool = false
 var _peeks: int = 0
 var _treat_left: float = 0.0
 var _drag_left: float = 0.0
+var _vault: Array[Vector3] = []
 
 
 func _init(body: Soldier, skirmish: Skirmish, field: CoverField) -> void:
@@ -112,11 +123,13 @@ func step(delta: float) -> void:
 	if not soldier.is_fit():
 		casualty = null
 		return
-	if nerve.surrendered:
-		_crouch = move_toward(_crouch, 1.0, CROUCH_RATE * delta)
-		soldier.set_motion(_crouch, _stride, 0.0)
-		soldier.set_aim(0.0)
+	if nerve.surrendered or soldier.surrendered:
+		casualty = null
+		Prisoners.step(self, _skirmish, delta)
 		weapon.tick(delta, false)
+		return
+	if not _vault.is_empty():
+		_step_vault(delta)
 		return
 	if _pending_path.is_finite():
 		run_to(_pending_path)
@@ -137,9 +150,11 @@ func step(delta: float) -> void:
 		_look()
 		_resupply()
 		_consider_rescue()
+		Tactics.think(self, _skirmish)
 		_try_grenade()
 	if nerve.breaks(rng, delta):
 		_skirmish.callout(self, 2)
+		low_firing = false
 		casualty = null
 		fall_back()
 	if casualty != null:
@@ -154,7 +169,7 @@ func step(delta: float) -> void:
 	var previous: Vector3 = soldier.position
 	match state:
 		State.MOVE:
-			running = _follow_path(delta, RUN_SPEED)
+			running = _follow_path(delta, pace())
 			if not running or _timer <= 0.0:
 				_enter(State.HIDE, rng.randf_range(0.4, 1.2))
 		State.HIDE, State.PEEK:
@@ -167,8 +182,12 @@ func step(delta: float) -> void:
 					_end_peek()
 	planned_tactics = Vector3.INF
 	_footsteps(previous)
+	soldier.condition.exert(delta, running, 22.0)
 
-	_crouch = move_toward(_crouch, 1.0 if state == State.HIDE else 0.0, CROUCH_RATE * delta)
+	var down_low: bool = state == State.HIDE or (low_firing and state == State.PEEK)
+	prone = prone and state != State.MOVE and casualty == null
+	soldier.set_prone(prone)
+	_crouch = move_toward(_crouch, 1.0 if down_low and not prone else 0.0, CROUCH_RATE * delta)
 	_stride += delta * RUN_SPEED * 2.4 if running else 0.0
 	soldier.set_motion(_crouch, _stride, 1.0 if running else 0.0)
 	soldier.set_aim(_pitch_to_target() if state != State.HIDE else 0.0)
@@ -178,7 +197,7 @@ func step(delta: float) -> void:
 		var shake: float = (
 			(4.0 if running else 1.0) * nerve_shake * (1.0 + SHAKE * nerve.suppression())
 		)
-		_shoot(delta, shake * (HURT_SPREAD if soldier.health < 100.0 else 1.0))
+		_shoot(delta, shake * unsteadiness())
 	elif (
 		_age < MEMORY_TIME
 		and state == State.PEEK
@@ -221,13 +240,38 @@ func _tactical_action() -> int:
 
 ## Sends the bot along the best walking route to a point.
 func run_to(goal: Vector3) -> void:
+	low_firing = false
 	if not _skirmish.world_queries.allow_path():
 		_pending_path = goal
 		return
 	_pending_path = Vector3.INF
 	_path = _skirmish.path(soldier.position, goal)
 	_step = 0
+	_vault = Tactics.vault(soldier, _skirmish, goal, _path)
 	_enter(State.MOVE, MAX_RUN_TIME)
+
+
+## Up and over, without regard to the floor in between.
+func _step_vault(delta: float) -> void:
+	soldier.set_motion(0.4, _stride, 1.0)
+	soldier.position = soldier.position.move_toward(_vault[0], VAULT_SPEED * delta)
+	if soldier.position.is_equal_approx(_vault[0]):
+		_vault.pop_front()
+		if _vault.is_empty():
+			_path = _skirmish.path(soldier.position, _path[_path.size() - 1])
+			_step = 0
+
+
+## How far wounds and short breath spoil the aim.
+func unsteadiness() -> float:
+	var shaken: float = HURT_SPREAD if soldier.health < 100.0 else 1.0
+	return shaken * soldier.condition.unsteadiness()
+
+
+## Speed on the move, after wounds to the legs.
+func pace() -> float:
+	var speed: float = RUN_SPEED * soldier.condition.mobility(14.0)
+	return speed * (HURT_SPEED if soldier.health < 100.0 else 1.0)
 
 
 func _try_grenade() -> void:
@@ -315,7 +359,7 @@ func _tend(delta: float) -> void:
 	var crouch: float = 1.0
 	if _treat_left > 0.0:
 		if gap.length() > REACH_CASUALTY:
-			running = _follow_path(delta, RUN_SPEED)
+			running = _follow_path(delta, pace())
 			crouch = 0.0
 			if not running:
 				casualty = null
@@ -423,6 +467,8 @@ func _end_peek() -> void:
 	_peeks += 1
 	var distant: bool = soldier.position.distance_to(_threat()) > LONG_RANGE
 	var push: bool = not _fired or (distant and _peeks >= PEEKS_PER_SPOT)
+	# A gun that has a lane stays on it while the riflemen move.
+	push = push and (weapon.kind != Weapon.Kind.LMG or not _fired)
 	push = push and nerve.suppression() < STEADY
 	if push or not is_protected(soldier.position):
 		_relocate(push)
@@ -466,8 +512,6 @@ func motion_waypoint() -> Vector3:
 
 
 func _follow_path(delta: float, speed: float) -> bool:
-	if soldier.health < 100.0:
-		speed *= HURT_SPEED
 	while _step < _path.size():
 		# Path points give the way across the ground; the floor underfoot gives the height.
 		var ahead: Vector3 = _path[_step] - soldier.position
@@ -518,27 +562,38 @@ func _shoot(delta: float, spread_scale: float) -> void:
 
 ## Fires at a world point (either a live target or a last-seen cover position for suppression).
 func _shoot_at(delta: float, aim_pos: Vector3, spread_scale: float) -> void:
+	if weapon.jammed:
+		weapon.clear_jam()
 	_reaction = maxf(_reaction - delta, 0.0)
 	_pause = maxf(_pause - delta, 0.0)
-	var ready: bool = _reaction == 0.0 and _pause == 0.0 and _crouch < 0.2
-	var muzzle: Vector3 = soldier.position + Vector3.UP * MUZZLE_HEIGHT + soldier.basis.z * 0.55
+	var ready: bool = _reaction == 0.0 and _pause == 0.0
+	ready = ready and (_crouch < 0.2 or (low_firing and _crouch > 0.85))
+	var height: float = lerpf(MUZZLE_HEIGHT, LOW_MUZZLE, _crouch)
+	var muzzle: Vector3 = soldier.position + Vector3.UP * height + soldier.basis.z * 0.55
+	if prone:
+		muzzle = soldier.position + Vector3.UP * PRONE_MUZZLE + soldier.basis.z * 0.9
+	ready = ready and muzzle.distance_to(aim_pos) <= weapon.reach
 	var aim: Vector3 = muzzle.direction_to(aim_pos)
 	# Judged across the ground, so targets well above or below can still be shot.
 	ready = ready and Vector3(aim.x, 0.0, aim.z).normalized().dot(soldier.basis.z) > 0.9
 	ready = ready and not _skirmish.friend_in_the_way(soldier, muzzle, aim_pos)
 	if aim_pos == target.global_position if target != null and is_instance_valid(target) else false:
 		ready = ready and _skirmish.clear_line(muzzle, aim_pos)
+		if prone and not _skirmish.clear_line(muzzle, aim_pos):
+			prone = false
 	if not weapon.tick(delta, ready):
 		return
 	_fired = true
 	var side: Vector3 = aim.cross(Vector3.UP).normalized()
 	var up: Vector3 = side.cross(aim)
 	var wobble: Vector2 = Vector2.from_angle(rng.randf() * TAU) * sqrt(rng.randf())
-	wobble *= SPREAD * spread_scale
+	wobble *= SPREAD * spread_scale * weapon.bot_spread
 	var direction: Vector3 = (aim + side * wobble.x + up * wobble.y).normalized()
 	direction = direction.rotated(side, weapon.zero_angle())
 	_skirmish.shot(soldier, muzzle, direction * weapon.muzzle_velocity, weapon, aim_pos)
-	_burst_left -= 1
+	_burst_left = mini(_burst_left, weapon.burst) - 1
+	if weapon.ammo == 0:
+		_skirmish.callout(self, 6 if weapon.spares == 0 else 5)
 	if _burst_left <= 0:
-		_burst_left = BURST
-		_pause = BURST_PAUSE
+		_burst_left = weapon.burst
+		_pause = weapon.burst_pause
