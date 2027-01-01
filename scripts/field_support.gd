@@ -4,10 +4,15 @@ extends RefCounted
 
 const PERIOD: Array[float] = [22.0, 49.0]
 const SCATTER: Array[float] = [3.4, 5.0]
+## A battery keeps this many drone flights; a lost airframe costs one and a long wait.
+const BATTERIES: int = 4
+const DRONE_SIZE: float = 0.5
 
 var stations: Array[Dictionary] = []
 var _drones: Array[MeshInstance3D] = []
 var _sorties: Array[float] = [0.0, 0.0]
+var _charges: Array[int] = [BATTERIES, BATTERIES]
+var _watching: bool = false
 var _next_sortie: Array[float] = [20.0, 26.0]
 
 
@@ -22,12 +27,36 @@ func clear() -> void:
 	_drones.clear()
 	_sorties = [0.0, 0.0]
 	_next_sortie = [20.0, 26.0]
+	_charges = [BATTERIES, BATTERIES]
+
+
+## The other side's drone, if one is up.
+func drone_against(team: int) -> MeshInstance3D:
+	var other: int = 1 - team
+	if other >= _drones.size() or not is_instance_valid(_drones[other]):
+		return null
+	return _drones[other] if _drones[other].visible else null
+
+
+func _on_passed(from: Vector3, to: Vector3, _energy: float, _by: RID, side: int) -> void:
+	for team: int in _drones.size():
+		var drone: MeshInstance3D = _drones[team]
+		if side == team or not drone.visible:
+			continue
+		var closest: Vector3 = Geometry3D.get_closest_point_to_segment(drone.position, from, to)
+		if closest.distance_to(drone.position) < DRONE_SIZE:
+			drone.hide()
+			_sorties[team] = 0.0
+			_next_sortie[team] += 90.0
 
 
 func form(arena: Skirmish) -> void:
 	clear()
 	if not arena.mortars_enabled:
 		return
+	if not _watching and arena.projectiles != null:
+		_watching = true
+		arena.projectiles.passed.connect(_on_passed)
 	for team: int in 2:
 		var crew: Array[Bot] = []
 		for bot: Bot in arena.bots:
@@ -88,6 +117,7 @@ func snapshot() -> Dictionary:
 		"next": schedules,
 		"sorties": _sorties.duplicate(),
 		"drone_next": _next_sortie.duplicate(),
+		"charges": _charges.duplicate(),
 	}
 
 
@@ -99,6 +129,7 @@ func restore(data: Dictionary) -> void:
 		station.next = schedules.get(_key(station), station.next)
 	_sorties.assign(data.get("sorties", _sorties))
 	_next_sortie.assign(data.get("drone_next", _next_sortie))
+	_charges.assign(data.get("charges", _charges))
 
 
 static func _key(station: Dictionary) -> int:
@@ -132,11 +163,34 @@ func step(arena: Skirmish, delta: float) -> void:
 		var ground: float = arena.floor_height(target)
 		if not is_nan(ground):
 			target.y = ground
+		if arena.projectiles.atmosphere.daylight() < 0.3 and _flare(arena, target):
+			arena._draw(team, charge, true)
+			station.next = arena.elapsed_time + PERIOD[kind]
+			continue
 		var launch: Vector3 = model.position + Vector3.UP * 0.55
 		var offset: Vector3 = target - launch
 		arena._draw(team, charge, true)
 		station.next = arena.elapsed_time + PERIOD[kind]
 		arena.call_mortar(target, team, kind, offset.length(), atan2(offset.z, offset.x), launch)
+
+
+## At night a tube lights the enemy up first, if nothing is burning over them already.
+func _flare(arena: Skirmish, over: Vector3) -> bool:
+	var air: Atmosphere = arena.projectiles.atmosphere
+	for flare: Dictionary in air.flares:
+		if over.distance_to(flare.at) < Atmosphere.FLARE_RADIUS:
+			return false
+	air.add_flare(over)
+	var light := OmniLight3D.new()
+	light.position = over + Vector3.UP * 25.0
+	light.omni_range = Atmosphere.FLARE_RADIUS * 1.4
+	light.light_energy = 6.0
+	light.light_color = Color(1.0, 0.92, 0.75)
+	arena.add_child(light)
+	var fall: Tween = light.create_tween()
+	fall.tween_property(light, "position:y", over.y + 4.0, Atmosphere.FLARE_LIFE)
+	fall.tween_callback(light.queue_free)
+	return true
 
 
 func _crew_ready(station: Dictionary, has_ammo: bool) -> bool:
@@ -164,8 +218,9 @@ func _crew_ready(station: Dictionary, has_ammo: bool) -> bool:
 
 func _spot(arena: Skirmish, team: int) -> Vector3:
 	if _sorties[team] <= 0.0:
-		if arena.elapsed_time < _next_sortie[team]:
+		if arena.elapsed_time < _next_sortie[team] or _charges[team] <= 0:
 			return Vector3.INF
+		_charges[team] -= 1
 		_sorties[team] = 14.0
 		_next_sortie[team] = arena.elapsed_time + 68.0
 	_update_drone(arena, team)
@@ -177,6 +232,7 @@ func _spot(arena: Skirmish, team: int) -> Vector3:
 		if (
 			drone.position.distance_squared_to(head) < 2500.0
 			and arena.clear_line(drone.position, head)
+			and arena.projectiles.atmosphere.can_see(drone.position, head)
 		):
 			return bot.soldier.position
 	return Vector3.INF
@@ -194,12 +250,23 @@ func _update_drone(arena: Skirmish, team: int) -> void:
 		drone.visible = false
 		_drones.append(drone)
 	var side: float = float(team * 2 - 1)
-	var center: Vector3 = (arena.spawn_of(0) + arena.spawn_of(1)) * 0.5
+	# It circles over wherever the other side was last found, drifting with the wind.
+	var center: Vector3 = _enemy_centre(arena, team) + arena.projectiles.atmosphere.wind * 0.3
 	var arc: float = arena.elapsed_time * 0.43 + side * PI * 0.5
 	var drone: MeshInstance3D = _drones[team]
 	drone.position = center + Vector3(cos(arc) * 23.0, 17.0, sin(arc) * 23.0)
 	drone.rotation.y = -arc
 	drone.show()
+
+
+func _enemy_centre(arena: Skirmish, team: int) -> Vector3:
+	var total: Vector3 = Vector3.ZERO
+	var count: int = 0
+	for bot: Bot in arena.bots:
+		if bot.soldier.team != team and bot.soldier.is_fit():
+			total += bot.soldier.position
+			count += 1
+	return total / count if count > 0 else arena.spawn_of(1 - team)
 
 
 static func _material(color: Color) -> StandardMaterial3D:

@@ -320,7 +320,11 @@ func clear_line(from: Vector3, to: Vector3) -> bool:
 
 
 func visible_enemy(watcher: Soldier) -> Node3D:
-	return _neighbours.visible_enemy(watcher, bots, player, clear_line, player_team)
+	var found: Node3D = _neighbours.visible_enemy(watcher, bots, player, clear_line, player_team)
+	var eye: Vector3 = watcher.position + Vector3.UP * Bot.STAND_EYE
+	if found == null or not projectiles.atmosphere.can_see(eye, found.global_position):
+		return null
+	return found
 
 
 func friend_in_the_way(shooter: Soldier, from: Vector3, to: Vector3) -> bool:

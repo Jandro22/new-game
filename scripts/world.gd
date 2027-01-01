@@ -28,6 +28,7 @@ var _abandoned: Array[Truck] = []
 var _site_sign: Label3D
 var _map: CampaignMap
 var _depot_at: Vector2
+var _sky: SkyClock = SkyClock.new()
 var _datum: float
 var _parking: bool = false
 var _parked_for: float = 0.0
@@ -324,7 +325,7 @@ func _spawn_roadside_detail() -> void:
 	pass
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	var anchor: Vector3 = player.position if seat < 0 else truck.position
 	landscape.follow(anchor)
 	if not _settled and landscape.is_ready(anchor):
@@ -336,6 +337,8 @@ func _process(_delta: float) -> void:
 			_parked_motion.clear()
 	if _settled and not player.is_physics_processing():
 		player.set_physics_process(true)
+	var globe: Vector2 = _depot_at + Vector2(anchor.x, anchor.z)
+	_sky.update(delta, war, projectiles, self, globe, _datum + anchor.y)
 	_show_status()
 
 

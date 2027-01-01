@@ -38,7 +38,7 @@ func wound(height_fraction: float, damage: float) -> float:
 func injure(part_name: String, damage: float) -> void:
 	if part_name.begins_with("Thigh") or part_name.begins_with("Shin"):
 		legs = minf(legs + damage / 65.0, 1.0)
-	elif part_name.contains("Arm") or part_name == "Chest":
+	elif part_name.to_lower().contains("arm") or part_name == "Chest":
 		arms = minf(arms + damage / 85.0, 1.0)
 
 

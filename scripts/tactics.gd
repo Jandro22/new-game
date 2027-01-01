@@ -11,6 +11,7 @@ static func think(bot: Bot, battle: Skirmish) -> void:
 		bot.low_firing = false
 		bot.prone = bot.prone and bot.state != Bot.State.MOVE
 		_swap_to(bot, false)
+		_mind_drone(bot, battle)
 		return
 	var aim: Vector3 = bot.target.global_position
 	var distance: float = soldier.position.distance_to(aim)
@@ -31,6 +32,15 @@ static func think(bot: Bot, battle: Skirmish) -> void:
 		var from: Vector3 = soldier.position + Vector3.UP * 1.5
 		if battle.projectiles.throw_grenade(from, forward.normalized(), true):
 			bot.smokes -= 1
+
+
+## With nobody else in sight, some soldiers try to shoot the enemy's drone out of the sky.
+static func _mind_drone(bot: Bot, battle: Skirmish) -> void:
+	var drone: MeshInstance3D = battle.fire_support.drone_against(bot.soldier.team)
+	if drone == null or bot.rng.randf() > 0.3:
+		return
+	if battle.clear_line(bot.soldier.position + Vector3.UP * Bot.STAND_EYE, drone.position):
+		bot.watch(drone.position - Vector3.UP * 1.2)
 
 
 static func _worth_a_rocket(bot: Bot, battle: Skirmish, aim: Vector3, distance: float) -> bool:

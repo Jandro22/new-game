@@ -262,6 +262,12 @@ func _step_vault(delta: float) -> void:
 			_step = 0
 
 
+## Takes something seen as the place to fire at.
+func watch(point: Vector3) -> void:
+	_last_seen = point
+	_age = 0.0
+
+
 ## How far wounds and short breath spoil the aim.
 func unsteadiness() -> float:
 	var shaken: float = HURT_SPREAD if soldier.health < 100.0 else 1.0
