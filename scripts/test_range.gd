@@ -57,9 +57,7 @@ func _build_course() -> void:
 	# Ramp up to a deck, and a long ramp back down for slides.
 	_ramp("RampUp", Vector3(12.0, 0.0, -2.0), 8.0, 3.0, color)
 	_block("Deck", Vector3(4.0, 0.4, 5.0), Vector3(12.0, 2.8, -12.5), color)
-	var down: StaticBody3D = _ramp("RampDown", Vector3(12.0, 0.0, -31.0), 16.0, 3.0, color)
-	down.rotation.y = PI
-	down.position = Vector3(12.0, 0.0, -31.0) + Vector3(0.0, down.position.y, 8.0)
+	_ramp("RampDown", Vector3(12.0, 0.0, -31.0), 16.0, 3.0, color, true)
 	for i: int in 3:
 		var height: float = 0.4 + i * 0.35
 		_block(
@@ -137,17 +135,6 @@ func _sign(text: String, at: Vector3) -> void:
 	label.position = at
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	add_child(label)
-
-
-func _ramp(node_name: String, foot: Vector3, run: float, rise: float, color: Color) -> StaticBody3D:
-	var length: float = Vector2(run, rise).length()
-	var angle: float = atan2(rise, run)
-	var thickness: float = 0.4
-	var center: Vector3 = foot + Vector3(0.0, rise * 0.5, -run * 0.5)
-	center -= Vector3(0.0, cos(angle), sin(angle)) * thickness * 0.5
-	var body: StaticBody3D = _block(node_name, Vector3(4.0, thickness, length), center, color)
-	body.rotation.x = angle
-	return body
 
 
 func _on_impact(hit: ProjectileWorld.Impact) -> void:

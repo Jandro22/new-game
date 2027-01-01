@@ -22,6 +22,10 @@ const PEEKS_PER_SPOT: int = 2
 ## Bots stay at least this far from one another and from the player.
 const SPACING: float = 0.8
 const STAND_EYE: float = 1.72
+## Just under the eye, as a shouldered rifle is, so what is seen over a wall can be shot.
+const MUZZLE_HEIGHT: float = 1.68
+## Largest change of floor height in one move: slopes pass, ledges and walls do not.
+const MAX_STEP: float = 0.4
 
 var soldier: Soldier
 var state: State = State.HIDE
@@ -43,7 +47,7 @@ var _age: float = INF
 var _health: float = 100.0
 var _crouch: float = 0.0
 var _stride: float = 0.0
-var _saw_something: bool = false
+var _fired: bool = false
 var _peeks: int = 0
 
 
@@ -85,12 +89,27 @@ func step(delta: float) -> void:
 	_crouch = move_toward(_crouch, 1.0 if state == State.HIDE else 0.0, CROUCH_RATE * delta)
 	_stride += delta * RUN_SPEED * 2.4 if running else 0.0
 	soldier.set_motion(_crouch, _stride, 1.0 if running else 0.0)
+	soldier.set_aim(_pitch_to_target() if state != State.HIDE else 0.0)
 	if target != null and is_instance_valid(target) and state != State.HIDE:
 		_face(target.global_position - soldier.position, delta)
 		_shoot(delta, 3.0 if running else 1.0)
 	else:
 		_reaction = REACTION_TIME
 		weapon.tick(delta, false)
+
+
+## Sends the bot along the best walking route to a point.
+func run_to(goal: Vector3) -> void:
+	_path = _skirmish.path(soldier.position, goal)
+	_step = 0
+	_enter(State.MOVE, MAX_RUN_TIME)
+
+
+func _pitch_to_target() -> float:
+	if target == null or not is_instance_valid(target):
+		return 0.0
+	var line: Vector3 = target.global_position - (soldier.position + Vector3.UP * 1.4)
+	return atan2(line.y, Vector2(line.x, line.z).length())
 
 
 ## Whether a wall or crate stands between the threat's eyes and someone crouched at `point`.
@@ -102,9 +121,9 @@ func is_protected(point: Vector3) -> bool:
 func _look() -> void:
 	target = _skirmish.visible_enemy(soldier)
 	if target != null:
-		_last_seen = Vector3(target.global_position.x, 0.0, target.global_position.z)
+		# Remember where they stand, whichever part of them was seen.
+		_last_seen = (target.get_parent() as Node3D).global_position
 		_age = 0.0
-		_saw_something = true
 
 
 func _threat() -> Vector3:
@@ -115,7 +134,7 @@ func _enter(next: State, duration: float) -> void:
 	state = next
 	_timer = duration
 	if next == State.PEEK:
-		_saw_something = target != null
+		_fired = false
 
 
 ## Hit in the open, a bot runs for cover. Hit behind cover, it ducks.
@@ -128,11 +147,11 @@ func _react_to_hit() -> void:
 		_enter(State.HIDE, _skirmish.rng.randf_range(1.2, 2.4))
 
 
-## Stay put while the spot is useful. Move if it is exposed, shows nothing, or is too far back.
+## Stay put while the spot is useful. Move if it is exposed, gives no shot, or is too far back.
 func _end_peek() -> void:
 	_peeks += 1
 	var distant: bool = soldier.position.distance_to(_threat()) > LONG_RANGE
-	var push: bool = not _saw_something or (distant and _peeks >= PEEKS_PER_SPOT)
+	var push: bool = not _fired or (distant and _peeks >= PEEKS_PER_SPOT)
 	if push or not is_protected(soldier.position):
 		_relocate(push)
 	else:
@@ -149,24 +168,33 @@ func _relocate(push: bool) -> void:
 	# With no cover to be had, close a few metres at a time.
 	if pick < 0:
 		goal = soldier.position.move_toward(goal, 6.0)
-	_path = _skirmish.path(soldier.position, goal)
-	_step = 0
-	_enter(State.MOVE, MAX_RUN_TIME)
+	run_to(goal)
 
 
 ## Returns false once the end of the path is reached.
 func _follow_path(delta: float) -> bool:
 	while _step < _path.size():
-		var goal: Vector3 = Vector3(_path[_step].x, 0.0, _path[_step].z)
-		if soldier.position.distance_to(goal) > 0.15:
-			var direction: Vector3 = soldier.position.direction_to(goal)
-			soldier.position = soldier.position.move_toward(goal, RUN_SPEED * delta)
-			soldier.position += _skirmish.crowding(soldier, SPACING) * delta * 2.0
+		# Path points give the way across the ground; the floor underfoot gives the height.
+		var ahead: Vector3 = _path[_step] - soldier.position
+		ahead.y = 0.0
+		if ahead.length() > 0.15:
+			var direction: Vector3 = ahead.normalized()
+			_walk(direction * minf(RUN_SPEED * delta, ahead.length()))
+			_walk(_skirmish.crowding(soldier, SPACING) * delta * 2.0)
 			if target == null:
 				_face(direction, delta)
 			return true
 		_step += 1
 	return false
+
+
+func _walk(motion: Vector3) -> void:
+	var next: Vector3 = soldier.position + motion
+	var height: float = _skirmish.floor_height(next)
+	if is_nan(height) or absf(height - next.y) > MAX_STEP:
+		return
+	next.y = height
+	soldier.position = next
 
 
 func _face(direction: Vector3, delta: float) -> void:
@@ -181,12 +209,15 @@ func _shoot(delta: float, spread_scale: float) -> void:
 	_reaction = maxf(_reaction - delta, 0.0)
 	_pause = maxf(_pause - delta, 0.0)
 	var ready: bool = _reaction == 0.0 and _pause == 0.0 and _crouch < 0.2
-	var muzzle: Vector3 = soldier.position + Vector3.UP * 1.6 + soldier.basis.z * 0.55
+	var muzzle: Vector3 = soldier.position + Vector3.UP * MUZZLE_HEIGHT + soldier.basis.z * 0.55
 	var aim: Vector3 = muzzle.direction_to(target.global_position)
-	ready = ready and aim.dot(soldier.basis.z) > 0.9
+	# Judged across the ground, so targets well above or below can still be shot.
+	ready = ready and Vector3(aim.x, 0.0, aim.z).normalized().dot(soldier.basis.z) > 0.9
 	ready = ready and not _skirmish.friend_in_the_way(soldier, muzzle, target.global_position)
+	ready = ready and _skirmish.clear_line(muzzle, target.global_position)
 	if not weapon.tick(delta, ready):
 		return
+	_fired = true
 	var rng: RandomNumberGenerator = _skirmish.rng
 	var side: Vector3 = aim.cross(Vector3.UP).normalized()
 	var up: Vector3 = side.cross(aim)

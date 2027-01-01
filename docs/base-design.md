@@ -64,7 +64,8 @@ Steps 2 to 7 are cheap in tokens because they are text, numbers and one image.
 - Judge a module once on a test bench, then trust it everywhere.
 
 ## Do early, costly to add later
-- **Height:** bots, cover points and shot checks must work above ground level.
+- **Height (done):** bots, cover points and shot checks work above ground level. Upper floors join by ramps, never stairs.
+- **Parapets:** a standing soldier behind a 1.5 m wall cannot see the ground close below. Give raised positions a gap or an answer there.
 - **Boxes:** bullets only pass through box collision, so modules use boxes.
 - **Breaking:** give each module named pieces from the start, even before they can break.
 - **Scale:** keep the zone graph; the distant war simulation can fight over it without loading the base.

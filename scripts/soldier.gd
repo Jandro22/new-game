@@ -17,6 +17,7 @@ const CROUCH_DROP: float = 0.37
 const CROUCH_LEAN: float = deg_to_rad(25.0)
 const CROUCH_THIGH: float = deg_to_rad(-80.0)
 const STRIDE_SWING: float = deg_to_rad(32.0)
+const MAX_AIM_PITCH: float = deg_to_rad(40.0)
 
 ## name, size, centre, mass, damage scale, moves with the torso, colour index
 const PARTS: Array[Array] = [
@@ -62,6 +63,7 @@ var _lean_speed: Vector2 = Vector2.ZERO
 var _crouch: float = 0.0
 var _stride: float = 0.0
 var _gait: float = 0.0
+var _aim: float = 0.0
 var _posed: bool = false
 
 
@@ -115,6 +117,15 @@ func set_motion(crouch: float, stride: float, gait: float) -> void:
 	_posed = false
 
 
+## Tips the torso and rifle up (positive) or down toward a target.
+func set_aim(pitch: float) -> void:
+	var wanted: float = clampf(pitch, -MAX_AIM_PITCH, MAX_AIM_PITCH)
+	if absf(wanted - _aim) < 0.01:
+		return
+	_aim = wanted
+	_posed = false
+
+
 ## The torso is thrown back by a hit and springs upright again.
 func _physics_process(delta: float) -> void:
 	if _lean != Vector2.ZERO or _lean_speed != Vector2.ZERO:
@@ -136,7 +147,7 @@ func _pose() -> void:
 	if not toward.is_zero_approx():
 		flinch = Basis(Vector3.UP.cross(toward).normalized(), toward.length())
 	var drop: Vector3 = Vector3.DOWN * CROUCH_DROP * _crouch
-	var torso: Basis = flinch * Basis(Vector3.RIGHT, CROUCH_LEAN * _crouch)
+	var torso: Basis = flinch * Basis(Vector3.RIGHT, CROUCH_LEAN * _crouch - _aim)
 	var waist: Transform3D = Transform3D(torso, WAIST + drop) * Transform3D(Basis(), -WAIST)
 	for row: Array in PARTS:
 		if row[5]:

@@ -72,6 +72,28 @@ func _build_ground(size: Vector2, centre: Vector3 = Vector3.ZERO) -> void:
 	(ground.get_child(0) as MeshInstance3D).material_override = material
 
 
+## A slope rising from `foot` toward -Z, or toward +Z when `reverse` is set.
+func _ramp(
+	node_name: String,
+	foot: Vector3,
+	run: float,
+	rise: float,
+	color: Color,
+	reverse: bool = false,
+	width: float = 4.0
+) -> StaticBody3D:
+	var angle: float = atan2(rise, run)
+	var thickness: float = 0.4
+	var ahead: float = 1.0 if reverse else -1.0
+	# Placed so the top surface, not the middle of the slab, starts at the foot.
+	var center: Vector3 = foot + Vector3(0.0, rise * 0.5, ahead * run * 0.5)
+	center -= Vector3(0.0, cos(angle), -ahead * sin(angle)) * thickness * 0.5
+	var size: Vector3 = Vector3(width, thickness, Vector2(run, rise).length())
+	var body: StaticBody3D = _block(node_name, size, center, color)
+	body.rotation = Vector3(angle, PI if reverse else 0.0, 0.0)
+	return body
+
+
 ## A block bullets can treat as a material: wood, concrete or steel.
 func _cover(node_name: String, size: Vector3, at: Vector3, material: StringName) -> StaticBody3D:
 	var colors: Dictionary[StringName, Color] = {

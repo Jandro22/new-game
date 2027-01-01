@@ -21,10 +21,15 @@ const LOW_WALLS: Array[Vector3] = [
 	Vector3(16.0, 0.0, 0.0),
 ]
 const LOW_SIZE: Vector3 = Vector3(3.6, 1.5, 0.4)
-const TALL_WALLS: Array[Vector3] = [Vector3(4.0, 0.0, 0.0), Vector3(-18.0, 0.0, 0.0)]
+const TALL_WALLS: Array[Vector3] = [Vector3(-18.0, 0.0, 0.0)]
 const TALL_SIZE: Vector3 = Vector3(4.0, 2.8, 0.5)
 ## The physics layer of walls, crates and the player.
 const WALL_LAYER: int = 1
+## A raised deck in the middle to fight over, with a ramp up from each side's end.
+const DECK_CENTRE: Vector3 = Vector3(4.0, 0.0, 0.0)
+const DECK_SIZE: Vector3 = Vector3(8.0, 2.0, 6.0)
+const RAMP_WIDTH: float = 3.0
+const RAMP_RUN: float = 4.5
 
 var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 ## Set before adding to the tree to repeat a fight; 0 picks a new one each time.
@@ -34,6 +39,7 @@ var bots: Array[Bot] = []
 
 var _region: NavigationRegion3D = NavigationRegion3D.new()
 var _sound: AudioStreamWAV = WeaponView.make_shot()
+var _cover_checked: bool = false
 
 
 func _build() -> void:
@@ -54,6 +60,7 @@ func _build() -> void:
 	for at: Vector3 in TALL_WALLS:
 		_wall("TallWall%d" % index, at, TALL_SIZE)
 		index += 1
+	_build_deck()
 	_bake()
 	player.position = SPAWNS[BLUE] + Vector3(2.0, 0.0, 0.0)
 	player.spawn_point = player.position
@@ -64,6 +71,10 @@ func _build() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	# The navigation map is ready a frame or two after baking.
+	if not _cover_checked and _reachable(SPAWNS[RED]):
+		_cover_checked = true
+		cover.prune(_reachable)
 	for bot: Bot in bots:
 		bot.step(delta)
 
@@ -75,6 +86,24 @@ func spawn_of(team: int) -> Vector3:
 func path(from: Vector3, to: Vector3) -> PackedVector3Array:
 	var map: RID = get_world_3d().navigation_map
 	return NavigationServer3D.map_get_path(map, from, to, true)
+
+
+## Height of the floor under or just above a point, or NAN over a drop.
+func floor_height(at: Vector3) -> float:
+	var query: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(
+		at + Vector3.UP * 0.6, at + Vector3.DOWN * 0.8, WALL_LAYER, [player.get_rid()]
+	)
+	var result: Dictionary = get_world_3d().direct_space_state.intersect_ray(query)
+	return (result["position"] as Vector3).y if result else NAN
+
+
+## Whether a soldier can walk from blue's spawn to stand at a point.
+func _reachable(point: Vector3) -> bool:
+	var route: PackedVector3Array = path(SPAWNS[BLUE], point)
+	if route.is_empty():
+		return false
+	var miss: Vector3 = route[route.size() - 1] - point
+	return Vector2(miss.x, miss.z).length() < 0.3 and absf(miss.y) < 0.7
 
 
 ## Whether nothing solid and still lies between two points.
@@ -131,6 +160,9 @@ func crowding(soldier: Soldier, spacing: float) -> Vector3:
 			others.append(bot.soldier.position)
 	for other: Vector3 in others:
 		var away: Vector3 = soldier.position - other
+		# People on another floor are not in the way.
+		if absf(away.y) > 1.5:
+			continue
 		away.y = 0.0
 		var distance: float = away.length()
 		if distance > 0.001 and distance < spacing:
@@ -143,6 +175,40 @@ func shot(soldier: Soldier, muzzle: Vector3, velocity: Vector3, weapon: Weapon) 
 	var sound: AudioStreamPlayer3D = soldier.get_node("Shot") as AudioStreamPlayer3D
 	sound.pitch_scale = rng.randf_range(0.9, 1.1)
 	sound.play()
+
+
+func _build_deck() -> void:
+	var color: Color = Color(0.45, 0.5, 0.58)
+	var deck: StaticBody3D = _block(
+		"Deck", DECK_SIZE, DECK_CENTRE + Vector3.UP * DECK_SIZE.y * 0.5, color
+	)
+	deck.set_meta(&"material", &"concrete")
+	var reach: float = DECK_SIZE.z * 0.5 + RAMP_RUN
+	for side: float in [1.0, -1.0]:
+		var foot: Vector3 = DECK_CENTRE + Vector3(0.0, 0.0, side * reach)
+		var ramp: StaticBody3D = _ramp(
+			"RampBlue" if side > 0.0 else "RampRed",
+			foot,
+			RAMP_RUN,
+			DECK_SIZE.y,
+			color,
+			side < 0.0,
+			RAMP_WIDTH
+		)
+		ramp.set_meta(&"material", &"concrete")
+	# Parapets either side of each ramp head, to fight from.
+	var length: float = (DECK_SIZE.x - RAMP_WIDTH) * 0.5
+	var index: int = 0
+	for x: float in [-1.0, 1.0]:
+		for z: float in [-1.0, 1.0]:
+			var at: Vector3 = (
+				DECK_CENTRE
+				+ Vector3(
+					x * (DECK_SIZE.x - length) * 0.5, DECK_SIZE.y, z * (DECK_SIZE.z * 0.5 - 0.2)
+				)
+			)
+			_wall("Parapet%d" % index, at, Vector3(length, LOW_SIZE.y, 0.4))
+			index += 1
 
 
 func _wall(node_name: String, at: Vector3, size: Vector3) -> void:
