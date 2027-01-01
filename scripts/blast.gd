@@ -20,6 +20,8 @@ const RADIUS: Array[float] = [35.0, 55.0, 14.0, 20.0]
 ## Blast overpressure reaches this far through whatever is not behind a wall.
 const CONCUSSION: Array[float] = [3.0, 5.0, 1.6, 2.2]
 const MOST_HITS_A_PART: int = 2
+## Metres across of the earth thrown up.
+const PUFF: Array[float] = [3.2, 5.5, 1.4, 2.4]
 
 
 ## Returns how many soldiers were wounded.
@@ -48,8 +50,33 @@ static func detonate(
 				wounded += int(_soldier(battle, bot, origin, axis, kind, dice))
 	_player(world, origin, axis, kind, dice)
 	Destruction.blast(world, origin, kind)
+	_vehicles(world, origin, kind, dice)
 	SiteSkin.scorch(world, at)
+	Scars.crater(world, at, kind)
+	world.weather.puff(at, PUFF[kind])
 	return wounded
+
+
+static func _vehicles(
+	world: ProjectileWorld, at: Vector3, kind: Ordnance.Kind, dice: RandomNumberGenerator
+) -> void:
+	if not world.is_inside_tree():
+		return
+	for node: Node in world.get_tree().get_nodes_in_group(Truck.GROUP):
+		var truck: Truck = node as Truck
+		var amount: float = truck.blast_damage(at, kind)
+		if amount < 1.0:
+			continue
+		truck.damage(amount)
+		# What gets through the body finds those inside.
+		for child: Node in truck.get_children():
+			var rider: Soldier = child as Soldier
+			if rider != null and rider.is_alive() and dice.randf() < amount / 120.0:
+				var chest: SoldierPart = rider.part("Chest")
+				rider.hurt(chest, amount * 0.7, Vector3.ZERO, chest.global_position)
+		var player: Player = world.audio.listener
+		if is_instance_valid(player) and player.seat != null and player.seat.get_parent() == truck:
+			player.hurt_at(amount * 0.35, player.chest_marker.global_position)
 
 
 static func _soldier(

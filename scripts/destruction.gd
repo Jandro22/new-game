@@ -21,7 +21,7 @@ static func blast(world: Node3D, at: Vector3, kind: Ordnance.Kind) -> void:
 		return
 	var broke: bool = false
 	var seen: Dictionary[StaticBody3D, bool] = {}
-	for found: Dictionary in world.get_world_3d().direct_space_state.intersect_shape(query, 64):
+	for found: Dictionary in world.get_world_3d().direct_space_state.intersect_shape(query, 512):
 		var body: StaticBody3D = found.collider as StaticBody3D
 		if body == null or seen.has(body):
 			continue
@@ -47,7 +47,8 @@ static func damage(body: StaticBody3D, at: Vector3, kind: Ordnance.Kind) -> bool
 	body.set_meta(&"wear", wear)
 	if wear < STRENGTH[material] * clampf(size.x * size.y * size.z, 0.5, 4.0):
 		return false
-	_wreck(body, size)
+	wreck(body)
+	_remember(body)
 	return true
 
 
@@ -59,8 +60,18 @@ static func _size(body: StaticBody3D) -> Vector3:
 	return Vector3.ZERO
 
 
+## Notes the loss with the site, if it belongs to one the campaign keeps.
+static func _remember(body: StaticBody3D) -> void:
+	var field: Skirmish = body.get_parent().get_parent() as Skirmish if body.get_parent() else null
+	if field == null or not field.has_meta(&"wreckage"):
+		return
+	(field.get_meta(&"wreckage") as Array).append(body.position - field.site_offset)
+	field.set_meta(&"scarred", true)
+
+
 ## The box slumps to a low stump that no longer stops a sight line.
-static func _wreck(body: StaticBody3D, size: Vector3) -> void:
+static func wreck(body: StaticBody3D) -> void:
+	var size: Vector3 = _size(body)
 	var height: float = minf(size.y * 0.25, 0.35)
 	var drop: Vector3 = Vector3.DOWN * (size.y - height) * 0.5
 	for child: Node in body.get_children():

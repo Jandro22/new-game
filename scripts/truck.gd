@@ -4,6 +4,13 @@ extends RigidBody3D
 ## slips as real ones do; the engine, gearbox and brakes turn the wheels, and the wheels move the
 ## truck. Forward is -Z. The boxes are placeholders for a Blender model.
 
+const GROUP: StringName = &"vehicles"
+## What a burst against the body does to it, by Ordnance.Kind. A howitzer shell or two rockets
+## finish a truck.
+const BLAST: Array[float] = [45.0, 120.0, 10.0, 70.0]
+## Below this the engine runs rough.
+const HURT_BELOW: float = 60.0
+const BODY: AABB = AABB(Vector3(-1.25, 0.8, -3.8), Vector3(2.5, 2.2, 7.9))
 const EMPTY_MASS: float = 10000.0
 const SOLDIER_MASS: float = 110.0
 const SEATS: int = 12
@@ -64,6 +71,8 @@ var passengers: int = 0:
 	set(value):
 		passengers = value
 		mass = EMPTY_MASS + value * SOLDIER_MASS
+## 100 whole, 0 knocked out.
+var integrity: float = 100.0
 var gear: int = 0
 var rpm: float = IDLE_RPM
 var fuel_burnt: float = 0.0
@@ -113,7 +122,35 @@ func _init() -> void:
 			_add_wheel(Vector3(side * TRACK, 1.0, axle))
 
 
+func knocked_out() -> bool:
+	return integrity <= 0.0
+
+
+## How hard a burst at a point in the world would hit.
+func blast_damage(at: Vector3, kind: Ordnance.Kind) -> float:
+	var local: Vector3 = to_local(at)
+	var gap: float = local.distance_to(local.clamp(BODY.position, BODY.end))
+	return BLAST[kind] / (1.0 + pow(gap / 1.5, 2.0))
+
+
+func damage(amount: float) -> void:
+	var was_whole: bool = not knocked_out()
+	integrity = maxf(integrity - amount, 0.0)
+	if knocked_out() and was_whole:
+		_char()
+
+
+## Burnt black.
+func _char() -> void:
+	var soot := StandardMaterial3D.new()
+	soot.albedo_color = Color(0.02, 0.02, 0.02, 0.72)
+	soot.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	for found: Node in find_children("*", "MeshInstance3D", true, false):
+		(found as MeshInstance3D).material_overlay = soot
+
+
 func _ready() -> void:
+	add_to_group(GROUP)
 	if DisplayServer.get_name() != "headless":
 		TruckModel.dress(self)
 
@@ -136,8 +173,12 @@ func _physics_process(delta: float) -> void:
 		MAX_STEER, atan(WHEELBASE * MOST_LATERAL / maxf(forward * forward, 1.0))
 	)
 	_steer = move_toward(_steer, clampf(steering, -1.0, 1.0) * limit, STEER_RATE * delta)
+	if knocked_out():
+		throttle = 0.0
+		hand_brake = true
 	var brake: float = _pedals(forward, delta)
 	var torque: float = _engine(delta) / wheels.size()
+	torque *= 0.0 if knocked_out() else clampf(integrity / HURT_BELOW, 0.4, 1.0)
 	var grounded: int = 0
 	for i: int in wheels.size():
 		grounded += int(_turn_wheel(i, torque, brake, delta))

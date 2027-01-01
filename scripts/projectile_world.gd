@@ -4,6 +4,8 @@ extends Node3D
 
 signal impacted(hit: Impact)
 signal launched(bullet: Projectile)
+## A burst has dug the ground here.
+signal cratered(at: Vector3, radius: float)
 ## One straight stretch of a bullet's flight, for whoever it passes. `side` is the shooter's team,
 ## or -1 if not given.
 signal passed(from: Vector3, to: Vector3, energy: float, shooter: RID, side: int)
@@ -20,6 +22,7 @@ var audio: CombatAudio = CombatAudio.new()
 var grenades: Grenades = Grenades.new()
 var atmosphere: Atmosphere = Atmosphere.new()
 var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+var weather: WeatherFx = WeatherFx.new(atmosphere)
 var _live: Array[Projectile] = []
 ## Untyped so that freed marks can still be held and replaced.
 var _marks: Array = []
@@ -30,6 +33,7 @@ var _mark_mesh: SphereMesh = SphereMesh.new()
 
 func _ready() -> void:
 	add_child(audio)
+	add_child(weather)
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	var tracers: MeshInstance3D = MeshInstance3D.new()
 	tracers.name = "Tracers"

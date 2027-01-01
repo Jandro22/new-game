@@ -107,3 +107,64 @@ class LowWall:
 
 	func floor_height(_at: Vector3) -> float:
 		return 0.0
+
+
+func test_a_crater_has_a_hollow_and_a_rim_and_does_not_dig_forever() -> void:
+	var one: PackedVector3Array = [Vector3(0, 0, 3.0)]
+	var two: PackedVector3Array = [Vector3(0, 0, 3.0), Vector3(0, 0, 3.0)]
+	assert_float(Craters.offset(one, Vector2.ZERO)).is_less(-0.5)
+	assert_float(Craters.offset(one, Vector2(3.3, 0))).is_greater(0.0)
+	assert_float(Craters.offset(one, Vector2(9, 0))).is_equal(0.0)
+	assert_float(Craters.offset(two, Vector2.ZERO)).is_equal(Craters.offset(one, Vector2.ZERO))
+
+
+func test_a_dug_settlement_floor_is_lower_for_feet_and_bullets() -> void:
+	var field: Skirmish = auto_free(Skirmish.new())
+	add_child(field)
+	await _frames(3)
+	var at: Vector3 = Vector3(0.3, 0.0, 0.3)
+	SiteGround.dig(field, PackedVector3Array([Vector3(at.x, at.z, 3.0)]))
+	await _frames(3)
+	assert_float(field.floor_height(at)).is_less(-0.4)
+	assert_float(field.floor_height(at + Vector3(12, 0, 0))).is_equal_approx(0.0, 0.01)
+	assert_object(field._region.get_node_or_null("Ground")).is_null()
+
+
+func test_blasts_wear_a_truck_down_to_a_wreck() -> void:
+	var truck: Truck = auto_free(Truck.new())
+	truck.freeze = true
+	add_child(truck)
+	var beside: Vector3 = truck.to_global(Vector3(1.3, 1.5, 0.0))
+	truck.damage(truck.blast_damage(beside, Ordnance.Kind.ROCKET))
+	assert_bool(truck.knocked_out()).is_false()
+	truck.damage(truck.blast_damage(beside, Ordnance.Kind.ROCKET))
+	assert_bool(truck.knocked_out()).is_true()
+	assert_float(truck.blast_damage(Vector3(60, 0, 0), Ordnance.Kind.ROCKET)).is_less(1.0)
+
+
+func test_weather_is_repeatable_and_dry_country_raises_dust_not_rain() -> void:
+	var rained: int = 0
+	for i: int in 60:
+		var dry: Atmosphere = Atmosphere.new()
+		dry.set_conditions(3, i * 6.0, 0.0, 0.0)
+		assert_float(dry.rain).is_equal(0.0)
+		var wet: Atmosphere = Atmosphere.new()
+		wet.set_conditions(3, i * 6.0, 0.0, 1.0)
+		rained += int(wet.rain > 0.0)
+	assert_int(rained).is_between(10, 50)
+
+
+func test_broken_cover_and_craters_survive_a_save() -> void:
+	var war: War = War.new()
+	war.wreckage[4] = [Vector3(1, 2, 3)]
+	war.craters.append(Vector3(100, 200, 3))
+	var saved: WorldSave = WorldSave.new()
+	var loaded: Dictionary = WorldSave.new().unpack(saved.pack({"war": war}))
+	var back: War = loaded["war"]
+	assert_array(back.wreckage[4]).contains_exactly([Vector3(1, 2, 3)])
+	assert_int(back.craters.size()).is_equal(1)
+
+
+func _frames(count: int) -> void:
+	for i: int in count:
+		await get_tree().physics_frame

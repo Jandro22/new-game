@@ -31,6 +31,9 @@ var approach_start: Vector2 = Vector2.INF
 var approach_height: float = 0.0
 var approach_end: Vector3 = Vector3.INF
 
+## Holes dug in the land, as (map x, map z, radius).
+var _craters: PackedVector3Array = []
+var _stale: Dictionary[Vector2i, bool] = {}
 var _chunks: Dictionary[Vector2i, Node3D] = {}
 var _levels: Dictionary[Vector2i, int] = {}
 var _road_nodes: Dictionary[RoadShape, Node3D] = {}
@@ -116,9 +119,25 @@ func shift(by: Vector3) -> void:
 		child.position -= by
 
 
+## Takes the craters to shape the land with, re-building chunks near `around`, or all of them.
+func set_craters(craters: PackedVector3Array, around: Vector2 = Vector2.INF) -> void:
+	_craters = craters.duplicate()
+	if not around.is_finite():
+		for key: Vector2i in _chunks:
+			_stale[key] = true
+		return
+	for corner: Vector2 in [Vector2(-5, -5), Vector2(5, -5), Vector2(-5, 5), Vector2(5, 5)]:
+		_stale[Vector2i(((around + corner) / CHUNK).floor())] = true
+
+
 ## Builds what is needed around a place in the scene. Call every frame.
 func follow(at: Vector3) -> void:
 	_collect()
+	# A chunk being built already may have missed a crater, so it waits its turn again.
+	for key: Vector2i in _stale.keys():
+		if not _pending.has(key):
+			_levels.erase(key)
+			_stale.erase(key)
 	var place: Vector2 = origin + Vector2(at.x, at.z)
 	var middle: Vector2i = Vector2i((place / CHUNK).floor())
 	for ring: int in NEAR + 1:
@@ -130,7 +149,7 @@ func follow(at: Vector3) -> void:
 					# A fine chunk is kept until well behind, so it is not rebuilt at every step.
 					var held: int = _levels.get(key, -1)
 					if held != level and not (held == 0 and ring <= FINE + 1):
-						_start(key, _build_chunk.bind(key, level, _age))
+						_start(key, _build_chunk.bind(key, level, _age, _craters.duplicate()))
 	if maxi(absi(_far_at.x - middle.x), absi(_far_at.y - middle.y)) > 1:
 		_start(&"far", _build_far.bind(middle, _age))
 	_start_roads(place)
@@ -255,7 +274,7 @@ func _mesh(mesh: Mesh, material: Material) -> MeshInstance3D:
 # Everything below runs on worker threads and touches no nodes.
 
 
-func _build_chunk(key: Vector2i, level: int, age: int) -> void:
+func _build_chunk(key: Vector2i, level: int, age: int, craters: PackedVector3Array) -> void:
 	var corner: Vector2 = Vector2(key) * CHUNK
 	var patch: RoadNet.Patch = roads.patch(Rect2(corner, Vector2.ONE * CHUNK), corner)
 	var cells: int = CELLS[level]
@@ -270,7 +289,12 @@ func _build_chunk(key: Vector2i, level: int, age: int) -> void:
 				var distance: float = world_at.distance_to(approach_start + run * share)
 				var grade: float = lerpf(approach_height, approach_end.y, minf(share / 0.72, 1.0))
 				ground = lerpf(grade, ground, smoothstep(5.0, 13.0, distance))
-		return ground
+		var hole: float = Craters.offset(craters, world_at)
+		# Under a settlement's floor the land stays well below it, so it never shows through.
+		for pad: Vector4 in patch.pads:
+			if hole != 0.0 and RoadNet.clear_of(corner + at, pad) == 0.0:
+				return ground + minf(hole, 0.0) - 0.3
+		return ground + hole
 	var skip: Callable = func(at: Vector2, low: float, high: float) -> bool:
 		return patch.in_bore(at, low, high)
 	var fields: Callable = func(at: Vector2) -> Vector4:

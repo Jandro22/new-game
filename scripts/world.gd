@@ -119,6 +119,10 @@ func _show_site(node: int) -> void:
 	depot.campaign_war = war
 	depot.battle_finished.connect(_finish_encounter)
 	add_child(depot)
+	Scars.restore(depot, war, node, landscape.origin)
+	if not projectiles.cratered.is_connected(_on_cratered):
+		projectiles.cratered.connect(_on_cratered)
+		landscape.set_craters(war.craters)
 	_site_sign = Label3D.new()
 	_site_sign.position = depot.site_offset + Vector3(0, 6, 0)
 	_site_sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -128,6 +132,15 @@ func _show_site(node: int) -> void:
 	_site_sign.font_size = 32
 	depot.add_child(_site_sign)
 	_update_site_sign()
+
+
+## Remembers a new hole and re-shapes the land around it.
+func _on_cratered(at: Vector3, radius: float) -> void:
+	var globe: Vector2 = landscape.origin + Vector2(at.x, at.z)
+	war.craters.append(Vector3(globe.x, globe.y, radius))
+	if war.craters.size() > Craters.MOST:
+		war.craters.remove_at(0)
+	landscape.set_craters(war.craters, globe)
 
 
 ## A point of the sky, given as map x, z and height above the ground, in scene space.
@@ -338,7 +351,8 @@ func _process(delta: float) -> void:
 	if _settled and not player.is_physics_processing():
 		player.set_physics_process(true)
 	var globe: Vector2 = _depot_at + Vector2(anchor.x, anchor.z)
-	_sky.update(delta, war, projectiles, self, globe, _datum + anchor.y)
+	var wetness: float = clampf(continent.land.field_at(continent.land.rain, globe) / 2.4, 0.0, 1.0)
+	_sky.update(delta, war, projectiles, self, globe, _datum + anchor.y, wetness)
 	_show_status()
 
 
@@ -347,6 +361,8 @@ func _physics_process(delta: float) -> void:
 		return
 	player_record.health = player.health
 	war.advance(war.now + delta)
+	if truck.knocked_out() and seat >= 0:
+		_bail_out()
 	if _settled:
 		if seat == 0:
 			_parking = false
@@ -379,6 +395,16 @@ func _drive_to_staging(delta: float) -> void:
 			_dismount_squad()
 			passage.progress = passage.times[-1]
 			hud.radio.say("dismount")
+
+
+## A knocked-out truck is left where it stops, and the squad goes on foot.
+func _bail_out() -> void:
+	if not _try_dismount():
+		return
+	hud.radio.notice("The truck is knocked out. Bail out!", 5.0)
+	if not _dismounted:
+		_dismounted = true
+		_dismount_squad()
 
 
 func _get_out() -> void:
@@ -657,6 +683,7 @@ func save_game(path_name: String = SAVE_PATH) -> Error:
 				"rpm": truck.rpm,
 				"fuel": truck.fuel_burnt,
 				"brake": truck.hand_brake,
+				"integrity": truck.integrity,
 				"bullets": bullets,
 				"shells": shells,
 				"grenades": depot.projectiles.grenades.live,
@@ -723,6 +750,7 @@ func load_game(path_name: String = SAVE_PATH) -> Error:
 	truck.gear = state["gear"]
 	truck.rpm = state["rpm"]
 	truck.fuel_burnt = state["fuel"]
+	truck.integrity = state.get("integrity", 100.0)
 	truck.hand_brake = state["brake"]
 	truck._parked = Vector3.INF
 	player.stand_up((state["player"] as Transform3D).origin)
@@ -772,7 +800,11 @@ func load_game(path_name: String = SAVE_PATH) -> Error:
 	depot.battle = null
 	depot.result = ""
 	depot._battle_committed = false
+	# A site that has been scarred is built afresh, to match the save.
+	if depot.get_meta(&"scarred", false):
+		site_node = -1
 	_show_site(state["site"])
+	landscape.set_craters(war.craters)
 	war.local_engagement = Vector2i(-1, -1)
 	var operation: Battle = war.operations.get(state["contact"])
 	if operation != null:

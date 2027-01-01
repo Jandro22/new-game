@@ -146,13 +146,20 @@ How it stands in the code:
   each section of eight one machine gun, marksman, SMG and launcher.
 - Bodies: bots and the player share limb wounds and plate and helmet penetration.
 - Fragments: shells, grenades and rockets all go through `blast.gd`. `destruction.gd` wrecks wooden,
-  concrete and steel cover; the damage is not saved with the campaign.
+  concrete and steel cover; broken cover is saved with
+  the campaign (`war.wreckage`).
+- Craters: `craters.gd` is the shape, `scars.gd` digs and restores them, `site_ground.gd` breaks a
+  settlement's floor into boxes the bot core understands. The campaign keeps the last 600.
+- Vehicles: trucks take damage from bursts (`truck.gd`); a knocked-out one is abandoned. The other
+  campaign vehicles and aircraft are not hit individually.
+- Weather: `atmosphere.gd` rolls rain or blown dust from the country's wetness; `weather_fx.gd` draws it.
 - Air: `atmosphere.gd` (wind, thin air, smoke, flares, sight range) is set from the campaign clock by
   `sky_clock.gd`.
 - Surrender: `prisoners.gd`.
 - Far fights past 55 m use an extrapolated hit chance (no hits were measured there).
 
-Still missing: rain and dust, vehicle damage from rockets, terrain craters, bot reverb and faction accents.
+Still missing: wet ground, wreckage in the navigation mesh, bot reverb and faction accents, and
+weapon models for the marksman rifle, submachine gun and pistol.
 
 Sources, read only as search summaries: D. Rowland, *The Stress of Battle*; Dupuy Institute on casualty rates
 and breakpoints.

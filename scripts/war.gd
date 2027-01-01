@@ -128,6 +128,10 @@ var attacks_enabled: bool = false
 var use_intel: bool = false
 var intel: Array[Intel] = []
 var mutations: MapMutation = MapMutation.new()
+## Cover broken at each site, as places measured from the site's middle.
+var wreckage: Dictionary = {}
+## Craters anywhere on the continent, as (map x, map z, radius).
+var craters: PackedVector3Array = []
 var battles: int = 0
 ## Displaced defenders accounted for on capture (never vanished).
 var defeated_prisoners: int = 0

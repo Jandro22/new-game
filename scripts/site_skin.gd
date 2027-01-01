@@ -152,9 +152,9 @@ static func scorch(parent: Node3D, at: Vector3) -> void:
 	gradient.offsets = PackedFloat32Array([0.0, 0.45, 0.75, 1.0])
 	gradient.colors = PackedColorArray(
 		[
-			Color(0.03, 0.025, 0.02, 0.95),
-			Color(0.09, 0.065, 0.04, 0.9),
-			Color(0.16, 0.12, 0.08, 0.45),
+			Color(0.03, 0.025, 0.02, 0.75),
+			Color(0.09, 0.065, 0.04, 0.6),
+			Color(0.16, 0.12, 0.08, 0.3),
 			Color(0.16, 0.12, 0.08, 0.0),
 		]
 	)
