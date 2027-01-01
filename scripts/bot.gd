@@ -277,13 +277,19 @@ func is_protected(point: Vector3) -> bool:
 func _look() -> void:
 	target = _skirmish.visible_enemy(soldier)
 	if target != null:
-		# Remember where they stand, whichever part of them was seen.
+		# Remember where they stand and relay to the fire team after a short delay.
 		_last_seen = (target.get_parent() as Node3D).global_position
 		_age = 0.0
+		_skirmish.orders.report_contact(soldier.get_instance_id(), _last_seen)
+	else:
+		var shared: Vector3 = _skirmish.orders.shared_contact(soldier.get_instance_id())
+		if shared != Vector3.INF:
+			_last_seen = shared
+			_age = minf(_age, 1.0)
 
 
 func _threat() -> Vector3:
-	return _last_seen if _age < MEMORY_TIME else _skirmish.spawn_of(1 - soldier.team)
+	return _last_seen if _age < MEMORY_TIME else _skirmish.order_goal_for(soldier)
 
 
 func _enter(next: State, duration: float) -> void:
@@ -323,7 +329,15 @@ func _relocate(push: bool) -> void:
 	_peeks = 0
 	var threat: Vector3 = _threat()
 	var key: int = soldier.get_instance_id()
-	var pick: int = _field.choose(soldier.position, threat, WANTED_RANGE, push, key, is_protected)
+	var ft: SquadOrders.FireTeam = _skirmish.orders.team_of(key)
+	var anchor: Vector3 = soldier.position
+	if ft != null:
+		var goal_pt: Vector3 = _skirmish.order_goal_for(soldier)
+		if ft.role == SquadOrders.Role.DEFEND:
+			anchor = goal_pt
+		elif push and _skirmish.orders.is_bounding(key):
+			threat = goal_pt
+	var pick: int = _field.choose(anchor, threat, WANTED_RANGE, push, key, is_protected)
 	var goal: Vector3 = _field.points[pick] if pick >= 0 else threat
 	_field.claim(pick, key)
 	# With no cover to be had, close a few metres at a time.

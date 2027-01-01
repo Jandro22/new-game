@@ -44,6 +44,7 @@ var objectives: Array[Layout.Objective] = []
 var objective_owner: Array[int] = []
 var objective_progress: Array[float] = []
 var defender_team: int = -1
+var orders: SquadOrders = SquadOrders.new()
 ## How many cover points the layout offered, before unreachable ones were dropped.
 var cover_offered: int = 0
 ## True once navigation is up and the cover points have been checked.
@@ -84,6 +85,7 @@ var _spawns: Array[Vector3] = []
 var _banner: Label = Label.new()
 var _break_left: float = 0.0
 var _withdrawn: Array[float] = [0.0, 0.0]
+var _layout_routes: Dictionary[String, Array] = {}
 
 
 func _build() -> void:
@@ -101,6 +103,7 @@ func _build() -> void:
 	_spawns = layout.spawns
 	defender_team = layout.defender
 	objectives = layout.objectives
+	_layout_routes = layout.routes
 	objective_owner.clear()
 	objective_progress.clear()
 	for _obj: Layout.Objective in objectives:
@@ -140,6 +143,7 @@ func _physics_process(delta: float) -> void:
 	if _shots_this_tick == 0:
 		quiet_time += delta
 	_step_objectives(delta)
+	_step_orders(delta)
 	elapsed_time += delta
 	_judge(delta)
 
@@ -634,16 +638,55 @@ func _on_casualty(bot: Bot) -> void:
 	else:
 		killed_count[bot.soldier.team] += 1
 	cover.release(bot.soldier.get_instance_id())
+	var shock: float = 1.0 / float(maxi(squad_size, 1))
 	for other: Bot in bots:
 		if other != bot and other.soldier.team == bot.soldier.team and other.soldier.is_fit():
-			other.nerve.casualty(1.0 / SQUAD_SIZE)
+			other.nerve.casualty(shock)
 
 
 func _form_squads() -> void:
+	orders = SquadOrders.new()
+	var blue_ids: Array[int] = []
+	var red_ids: Array[int] = []
 	for i: int in squad_size - 1:
 		_spawn(BLUE, i)
+		blue_ids.append(bots[-1].soldier.get_instance_id())
 	for i: int in squad_size:
 		_spawn(RED, i)
+		red_ids.append(bots[-1].soldier.get_instance_id())
+	orders.form_teams(BLUE, blue_ids, _layout_routes, objectives, defender_team == BLUE)
+	orders.form_teams(RED, red_ids, _layout_routes, objectives, defender_team == RED)
+
+
+func _step_orders(delta: float) -> void:
+	var contested: String = ""
+	for i: int in objectives.size():
+		if objective_progress[i] > 0.0 and objective_owner[i] == defender_team:
+			contested = objectives[i].name.to_lower()
+			break
+	for ft: SquadOrders.FireTeam in orders.teams:
+		var pinned_count: int = 0
+		var fit_count: int = 0
+		for bot: Bot in bots:
+			if bot.soldier.is_fit() and bot.soldier.get_instance_id() in ft.member_ids:
+				fit_count += 1
+				if bot.nerve.is_pinned():
+					pinned_count += 1
+		ft.pinned = fit_count > 0 and pinned_count * 2 >= fit_count
+	orders.tick(delta, contested)
+
+
+## Ordered goal point from the soldier's fire team, or fallback spawn/objective.
+func order_goal_for(soldier: Soldier) -> Vector3:
+	var ft: SquadOrders.FireTeam = orders.team_of(soldier.get_instance_id())
+	if ft == null or objectives.is_empty():
+		return _spawns[1 - soldier.team]
+	var obj_pos: Vector3 = objectives[0].at
+	for obj: Layout.Objective in objectives:
+		if obj.name.to_lower() == ft.objective:
+			obj_pos = obj.at
+			break
+	return orders.goal_for(soldier.get_instance_id(), soldier.position, obj_pos)
 
 
 ## How many of a side can still fight, the player included.

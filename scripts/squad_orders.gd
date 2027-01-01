@@ -1,0 +1,222 @@
+class_name SquadOrders
+extends RefCounted
+## Plain tactical coordinator for fire teams of 4 (no scene nodes).
+## Assigns distinct route lanes, loose formation offsets (4.5 m spacing), bounding overwatch
+## pairs, defender holds with a reserve, delayed team-only contact sharing, and flanking.
+
+enum Role { ATTACK, DEFEND, RESERVE, FLANK }
+
+const TEAM_SIZE: int = 4
+const SPACING: float = 4.6
+const BOUND_INTERVAL: float = 6.0
+const CONTACT_DELAY: float = 1.5
+const CONTACT_TTL: float = 12.0
+
+
+class FireTeam:
+	extends RefCounted
+	var id: int
+	var faction: int
+	var role: Role = Role.ATTACK
+	var objective: String = ""
+	var lane_index: int = 0
+	var waypoints: Array[Vector3] = []
+	var wp_index: int = 0
+	var leader_id: int = -1
+	var member_ids: Array[int] = []
+	var bound_phase: int = 0
+	var bound_timer: float = 0.0
+	var pinned: bool = false
+	## Shared team-only contact queue: [{ pos, ready_at, expires_at }]
+	var contacts: Array[Dictionary] = []
+
+
+var teams: Array[FireTeam] = []
+var _member_team: Dictionary[int, FireTeam] = {}
+var _member_slot: Dictionary[int, int] = {}
+var _now: float = 0.0
+
+
+## Forms fire teams of 4 for `faction`, assigning distinct route lanes from `layout_routes`.
+func form_teams(
+	faction: int,
+	member_ids: Array[int],
+	layout_routes: Dictionary[String, Array],
+	objectives: Array[Layout.Objective],
+	is_defender: bool
+) -> void:
+	var team_name: String = Layout.TEAMS[faction] if faction < Layout.TEAMS.size() else "blue"
+	var lanes_by_obj: Array[Dictionary] = _collect_lanes(layout_routes, team_name, objectives)
+	var team_count: int = ceili(float(member_ids.size()) / float(TEAM_SIZE))
+	for t: int in team_count:
+		var ft: FireTeam = FireTeam.new()
+		ft.id = teams.size()
+		ft.faction = faction
+		ft.lane_index = t
+		var start: int = t * TEAM_SIZE
+		var stop: int = mini(start + TEAM_SIZE, member_ids.size())
+		for i: int in range(start, stop):
+			ft.member_ids.append(member_ids[i])
+			_member_team[member_ids[i]] = ft
+			_member_slot[member_ids[i]] = i - start
+		ft.leader_id = ft.member_ids[0]
+		if is_defender:
+			ft.role = Role.RESERVE if (t == team_count - 1 and team_count > 1) else Role.DEFEND
+		else:
+			ft.role = Role.ATTACK
+		if not lanes_by_obj.is_empty():
+			var choice: Dictionary = lanes_by_obj[t % lanes_by_obj.size()]
+			ft.objective = String(choice["objective"])
+			ft.waypoints.assign(choice["points"])
+		elif not objectives.is_empty():
+			var obj: Layout.Objective = objectives[t % objectives.size()]
+			ft.objective = obj.name.to_lower()
+			ft.waypoints = [obj.at]
+		teams.append(ft)
+
+
+func team_of(member_id: int) -> FireTeam:
+	return _member_team.get(member_id, null)
+
+
+func slot_of(member_id: int) -> int:
+	return _member_slot.get(member_id, 0)
+
+
+## Advances bounding timers, expires stale contacts, and triggers flanking when a team is pinned.
+func tick(delta: float, contested_objective: String = "") -> void:
+	_now += delta
+	for ft: FireTeam in teams:
+		ft.bound_timer += delta
+		if ft.bound_timer >= BOUND_INTERVAL:
+			ft.bound_timer = 0.0
+			ft.bound_phase = 1 - ft.bound_phase
+		var kept: Array[Dictionary] = []
+		for c: Dictionary in ft.contacts:
+			if float(c["expires_at"]) > _now:
+				kept.append(c)
+		ft.contacts = kept
+		if ft.role == Role.RESERVE and contested_objective != "":
+			ft.role = Role.ATTACK
+			ft.objective = contested_objective
+	# Flanking: if an attacking team is pinned on its lane, an unpinned peer shifts role to FLANK.
+	for faction: int in 2:
+		var pinned_lane: int = -1
+		for ft: FireTeam in teams:
+			if ft.faction == faction and ft.role == Role.ATTACK and ft.pinned:
+				pinned_lane = ft.lane_index
+				break
+		if pinned_lane < 0:
+			continue
+		for ft: FireTeam in teams:
+			if (
+				ft.faction == faction
+				and ft.role == Role.ATTACK
+				and not ft.pinned
+				and ft.lane_index != pinned_lane
+			):
+				ft.role = Role.FLANK
+				break
+
+
+## Shares an enemy sighting with the reporter's fire team after CONTACT_DELAY seconds.
+func report_contact(member_id: int, enemy_pos: Vector3) -> void:
+	var ft: FireTeam = team_of(member_id)
+	if ft == null:
+		return
+	(
+		ft
+		. contacts
+		. append(
+			{
+				"pos": enemy_pos,
+				"ready_at": _now + CONTACT_DELAY,
+				"expires_at": _now + CONTACT_DELAY + CONTACT_TTL,
+			}
+		)
+	)
+
+
+## Latest contact already relayed to the member's fire team, or Vector3.INF if none.
+func shared_contact(member_id: int) -> Vector3:
+	var ft: FireTeam = team_of(member_id)
+	if ft == null:
+		return Vector3.INF
+	for i: int in range(ft.contacts.size() - 1, -1, -1):
+		var c: Dictionary = ft.contacts[i]
+		if float(c["ready_at"]) <= _now:
+			return c["pos"]
+	return Vector3.INF
+
+
+## Loose diamond/wedge offset (4.6 m spacing) so a fire team never walks in single file.
+func formation_offset(member_id: int, forward: Vector3) -> Vector3:
+	var slot: int = slot_of(member_id)
+	var fwd: Vector3 = Vector3(forward.x, 0.0, forward.z)
+	if fwd.length() < 0.01:
+		fwd = Vector3.FORWARD
+	else:
+		fwd = fwd.normalized()
+	var right: Vector3 = fwd.cross(Vector3.UP).normalized()
+	match slot:
+		0:
+			return Vector3.ZERO
+		1:
+			return right * SPACING - fwd * (SPACING * 0.45)
+		2:
+			return -right * SPACING - fwd * (SPACING * 0.45)
+		_:
+			return right * (SPACING * 0.35) - fwd * (SPACING * 1.15)
+
+
+## True if this soldier belongs to the moving pair in the current bounding overwatch phase.
+func is_bounding(member_id: int) -> bool:
+	var ft: FireTeam = team_of(member_id)
+	if ft == null or ft.role == Role.DEFEND:
+		return false
+	var pair: int = slot_of(member_id) / 2
+	return pair == ft.bound_phase
+
+
+## Returns the ordered goal point for this soldier, accounting for role, lane, and loose formation.
+func goal_for(member_id: int, current_pos: Vector3, objective_pos: Vector3) -> Vector3:
+	var ft: FireTeam = team_of(member_id)
+	if ft == null:
+		return objective_pos
+	var base: Vector3 = objective_pos
+	var forward: Vector3 = objective_pos - current_pos
+	if ft.role == Role.DEFEND:
+		# Defenders hold a loose arc around their objective instead of charging enemy spawn.
+		base = objective_pos
+		forward = Vector3.BACK if ft.faction == 1 else Vector3.FORWARD
+	elif not ft.waypoints.is_empty():
+		while ft.wp_index < ft.waypoints.size() - 1:
+			if current_pos.distance_to(ft.waypoints[ft.wp_index]) < 6.0:
+				ft.wp_index += 1
+			else:
+				break
+		base = ft.waypoints[ft.wp_index]
+		forward = base - current_pos
+	return base + formation_offset(member_id, forward)
+
+
+func _collect_lanes(
+	layout_routes: Dictionary[String, Array], team_name: String, objectives: Array[Layout.Objective]
+) -> Array[Dictionary]:
+	var found: Array[Dictionary] = []
+	for key: String in layout_routes:
+		if not key.ends_with(" " + team_name):
+			continue
+		var obj_name: String = key.get_slice(" ", 0)
+		var lanes: Array = layout_routes[key]
+		for lane: Variant in lanes:
+			var turns: Array = lane as Array
+			var pts: Array[Vector3] = []
+			for i: int in range(0, turns.size() - 1, 2):
+				pts.append(Vector3(float(turns[i]), 0.0, float(turns[i + 1])))
+			if not pts.is_empty():
+				found.append({"objective": obj_name, "points": pts})
+	if found.is_empty():
+		for obj: Layout.Objective in objectives:
+			found.append({"objective": obj.name.to_lower(), "points": [obj.at]})
+	return found
