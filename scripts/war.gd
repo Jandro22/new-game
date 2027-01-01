@@ -64,20 +64,6 @@ const LANDING_RATE: Array[float] = [0.025, 0.08, 0.06, 0.02]
 const LANDING_CAP: Array[float] = [1400.0, 5000.0, 3000.0, 1000.0]
 
 
-## A battle produced by the war for the player to fight in the depot.
-class Battle:
-	extends RefCounted
-	var node: int = -1
-	var from_node: int = -1
-	var attacker: int = 0
-	var defender: int = 1
-	var attacker_ledger: Ledger = null
-	var defender_ledger: Ledger = null
-	var ammo_mags: int = 24
-	var mortar_bombs: int = 4
-	var convoy_coming: bool = false
-
-
 class Base:
 	extends RefCounted
 	var faction: int = -1
@@ -216,8 +202,7 @@ func sync_troops_stock(node: int) -> void:
 		base.stock[Good.TROOPS] = float(base.ledger.fit_count()) * SOLDIER
 
 
-## Builds a Battle object from the real war state at a depot/enemy base.
-## Ammo and mortar bombs are drawn from real base SUPPLIES stock, never from nothing.
+## Builds a Battle from real war state. Each side draws ammo and bombs from its own SUPPLIES.
 func make_battle(from_node: int, target_node: int) -> Battle:
 	var b: Battle = Battle.new()
 	b.from_node = from_node
@@ -225,33 +210,37 @@ func make_battle(from_node: int, target_node: int) -> Battle:
 	b.attacker = bases[from_node].faction
 	b.defender = bases[target_node].faction
 	if bases[from_node].ledger == null:
-		bases[from_node].ledger = Ledger.create(
-			maxi(int(round(bases[from_node].stock[Good.TROOPS] / SOLDIER)), 4),
-			int(now) + from_node * 13,
-			7
-		)
+		bases[from_node].ledger = Ledger.new()
 	if bases[target_node].ledger == null:
-		bases[target_node].ledger = Ledger.create(
-			maxi(int(round(bases[target_node].stock[Good.TROOPS] / SOLDIER)), 4),
-			int(now) + target_node * 29,
-			7
-		)
+		bases[target_node].ledger = Ledger.new()
 	b.attacker_ledger = bases[from_node].ledger
 	b.defender_ledger = bases[target_node].ledger
-	var sup: float = maxf(bases[from_node].stock[Good.SUPPLIES], 0.0)
-	b.ammo_mags = clampi(int(sup * 0.15), 0, 96)
-	b.mortar_bombs = clampi(int(sup * 0.01), 0, 8)
+	var att_sup: float = maxf(bases[from_node].stock[Good.SUPPLIES], 0.0)
+	var def_sup: float = maxf(bases[target_node].stock[Good.SUPPLIES], 0.0)
+	b.attacker_ammo_mags = clampi(int(att_sup * 0.15), 0, 96)
+	b.defender_ammo_mags = clampi(int(def_sup * 0.15), 0, 96)
+	b.attacker_mortar_bombs = clampi(int(att_sup * 0.01), 0, 8)
+	b.defender_mortar_bombs = clampi(int(def_sup * 0.01), 0, 8)
+	bases[from_node].stock[Good.SUPPLIES] = maxf(
+		att_sup - float(b.attacker_ammo_mags) * 0.05 - float(b.attacker_mortar_bombs) * 0.5, 0.0
+	)
+	bases[target_node].stock[Good.SUPPLIES] = maxf(
+		def_sup - float(b.defender_ammo_mags) * 0.05 - float(b.defender_mortar_bombs) * 0.5, 0.0
+	)
 	b.convoy_coming = bases[from_node].inbound[Good.SUPPLIES] > 0.0
 	return b
 
 
-## Writes the outcome of a fought Battle back into the war without replacing dead/wounded.
-func apply_battle_result(battle: Battle, attacker_won: bool) -> void:
+## Writes the outcome of a fought Battle back into the war, returning unused ammo to each base.
+func apply_battle_result(
+	battle: Battle, attacker_won: bool, att_mags_left: int = 0, def_mags_left: int = 0
+) -> void:
+	bases[battle.from_node].stock[Good.SUPPLIES] += float(maxi(att_mags_left, 0)) * 0.05
+	bases[battle.node].stock[Good.SUPPLIES] += float(maxi(def_mags_left, 0)) * 0.05
 	if attacker_won:
 		capture(battle.node, battle.attacker, battle.from_node)
-	else:
-		if battle.attacker_ledger != null:
-			battle.attacker_ledger.recover_morale(2.0)
+	elif battle.attacker_ledger != null:
+		battle.attacker_ledger.recover_morale(2.0)
 	sync_troops_stock(battle.from_node)
 	sync_troops_stock(battle.node)
 
@@ -851,7 +840,21 @@ func _unload(vehicle: Vehicle) -> void:
 	var base: Base = bases[vehicle.at]
 	_settle(base)
 	for good: int in Good.size():
-		base.stock[good] += vehicle.cargo[good]
+		if good == Good.TROOPS and vehicle.cargo[good] > 0.0:
+			var arrived: int = int(round(vehicle.cargo[good] / SOLDIER))
+			if base.ledger == null:
+				base.ledger = Ledger.new()
+			for i: int in arrived:
+				var e: Ledger.Entry = Ledger.Entry.new()
+				e.id = base.ledger.next_id
+				base.ledger.next_id += 1
+				e.temper = Nerve.draw_temper(_rng.randf())
+				e.mags_left = 7
+				e.morale = Nerve.NERVE[e.temper]
+				base.ledger.entries.append(e)
+			sync_troops_stock(vehicle.at)
+		else:
+			base.stock[good] += vehicle.cargo[good]
 		if vehicle.at == vehicle.target:
 			delivered[vehicle.faction][vehicle.mode] += vehicle.cargo[good]
 	_drop_order(vehicle)

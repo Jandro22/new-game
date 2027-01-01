@@ -11,14 +11,14 @@ func test_cutting_supply_reduces_battle_ammo_and_mortars() -> void:
 
 	# Well-supplied base.
 	war.bases[0].stock[War.Good.SUPPLIES] = 500.0
-	var supplied: War.Battle = war.make_battle(0, 3)
+	var supplied: Battle = war.make_battle(0, 3)
 
 	# Cut off / low-supply base.
 	war.bases[0].stock[War.Good.SUPPLIES] = 10.0
-	var starved: War.Battle = war.make_battle(0, 3)
+	var starved: Battle = war.make_battle(0, 3)
 
-	assert_int(starved.ammo_mags).is_less(supplied.ammo_mags)
-	assert_int(starved.mortar_bombs).is_less(supplied.mortar_bombs)
+	assert_int(starved.attacker_ammo_mags).is_less(supplied.attacker_ammo_mags)
+	assert_int(starved.attacker_mortar_bombs).is_less(supplied.attacker_mortar_bombs)
 
 
 func test_losses_from_one_fight_stay_missing_in_the_next() -> void:
@@ -31,7 +31,7 @@ func test_losses_from_one_fight_stay_missing_in_the_next() -> void:
 	var fit_before: int = war.bases[3].ledger.fit_count()
 	var stock_before: float = war.bases[3].stock[War.Good.TROOPS]
 
-	var battle: War.Battle = war.make_battle(0, 3)
+	var battle: Battle = war.make_battle(0, 3)
 	var skirmish: Skirmish = Skirmish.new()
 	skirmish.layout_path = Skirmish.DEPOT_LAYOUT
 	skirmish.squad_size = 8

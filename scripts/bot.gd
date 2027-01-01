@@ -15,7 +15,7 @@ const REACTION_TIME: float = 0.45
 const MEMORY_TIME: float = 8.0
 const SPREAD: float = 0.022
 ## Full suppression spreads shots this many times wider again, and hides that much longer.
-const SHAKE: float = 7.0
+const SHAKE: float = 5.0
 const COWER: float = 3.2
 ## Above this a soldier does not move up.
 const STEADY: float = 0.3
@@ -138,7 +138,7 @@ func step(delta: float) -> void:
 	soldier.set_aim(_pitch_to_target() if state != State.HIDE else 0.0)
 	if target != null and is_instance_valid(target) and state != State.HIDE and not nerve.broken:
 		_face(target.global_position - soldier.position, delta)
-		var nerve_shake: float = 1.0 + (1.0 - nerve.courage()) * 1.4
+		var nerve_shake: float = 1.0 + (1.0 - nerve.courage()) * 0.6
 		var shake: float = (
 			(4.0 if running else 1.0) * nerve_shake * (1.0 + SHAKE * nerve.suppression())
 		)
@@ -289,7 +289,7 @@ func _look() -> void:
 
 
 func _threat() -> Vector3:
-	return _last_seen if _age < MEMORY_TIME else _skirmish.order_goal_for(soldier)
+	return _last_seen if _age < MEMORY_TIME else _skirmish.spawn_of(1 - soldier.team)
 
 
 func _enter(next: State, duration: float) -> void:

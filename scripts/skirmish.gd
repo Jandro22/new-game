@@ -80,7 +80,7 @@ var _whistle_sound: AudioStreamWAV = Ordnance.make_whistle_sound()
 var _burst_sound: AudioStreamWAV = Ordnance.make_burst_sound()
 
 ## Optional Battle loaded from War: drives faction colors, ledgers, ammo, and writeback.
-var battle: War.Battle = null
+var battle: Battle = null
 var _region: NavigationRegion3D = NavigationRegion3D.new()
 var _sound: AudioStreamWAV = WeaponView.make_shot()
 var _spawns: Array[Vector3] = []
@@ -88,6 +88,8 @@ var _banner: Label = Label.new()
 var _break_left: float = 0.0
 var _withdrawn: Array[float] = [0.0, 0.0]
 var _bot_ledger_ids: Dictionary[int, int] = {}
+var _att_wave_queue: Array[Ledger.Entry] = []
+var _def_wave_queue: Array[Ledger.Entry] = []
 var _facts_label: Label = Label.new()
 var _layout_routes: Dictionary[String, Array] = {}
 
@@ -125,8 +127,8 @@ func _build() -> void:
 	_add_banner()
 	_add_facts_label()
 	if battle != null:
-		store = [battle.ammo_mags, battle.ammo_mags]
-		mortar_bombs = [battle.mortar_bombs, battle.mortar_bombs]
+		store = [battle.attacker_ammo_mags, battle.defender_ammo_mags]
+		mortar_bombs = [battle.attacker_mortar_bombs, battle.defender_mortar_bombs]
 	_form_squads()
 
 
@@ -607,14 +609,18 @@ func _spawn(team: int, slot: int) -> void:
 	soldier.tint = TINTS[team]
 	soldier.armed = true
 	soldier.can_go_down = true
-	var cols: int = mini(squad_size, 8)
-	var col: int = slot % cols
-	var row: int = slot / cols
-	var offset: Vector3 = Vector3(
-		(float(col) - float(cols - 1) * 0.5) * 2.2,
-		0.0,
-		(float(row) - 0.5) * 2.2 * (1.0 if team == BLUE else -1.0)
-	)
+	var offset: Vector3
+	if squad_size <= 4:
+		offset = Vector3((slot - 1.5) * 4.0, 0.0, 0.0)
+	else:
+		var cols: int = mini(squad_size, 8)
+		var col: int = slot % cols
+		var row: int = slot / cols
+		offset = Vector3(
+			(float(col) - float(cols - 1) * 0.5) * 2.2,
+			0.0,
+			(float(row) - 0.5) * 2.2 * (1.0 if team == BLUE else -1.0)
+		)
 	soldier.position = _spawns[team] + offset
 	soldier.rotation.y = 0.0 if team == RED else PI
 	var sound: AudioStreamPlayer3D = AudioStreamPlayer3D.new()
@@ -651,10 +657,20 @@ func _on_casualty(bot: Bot) -> void:
 	for other: Bot in bots:
 		if other != bot and other.soldier.team == bot.soldier.team and other.soldier.is_fit():
 			other.nerve.casualty(shock)
+	# Wave reinforcement from the same ledger (never from nothing).
+	var queue: Array[Ledger.Entry] = (
+		_att_wave_queue if bot.soldier.team == BLUE else _def_wave_queue
+	)
+	if battle != null and not queue.is_empty():
+		var next_entry: Ledger.Entry = queue.pop_front()
+		_spawn(bot.soldier.team, 0)
+		_apply_entry(bots[-1], next_entry)
 
 
 func _form_squads() -> void:
 	_bot_ledger_ids.clear()
+	_att_wave_queue.clear()
+	_def_wave_queue.clear()
 	orders = SquadOrders.new()
 	var blue_ids: Array[int] = []
 	var red_ids: Array[int] = []
@@ -675,12 +691,16 @@ func _form_squads() -> void:
 			var e: Ledger.Entry = att_entries[i]
 			_apply_entry(bots[-1], e)
 		blue_ids.append(bots[-1].soldier.get_instance_id())
+	for i: int in range(n_blue, att_entries.size()):
+		_att_wave_queue.append(att_entries[i])
 	for i: int in n_red:
 		_spawn(RED, i)
 		if battle != null:
 			var e: Ledger.Entry = def_entries[i]
 			_apply_entry(bots[-1], e)
 		red_ids.append(bots[-1].soldier.get_instance_id())
+	for i: int in range(n_red, def_entries.size()):
+		_def_wave_queue.append(def_entries[i])
 	orders.form_teams(BLUE, blue_ids, _layout_routes, objectives, defender_team == BLUE)
 	orders.form_teams(RED, red_ids, _layout_routes, objectives, defender_team == RED)
 
@@ -705,12 +725,9 @@ func write_back_battle() -> void:
 			battle.attacker_ledger if bot.soldier.team == BLUE else battle.defender_ledger
 		)
 		if target_ledger != null:
+			var total_mags: int = bot.weapon.spares + (1 if bot.weapon.ammo > 0 else 0)
 			target_ledger.absorb(
-				entry_id,
-				bot.soldier.health,
-				bot.soldier.down,
-				bot.weapon.spares,
-				bot.nerve.morale()
+				entry_id, bot.soldier.health, bot.soldier.down, total_mags, bot.nerve.morale()
 			)
 
 
