@@ -5,6 +5,15 @@ extends RefCounted
 
 ## How far a base can threaten what passes, in metres. The threat fades with distance.
 const THREAT_REACH: float = 25000.0
+## A ridge between hides the road; a pass or a river crossing leaves no way round.
+const MASKED: float = 0.4
+const PASS: float = 1.4
+const CROSSING: float = 1.25
+## A stretch this close to water counts as a crossing.
+const CROSSING_NEAR: float = 40.0
+## Metres either side of a road that ground must rise to make it a pass.
+const PASS_SIDE: float = 400.0
+const PASS_RISE: float = 60.0
 ## A tactical transport's range with a full load. It is longer than the continent is wide.
 const AIR_RANGE: float = 1800000.0
 
@@ -103,6 +112,7 @@ func name_of(node: int) -> String:
 ## Roads stop at every node, so that holding one matters. Ships may sail past a harbour.
 func _add_surface(continent: Continent, mode: Journey.Ride, rides: Array[Journey.Ride]) -> void:
 	var road: bool = mode == Journey.Ride.TRUCK
+	var rivers: Rivers = Rivers.on(continent.land) if road else null
 	var goals: Dictionary[int, bool] = {}
 	var node_at: Dictionary[int, int] = {}
 	for node: int in nodes.size():
@@ -124,7 +134,7 @@ func _add_surface(continent: Continent, mode: Journey.Ride, rides: Array[Journey
 				trip.path.append(continent.land.point_of(point))
 				trip.climb += maxf(continent.land.heights[point] - before, 0.0)
 				before = continent.land.heights[point]
-			_find_threats(trip)
+			_find_threats(trip, continent.land, rivers)
 			trips[mode][trip.from].append(trip)
 
 
@@ -150,16 +160,44 @@ static func fly(from: Vector2, to: Vector2) -> Trip:
 	return trip
 
 
-func _find_threats(trip: Trip) -> void:
+## Without `land`, as for aircraft, only distance counts.
+func _find_threats(trip: Trip, land: Terrain = null, rivers: Rivers = null) -> void:
 	for node: int in nodes.size():
 		if node == trip.from or node == trip.to:
 			continue
 		var at: Vector2 = nodes[node].at
 		var least: float = INF
+		var nearest: Vector2 = at
+		var along: Vector2 = Vector2.RIGHT
 		for i: int in trip.path.size() - 1:
 			var close: Vector2 = Geometry2D.get_closest_point_to_segment(
 				at, trip.path[i], trip.path[i + 1]
 			)
-			least = minf(least, close.distance_to(at))
+			if close.distance_to(at) < least:
+				least = close.distance_to(at)
+				nearest = close
+				along = (trip.path[i + 1] - trip.path[i]).normalized()
 		if least < THREAT_REACH * 3.0:
-			trip.near[node] = exp(-least / THREAT_REACH)
+			var weight: float = exp(-least / THREAT_REACH)
+			if land != null and trip.mode == Journey.Ride.TRUCK:
+				weight *= _ground(land, at, nearest, along)
+				if rivers != null and rivers.edge(nearest).x < CROSSING_NEAR:
+					weight *= CROSSING
+			trip.near[node] = weight
+
+
+## How the ground between a base and a stretch of road changes what it can do there.
+static func _ground(land: Terrain, from: Vector2, road: Vector2, along: Vector2) -> float:
+	var weight: float = 1.0
+	var eye: float = land.height(from) + 12.0
+	var seen: float = land.height(road) + 2.0
+	for i: int in range(1, 12):
+		var t: float = i / 12.0
+		if land.height(from.lerp(road, t)) > lerpf(eye, seen, t):
+			weight = MASKED
+			break
+	var side: Vector2 = along.orthogonal() * PASS_SIDE
+	var floor_height: float = land.height(road) + PASS_RISE
+	if land.height(road + side) > floor_height and land.height(road - side) > floor_height:
+		weight *= PASS
+	return weight

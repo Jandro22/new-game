@@ -82,7 +82,7 @@ changing terrain, hubs or transport.
 `supply_net.gd` holds every direct trip between nodes. `war.gd` runs the war on it by events: two weeks take
 under a second.
 
-- **Vehicles are finite and real.** Each is somewhere, or on its way. Losses are not replaced yet.
+- **Vehicles are finite and real.** Each is somewhere, or on its way. Some vehicles hit are recovered and repaired; destroyed ones are stripped for parts or replaced slowly from the landing zone (`war_fleet.gd`).
 - **Bays.** Each base handles only so many vehicles at once; the rest queue.
 - **Orders.** A base reorders when stock falls below demand x (lead time + 24 h). The cheapest vehicle worth filling
   that arrives in time goes; planes are for emergencies.

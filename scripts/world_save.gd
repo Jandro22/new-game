@@ -141,6 +141,6 @@ func _restore_fields(object: Object, fields: Dictionary, encoded: bool) -> void:
 
 
 func _included(object: Object, name: StringName) -> bool:
-	if object is War and name in [&"net", &"_routes"]:
+	if object is War and name in [&"net", &"_routes", &"_strength"]:
 		return false
 	return not (object is Ledger.Entry and name == &"mags_left")

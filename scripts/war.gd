@@ -9,8 +9,8 @@ signal captured(node: int, faction: int)
 signal vehicle_lost(vehicle: Vehicle)
 
 enum Good { TROOPS, SUPPLIES, FUEL, MATERIEL }
-enum State { IDLE, MOVING, WAITING, HANDLING, ABOARD, LOST, ASSAULT }
-enum Event { REVIEW, ARRIVED, HANDLED, LOST, FRONT }
+enum State { IDLE, MOVING, WAITING, HANDLING, ABOARD, LOST, ASSAULT, REPAIR }
+enum Event { REVIEW, ARRIVED, HANDLED, LOST, FRONT, REPAIRED }
 
 const HOUR: float = 3600.0
 const DAY: float = 86400.0
@@ -26,6 +26,8 @@ const HANDLING: Array[float] = [80.0, 200.0, 450.0, 40.0]
 ## Tonnes of fuel a kilometre, and for each metre climbed (raising the load, at 35% efficiency).
 const BURN: Array[float] = [0.0028, 0.006, 0.025, 0.0043]
 const BURN_CLIMB: float = 0.0000094
+## Share of the full-load burn used when empty, by mode.
+const EMPTY_BURN: Array[float] = [0.62, 0.6, 0.72, 0.8]
 ## Share of a full load worth leaving for, when there is time to wait.
 const WORTHWHILE: Array[float] = [0.35, 0.75, 0.5, 0.75]
 ## Bays for each mode: landing zone first, then by Theatre.Type.
@@ -141,6 +143,9 @@ var delivered: Array[PackedFloat64Array] = []
 var burnt: PackedFloat64Array = PackedFloat64Array()
 var lost: PackedInt32Array = PackedInt32Array()
 var longest_wait: PackedFloat64Array = PackedFloat64Array()
+## By faction: stripped parts toward a vehicle, and when one was last replaced.
+var parts: PackedFloat64Array = PackedFloat64Array()
+var replaced_at: PackedFloat64Array = PackedFloat64Array()
 ## Every base that changed hands: [time, node, faction].
 var captures: Array[Array] = []
 
@@ -150,6 +155,8 @@ var _details: Array[Array] = []
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 ## Routes by [faction, mode, from], cleared whenever a base changes hands.
 var _routes: Dictionary[Vector3i, Dictionary] = {}
+## How dangerous each base's garrison is just now, by node.
+var _strength: Dictionary[int, float] = {}
 
 
 static func start(on: SupplyNet, seed_value: int = 1) -> War:
@@ -168,6 +175,8 @@ static func start(on: SupplyNet, seed_value: int = 1) -> War:
 		war.intel.append(Intel.new())
 		war.delivered.append(PackedFloat64Array([0.0, 0.0, 0.0, 0.0]))
 		war.burnt.append(0.0)
+		war.parts.append(0.0)
+		war.replaced_at.append(0.0)
 		war.lost.append(0)
 		war.longest_wait.append(0.0)
 		var fleet: Array[int] = on.fleet_of(faction)
@@ -217,7 +226,9 @@ func advance(until: float) -> void:
 			Event.HANDLED:
 				_finish_handling(vehicle)
 			Event.LOST:
-				_lose(vehicle)
+				WarFleet.hit(self, vehicle)
+			Event.REPAIRED:
+				_rest(vehicle)
 	now = until
 
 
@@ -246,11 +257,7 @@ func capture(node: int, faction: int, from_node: int = -1, expedition_troops: in
 	var base: Base = bases[node]
 	_settle(base)
 	if base.ledger != null and base.faction != -1 and base.faction != faction:
-		for entry: Ledger.Entry in base.ledger.entries:
-			if entry.is_alive():
-				entry.health_state = Ledger.HealthState.CAPTURED
-				defeated_prisoners += 1
-		base.ledger = null
+		WarRout.clear(self, node)
 	var kept: float = SPOILS * mutations.scorched_multiplier(node)
 	for good: int in Good.size():
 		base.stock[good] *= 0.0 if good == Good.TROOPS else kept
@@ -270,6 +277,7 @@ func capture(node: int, faction: int, from_node: int = -1, expedition_troops: in
 	base.queue = [[], [], [], []]
 	captures.append([now, node, faction])
 	_routes.clear()
+	_strength.clear()
 	_reorganise()
 	for vehicle: Vehicle in vehicles:
 		if vehicle.faction == faction or vehicle.state == State.LOST:
@@ -349,8 +357,23 @@ func threat(faction: int, trip: SupplyNet.Trip) -> float:
 	var total: float = 0.0
 	for node: int in trip.near:
 		if _is_enemy(node, faction):
-			total += trip.near[node]
+			total += trip.near[node] * _menace(node)
 	return total
+
+
+## What a garrison can really do to a road: how many it has, and whether it can fight and move.
+func _menace(node: int) -> float:
+	if not _strength.has(node):
+		var base: Base = bases[node]
+		var full: float = GARRISON[net.types[node] + 1]
+		var men: float = base.ledger.fit_count() if base.ledger != null else 0.0
+		var menace: float = clampf(men / full, 0.0, 1.5)
+		if base.stock[Good.SUPPLIES] <= 0.0 and not base.is_lz:
+			menace *= 0.15
+		elif base.stock[Good.FUEL] <= 0.0 and not base.is_lz:
+			menace *= 0.5
+		_strength[node] = menace
+	return _strength[node]
 
 
 func _is_enemy(node: int, faction: int) -> bool:
@@ -397,12 +420,14 @@ static func _seconds(trips: Array[SupplyNet.Trip]) -> float:
 	return total
 
 
-static func _fuel(trips: Array[SupplyNet.Trip], mode: int) -> float:
+static func _fuel(trips: Array[SupplyNet.Trip], mode: int, load: float = -1.0) -> float:
+	var share: float = 1.0 if load < 0.0 else clampf(load / PAYLOAD[mode], 0.0, 1.0)
 	var total: float = 0.0
 	for trip: SupplyNet.Trip in trips:
-		total += trip.metres / 1000.0 * BURN[mode]
+		total += trip.metres / 1000.0 * BURN[mode] * lerpf(EMPTY_BURN[mode], 1.0, share)
 		if mode == Journey.Ride.TRUCK:
-			total += trip.climb * BURN_CLIMB * PAYLOAD[mode]
+			# Climbing lifts the trucks as well as what they carry.
+			total += trip.climb * BURN_CLIMB * PAYLOAD[mode] * (0.5 + 0.5 * share)
 	return total
 
 
@@ -456,7 +481,8 @@ func _hop(faction: int, from: int, to: int) -> Vector2:
 		if trips.is_empty():
 			continue
 		var time: float = _seconds(trips) + 2.0 * PAYLOAD[mode] / HANDLING[mode] * HOUR
-		var cost: float = time + 2.0 * _fuel(trips, mode) / PAYLOAD[mode] * FUEL_WEIGHT
+		var round_trip: float = _fuel(trips, mode) + _fuel(trips, mode, 0.0)
+		var cost: float = time + round_trip / PAYLOAD[mode] * FUEL_WEIGHT
 		if cost < best.x:
 			best = Vector2(cost, time)
 	return best
@@ -497,6 +523,8 @@ func _settle(base: Base) -> void:
 
 
 func _review(faction: int) -> void:
+	_strength.clear()
+	WarFleet.replace(self, faction)
 	for node: int in bases.size():
 		if bases[node].faction == faction and not is_landing(node):
 			_settle(bases[node])
@@ -504,6 +532,7 @@ func _review(faction: int) -> void:
 	if expanding:
 		_expand(faction)
 	if attacks_enabled:
+		WarRout.surrenders(self, faction)
 		Battle.plan_front(self, faction)
 
 
@@ -615,7 +644,8 @@ func _offer(node: int, source: int, mode: Journey.Ride, want: PackedFloat64Array
 	var vehicle: Vehicle = _nearest_idle(faction, mode, source)
 	if vehicle == null:
 		return []
-	var fuel: float = _fuel(way, mode) + _fuel(route(faction, mode, vehicle.at, source), mode)
+	var fuel: float = _fuel(way, mode, _sum(load))
+	fuel += _fuel(route(faction, mode, vehicle.at, source), mode, 0.0)
 	if not is_landing(source) and bases[source].stock[Good.FUEL] - load[Good.FUEL] < fuel:
 		return []
 	var time: float = _seconds(way) + _seconds(route(faction, mode, vehicle.at, source))
@@ -681,8 +711,8 @@ func _send(vehicle: Vehicle, source: int, target: int, load: PackedFloat64Array)
 	load = vehicle.cargo
 	vehicle.loaded = false
 	var there: Array[SupplyNet.Trip] = route(vehicle.faction, vehicle.mode, vehicle.at, source)
-	var fuel: float = _fuel(there, vehicle.mode)
-	fuel += _fuel(route(vehicle.faction, vehicle.mode, source, target), vehicle.mode)
+	var fuel: float = _fuel(there, vehicle.mode, 0.0)
+	fuel += _fuel(route(vehicle.faction, vehicle.mode, source, target), vehicle.mode, _sum(load))
 	burnt[vehicle.faction] += fuel
 	var base: Base = bases[source]
 	if is_landing(source):
@@ -862,7 +892,7 @@ func _divert(vehicle: Vehicle) -> void:
 		return
 	# What it carries goes to whoever takes it in. An empty one just stops there.
 	vehicle.loaded = true
-	burnt[vehicle.faction] += _fuel(way, vehicle.mode)
+	burnt[vehicle.faction] += _fuel(way, vehicle.mode, _sum(vehicle.cargo))
 	_depart(vehicle, way)
 
 
