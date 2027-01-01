@@ -141,6 +141,19 @@ Proposed to meet it:
 - Nothing is rolled again when a battle moves between the two. Everything that can shoot the player is simulated
   in full.
 
+How it stands in the code:
+- Weapons: `weapon.gd` profiles (rifle, machine gun, marksman, SMG, pistol, AT launcher); `loadout.gd` gives
+  each section of eight one machine gun, marksman, SMG and launcher.
+- Bodies: bots and the player share limb wounds and plate and helmet penetration.
+- Fragments: shells, grenades and rockets all go through `blast.gd`. `destruction.gd` wrecks wooden,
+  concrete and steel cover; the damage is not saved with the campaign.
+- Air: `atmosphere.gd` (wind, thin air, smoke, flares, sight range) is set from the campaign clock by
+  `sky_clock.gd`.
+- Surrender: `prisoners.gd`.
+- Far fights past 55 m use an extrapolated hit chance (no hits were measured there).
+
+Still missing: rain and dust, vehicle damage from rockets, terrain craters, bot reverb and faction accents.
+
 Sources, read only as search summaries: D. Rowland, *The Stress of Battle*; Dupuy Institute on casualty rates
 and breakpoints.
 

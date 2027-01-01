@@ -35,7 +35,7 @@ func set_conditions(campaign_seed: int, hours: float, altitude: float) -> void:
 
 ## 0 at night, 1 in full day, ramping through dawn and dusk.
 func daylight() -> float:
-	return clampf(minf(hour - 5.0, 20.0 - hour) * 0.5, 0.0, 1.0)
+	return clampf(minf(hour - 4.5, 20.5 - hour) / 1.5, 0.0, 1.0)
 
 
 func add_smoke(at: Vector3) -> void:

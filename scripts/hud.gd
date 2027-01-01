@@ -6,7 +6,8 @@ extends CanvasLayer
 const HELP: String = (
 	"WASD Move   Shift Sprint   Space Jump   V Vault\n"
 	+ "Ctrl / C Crouch   Z Prone   H Hold to dress wound\n"
-	+ "LMB Fire   RMB Aim   R Reload   G Grenade\n"
+	+ "LMB Fire   RMB Aim   R Reload / clear jam   G Grenade   4 Smoke\n"
+	+ "Q Sidearm   X Sight   [ ] Zero   N Change primary (at spawn)\n"
 )
 ## Half the arc the compass strip shows, and its width in pixels.
 const COMPASS_ARC: float = deg_to_rad(75.0)

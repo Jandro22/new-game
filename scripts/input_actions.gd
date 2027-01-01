@@ -22,7 +22,7 @@ const KEYS: Dictionary[StringName, Array] = {
 	&"optic": [KEY_X],
 	&"zero_up": [KEY_BRACKETRIGHT, KEY_PAGEUP],
 	&"zero_down": [KEY_BRACKETLEFT, KEY_PAGEDOWN],
-	&"smoke": [KEY_B],
+	&"smoke": [KEY_4],
 	&"armoury": [KEY_N],
 }
 const BUTTONS: Dictionary[StringName, MouseButton] = {

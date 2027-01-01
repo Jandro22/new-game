@@ -2,7 +2,8 @@ class_name Tactics
 extends RefCounted
 ## A soldier's slower choices: stance, which weapon, smoke, drones and getting over obstacles.
 
-const SMOKE_BEYOND: float = 22.0
+const SMOKE_BEYOND: float = 18.0
+const SMOKE_PRESSURE: float = 0.35
 
 
 static func think(bot: Bot, battle: Skirmish) -> void:
@@ -28,7 +29,12 @@ static func think(bot: Bot, battle: Skirmish) -> void:
 		and battle.clear_line(flat, aim)
 	)
 	_swap_to(bot, _worth_a_rocket(bot, battle, aim, distance))
-	if bot.smokes > 0 and bot.nerve.suppression() > 0.5 and distance > SMOKE_BEYOND and exposed:
+	if (
+		bot.smokes > 0
+		and bot.nerve.suppression() > SMOKE_PRESSURE
+		and distance > SMOKE_BEYOND
+		and exposed
+	):
 		var from: Vector3 = soldier.position + Vector3.UP * 1.5
 		if battle.projectiles.throw_grenade(from, forward.normalized(), true):
 			bot.smokes -= 1

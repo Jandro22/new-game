@@ -84,3 +84,26 @@ func test_far_fire_can_still_hit() -> void:
 func test_compass_bearing_runs_clockwise_from_north() -> void:
 	assert_int(CombatAudio.bearing(Vector3.ZERO, Vector3(0, 0, -10))).is_equal(0)
 	assert_int(CombatAudio.bearing(Vector3.ZERO, Vector3(10, 0, 0))).is_equal(2)
+
+
+func test_a_soldier_vaults_a_low_wall_rather_than_walk_far_round() -> void:
+	var field: LowWall = auto_free(LowWall.new())
+	var soldier: Soldier = auto_free(Soldier.new())
+	soldier.position = Vector3(0, 0, -3)
+	var round_about: PackedVector3Array = [Vector3(0, 0, -3), Vector3(15, 0, 0), Vector3(0, 0, 3)]
+	var way: Array[Vector3] = Tactics.vault(soldier, field, Vector3(0, 0, 3), round_about)
+	assert_int(way.size()).is_equal(4)
+	assert_float(way[1].y).is_greater(1.1)
+	assert_float(way[3].z).is_greater(0.0)
+
+
+## Flat ground with a waist-high wall across z = 0.
+class LowWall:
+	extends Skirmish
+
+	func clear_line(from: Vector3, to: Vector3) -> bool:
+		var crosses: bool = (from.z < 0.0) != (to.z < 0.0)
+		return not crosses or minf(from.y, to.y) > 1.1
+
+	func floor_height(_at: Vector3) -> float:
+		return 0.0
