@@ -35,6 +35,7 @@ var _driven: float = 0.0
 var _quiet_for: float = AMBUSH_EVERY * 0.5
 var _party: Array[Soldier] = []
 var _guns: Array[Weapon] = []
+var _reply: Dictionary[Soldier, Weapon] = {}
 var _ambush_left: float = 0.0
 var _warned: bool = false
 var _flash_left: float = 0.0
@@ -356,11 +357,39 @@ func _ambush_step(delta: float) -> void:
 		if not _warned:
 			_warned = true
 			_say("Ambush! Get us out of here or get out and fight!")
+	_return_fire(delta)
 	if fighting == 0 or _ambush_left <= 0.0 or nearest > 320.0:
 		_end_ambush()
 
 
+## Those riding in the back shoot over the side at whoever is nearest.
+func _return_fire(delta: float) -> void:
+	for rider: Soldier in _world.riders():
+		if not rider.is_fit() or not rider.is_inside_tree():
+			continue
+		var muzzle: Vector3 = rider.global_position + Vector3.UP * 1.9
+		var foe: Soldier = null
+		for soldier: Soldier in _party:
+			if not soldier.is_fit():
+				continue
+			var away: float = soldier.position.distance_squared_to(muzzle)
+			if foe == null or away < foe.position.distance_squared_to(muzzle):
+				foe = soldier
+		if foe == null:
+			return
+		var gun: Weapon = _reply.get_or_add(rider, Weapon.make(Weapon.Kind.RIFLE, true))
+		if not gun.tick(delta, _rng.randf() < 0.3):
+			continue
+		var aim: Vector3 = muzzle.direction_to(foe.position + Vector3.UP * 1.1)
+		var across: Vector3 = aim.cross(Vector3.UP).normalized()
+		var wobble: Vector2 = Vector2.from_angle(_rng.randf() * TAU) * _rng.randf() * 0.045
+		aim = (aim + across * wobble.x + across.cross(aim) * wobble.y).normalized()
+		aim = aim.rotated(across, gun.zero_angle())
+		_world.projectiles.fire(muzzle + aim * 0.8, aim * gun.muzzle_velocity, gun, RID(), 0)
+
+
 func _end_ambush() -> void:
+	_reply.clear()
 	for soldier: Soldier in _party:
 		soldier.queue_free()
 	_party.clear()
