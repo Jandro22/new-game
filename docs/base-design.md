@@ -19,10 +19,22 @@ Numbers are starting values from the current movement and weapon code; tune them
 Steps 2 to 7 are cheap in tokens because they are text, numbers and one image.
 
 ## Kit
-- Grid: 4 m plan, 3 m storey. Walls 0.4 m thick.
-- Each module is defined once: size, collision boxes with material, cover points, door and floor connections, and later its break pieces and mesh.
-- Start with about 12: low wall, full wall, doorway wall, window wall, floor, ramp, crate stack, barrier, catwalk, tower leg, roof, spawn door.
-- Make variety from composition and a few hero pieces, not many near-identical modules.
+- Modules: [assets/kit/modules.json](../assets/kit/modules.json), read by `Kit`. Each lists its boxes or ramp, material and cover flags, with named pieces for later breaking.
+- Layouts: `assets/layouts/*.layout`, read by `Layout` and built by `Arena._build_layout`. `skirmish.layout` is the example.
+- Grid: x and z in 4 m cells, level in 3 m storeys, snapped to a quarter cell (1 m). Walls are 0.4 m thick.
+- Have now: low_wall, barrier, wall, doorway, window, pillar, floor, catwalk, plinth, ramp, half_ramp, crates.
+- Add a module only when a layout needs it. Make variety from composition and a few hero pieces.
+
+Layout lines (`#` starts a comment):
+
+```
+ground <cells wide> <cells deep>
+spawn <blue|red> <x> <level> <z>
+<module> <x> <level> <z> [quarter turns anticlockwise]
+```
+
+A module's position is the centre of its floor. Walls run along X and ramps rise toward -Z until turned.
+Layout files are not Godot resources: an export preset must include `*.layout`.
 
 ## Metrics
 | Thing | Value | Why |

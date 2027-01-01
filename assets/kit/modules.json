@@ -1,0 +1,44 @@
+{
+  "low_wall": [
+    {"name": "wall", "size": [4.0, 1.5, 0.4], "at": [0, 0.75, 0], "material": "concrete", "cover": true}
+  ],
+  "barrier": [
+    {"name": "block", "size": [2.0, 1.5, 0.4], "at": [0, 0.75, 0], "material": "concrete", "cover": true}
+  ],
+  "wall": [
+    {"name": "wall", "size": [4.0, 3.0, 0.4], "at": [0, 1.5, 0], "material": "concrete"}
+  ],
+  "doorway": [
+    {"name": "left", "size": [1.2, 3.0, 0.4], "at": [-1.4, 1.5, 0], "material": "concrete"},
+    {"name": "right", "size": [1.2, 3.0, 0.4], "at": [1.4, 1.5, 0], "material": "concrete"},
+    {"name": "lintel", "size": [1.6, 0.6, 0.4], "at": [0, 2.7, 0], "material": "concrete"}
+  ],
+  "window": [
+    {"name": "sill", "size": [4.0, 1.5, 0.4], "at": [0, 0.75, 0], "material": "concrete", "cover": true},
+    {"name": "left", "size": [1.0, 0.9, 0.4], "at": [-1.5, 1.95, 0], "material": "concrete"},
+    {"name": "right", "size": [1.0, 0.9, 0.4], "at": [1.5, 1.95, 0], "material": "concrete"},
+    {"name": "lintel", "size": [4.0, 0.6, 0.4], "at": [0, 2.7, 0], "material": "concrete"}
+  ],
+  "pillar": [
+    {"name": "post", "size": [0.6, 3.0, 0.6], "at": [0, 1.5, 0], "material": "steel"}
+  ],
+  "floor": [
+    {"name": "slab", "size": [4.0, 0.4, 4.0], "at": [0, -0.2, 0], "material": "concrete"}
+  ],
+  "catwalk": [
+    {"name": "deck", "size": [4.0, 0.2, 2.0], "at": [0, -0.1, 0], "material": "steel"}
+  ],
+  "plinth": [
+    {"name": "block", "size": [4.0, 1.5, 4.0], "at": [0, 0.75, 0], "material": "concrete"}
+  ],
+  "ramp": [
+    {"name": "slope", "ramp": {"width": 3.0, "rise": 3.0, "run": 8.0}, "material": "concrete"}
+  ],
+  "half_ramp": [
+    {"name": "slope", "ramp": {"width": 3.0, "rise": 1.5, "run": 4.0}, "material": "concrete"}
+  ],
+  "crates": [
+    {"name": "left", "size": [1.5, 1.5, 1.5], "at": [-0.75, 0.75, 0], "material": "wood", "cover": true},
+    {"name": "right", "size": [1.5, 1.5, 1.5], "at": [0.75, 0.75, 0], "material": "wood", "cover": true}
+  ]
+}

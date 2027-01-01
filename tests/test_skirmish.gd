@@ -1,6 +1,8 @@
 extends GdUnitTestSuite
 ## Runs the skirmish with real physics and navigation.
 
+const DECK_HEIGHT: float = 1.5
+
 var _skirmish: Skirmish
 
 
@@ -20,8 +22,8 @@ func test_cover_points_protect_only_from_the_far_side() -> void:
 	var bot: Bot = _skirmish.bots[0]
 	_skirmish.set_physics_process(false)
 	# The threat is red's spawn at -Z, so the +Z side of a wall is the safe one.
-	assert_bool(bot.is_protected(Vector3(16.0, 0.0, 0.9))).is_true()
-	assert_bool(bot.is_protected(Vector3(16.0, 0.0, -0.9))).is_false()
+	assert_bool(bot.is_protected(Vector3(-9.0, 0.0, 0.9))).is_true()
+	assert_bool(bot.is_protected(Vector3(-9.0, 0.0, -0.9))).is_false()
 
 
 func test_crouched_head_is_below_the_wall_and_falling_stays_whole() -> void:
@@ -30,7 +32,7 @@ func test_crouched_head_is_below_the_wall_and_falling_stays_whole() -> void:
 	soldier.set_motion(1.0, 0.0, 0.0)
 	await _frames(3)
 	var head: SoldierPart = soldier.part("Head")
-	assert_float(head.global_position.y + 0.12).is_less(Skirmish.LOW_SIZE.y)
+	assert_float(head.global_position.y + 0.12).is_less(1.5)
 	soldier.hurt(head, 1000.0, Vector3.ZERO, head.global_position)
 	await _frames(120)
 	for row: Array in Soldier.PARTS:
@@ -84,7 +86,7 @@ func test_enemy_fire_can_down_the_player_who_then_respawns() -> void:
 
 
 func test_bots_walk_up_both_ramps_onto_the_deck() -> void:
-	var top: Vector3 = Vector3(4.0, Skirmish.DECK_SIZE.y, 0.0)
+	var top: Vector3 = Vector3(4.0, DECK_HEIGHT, 0.0)
 	for index: int in [0, 3]:
 		var bot: Bot = _skirmish.bots[index]
 		var start: float = 11.0 if bot.soldier.team == Skirmish.BLUE else -11.0
@@ -98,15 +100,17 @@ func test_bots_walk_up_both_ramps_onto_the_deck() -> void:
 			highest = maxf(highest, bot.soldier.position.y)
 			if bot.state != Bot.State.MOVE:
 				break
-		assert_float(highest).is_equal_approx(Skirmish.DECK_SIZE.y, 0.05)
+		assert_float(highest).is_equal_approx(DECK_HEIGHT, 0.05)
 		assert_float(bot.soldier.position.distance_to(top)).is_less(0.6)
 		bot.soldier.position = Vector3(index * 3.0, 0.0, start * 2.0)
 
 
 func test_bots_do_not_step_off_ledges() -> void:
-	assert_float(_skirmish.floor_height(Vector3(4.0, 2.0, 0.0))).is_equal_approx(2.0, 0.01)
+	assert_float(_skirmish.floor_height(Vector3(4.0, DECK_HEIGHT, 0.0))).is_equal_approx(
+		DECK_HEIGHT, 0.01
+	)
 	# Just past the deck's side there is nothing within a step below.
-	assert_bool(is_nan(_skirmish.floor_height(Vector3(8.6, 2.0, 0.0)))).is_true()
+	assert_bool(is_nan(_skirmish.floor_height(Vector3(8.6, DECK_HEIGHT, 0.0)))).is_true()
 
 
 func test_cover_is_found_on_the_deck_and_none_floats() -> void:
@@ -124,7 +128,7 @@ func test_a_bot_on_the_deck_sees_and_shoots_down() -> void:
 	var shooter: Bot = _skirmish.bots[0]
 	var victim: Soldier = _skirmish.bots[3].soldier
 	_skirmish.set_physics_process(false)
-	shooter.soldier.position = Vector3(1.2, Skirmish.DECK_SIZE.y, -1.9)
+	shooter.soldier.position = Vector3(1.0, DECK_HEIGHT, -3.1)
 	victim.position = Vector3(1.0, 0.0, -20.0)
 	for i: int in 240:
 		await get_tree().physics_frame

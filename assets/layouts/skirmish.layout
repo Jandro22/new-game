@@ -1,0 +1,39 @@
+# module x level z [turn]   (x, z in 4 m cells; level in 3 m storeys; turn in quarters)
+ground 12 16
+spawn blue 0 0 6
+spawn red 0 0 -6
+
+# Centre platform: ramp at each end, barriers either side of the ramp heads
+plinth 0.5 0 0.5
+plinth 1.5 0 0.5
+plinth 0.5 0 -0.5
+plinth 1.5 0 -0.5
+half_ramp 1 0 1.5
+half_ramp 1 0 -1.5 2
+barrier 0.25 0.5 1
+barrier 1.75 0.5 1
+barrier 0.25 0.5 -1
+barrier 1.75 0.5 -1
+
+# Blue half
+low_wall -2 0 4
+low_wall 0.5 0 3.5
+low_wall 3 0 4.25
+low_wall -3.75 0 1.75
+low_wall -1 0 1.5
+low_wall 2.5 0 1.75
+
+# Red half
+low_wall -2 0 -4
+low_wall 0.5 0 -3.5
+low_wall 3 0 -4.25
+low_wall -3.75 0 -1.75
+low_wall -1 0 -1.5
+low_wall 2.5 0 -1.75
+
+# Flanks
+low_wall -2.25 0 0
+low_wall 4 0 0
+window -4.5 0 0
+crates -5 0 2.5 1
+crates 5 0 -2.5 1

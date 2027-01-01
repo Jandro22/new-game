@@ -57,7 +57,7 @@ func _build_course() -> void:
 	# Ramp up to a deck, and a long ramp back down for slides.
 	_ramp("RampUp", Vector3(12.0, 0.0, -2.0), 8.0, 3.0, color)
 	_block("Deck", Vector3(4.0, 0.4, 5.0), Vector3(12.0, 2.8, -12.5), color)
-	_ramp("RampDown", Vector3(12.0, 0.0, -31.0), 16.0, 3.0, color, true)
+	_ramp("RampDown", Vector3(12.0, 0.0, -31.0), 16.0, 3.0, color, 2)
 	for i: int in 3:
 		var height: float = 0.4 + i * 0.35
 		_block(

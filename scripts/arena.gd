@@ -72,26 +72,50 @@ func _build_ground(size: Vector2, centre: Vector3 = Vector3.ZERO) -> void:
 	(ground.get_child(0) as MeshInstance3D).material_override = material
 
 
-## A slope rising from `foot` toward -Z, or toward +Z when `reverse` is set.
+## A slope rising from `foot`: toward -Z, or turned from there in quarters.
 func _ramp(
 	node_name: String,
 	foot: Vector3,
 	run: float,
 	rise: float,
 	color: Color,
-	reverse: bool = false,
+	turn: int = 0,
 	width: float = 4.0
 ) -> StaticBody3D:
 	var angle: float = atan2(rise, run)
 	var thickness: float = 0.4
-	var ahead: float = 1.0 if reverse else -1.0
 	# Placed so the top surface, not the middle of the slab, starts at the foot.
-	var center: Vector3 = foot + Vector3(0.0, rise * 0.5, ahead * run * 0.5)
-	center -= Vector3(0.0, cos(angle), -ahead * sin(angle)) * thickness * 0.5
+	var center: Vector3 = Vector3(0.0, rise * 0.5, -run * 0.5)
+	center -= Vector3(0.0, cos(angle), sin(angle)) * thickness * 0.5
+	var facing: Basis = Basis(Vector3.UP, turn * PI * 0.5)
 	var size: Vector3 = Vector3(width, thickness, Vector2(run, rise).length())
-	var body: StaticBody3D = _block(node_name, size, center, color)
-	body.rotation = Vector3(angle, PI if reverse else 0.0, 0.0)
+	var body: StaticBody3D = _block(node_name, size, foot + facing * center, color)
+	body.rotation = Vector3(angle, turn * PI * 0.5, 0.0)
 	return body
+
+
+## Places every module of a layout, and offers its cover to `cover`.
+func _build_layout(layout: Layout, kit: Kit, cover: CoverField) -> void:
+	var slope_color: Color = Color(0.45, 0.5, 0.58)
+	for i: int in layout.placements.size():
+		var placement: Layout.Placement = layout.placements[i]
+		for piece: Kit.Piece in kit.pieces(placement.module, placement.at, placement.turn):
+			var node_name: String = "%s%d_%s" % [placement.module, i, piece.name]
+			if piece.ramp:
+				var slope: StaticBody3D = _ramp(
+					node_name,
+					piece.at,
+					piece.size.z,
+					piece.size.y,
+					slope_color,
+					piece.turn,
+					piece.size.x
+				)
+				slope.set_meta(&"material", piece.material)
+				continue
+			_cover(node_name, piece.size, piece.at, piece.material)
+			if piece.cover:
+				cover.add_wall(piece.at, piece.size)
 
 
 ## A block bullets can treat as a material: wood, concrete or steel.

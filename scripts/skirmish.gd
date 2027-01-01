@@ -6,31 +6,10 @@ const BLUE: int = 0
 const RED: int = 1
 const SQUAD_SIZE: int = 4
 const RESPAWN_TIME: float = 6.0
-const FIELD: Vector2 = Vector2(48.0, 64.0)
-const SPAWNS: Array[Vector3] = [Vector3(0.0, 0.0, 25.0), Vector3(0.0, 0.0, -25.0)]
+const LAYOUT: String = "res://assets/layouts/skirmish.layout"
 const TINTS: Array[Color] = [Color(0.18, 0.32, 0.62), Color(0.62, 0.2, 0.16)]
-## Waist-high walls to fight from, mirrored so neither side has the better ground.
-const LOW_WALLS: Array[Vector3] = [
-	Vector3(-9.0, 0.0, 16.0),
-	Vector3(2.0, 0.0, 14.0),
-	Vector3(12.0, 0.0, 17.0),
-	Vector3(-15.0, 0.0, 7.0),
-	Vector3(-3.0, 0.0, 6.0),
-	Vector3(9.0, 0.0, 7.0),
-	Vector3(-9.0, 0.0, 0.0),
-	Vector3(16.0, 0.0, 0.0),
-]
-const LOW_SIZE: Vector3 = Vector3(3.6, 1.5, 0.4)
-const TALL_WALLS: Array[Vector3] = [Vector3(-18.0, 0.0, 0.0)]
-const TALL_SIZE: Vector3 = Vector3(4.0, 2.8, 0.5)
 ## The physics layer of walls, crates and the player.
 const WALL_LAYER: int = 1
-## A raised deck in the middle to fight over, with a ramp up from each side's end.
-const DECK_CENTRE: Vector3 = Vector3(4.0, 0.0, 0.0)
-const DECK_SIZE: Vector3 = Vector3(8.0, 2.0, 6.0)
-const RAMP_WIDTH: float = 3.0
-const RAMP_RUN: float = 4.5
-
 var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 ## Set before adding to the tree to repeat a fight; 0 picks a new one each time.
 var rng_seed: int = 0
@@ -40,6 +19,7 @@ var bots: Array[Bot] = []
 var _region: NavigationRegion3D = NavigationRegion3D.new()
 var _sound: AudioStreamWAV = WeaponView.make_shot()
 var _cover_checked: bool = false
+var _spawns: Array[Vector3] = []
 
 
 func _build() -> void:
@@ -50,19 +30,15 @@ func _build() -> void:
 	_region.name = "Ground"
 	add_child(_region)
 	_solids = _region
-	_build_ground(FIELD)
-	var index: int = 0
-	for at: Vector3 in LOW_WALLS:
-		_wall("LowWall%d" % index, at, LOW_SIZE)
-		if at.z != 0.0:
-			_wall("LowWallFar%d" % index, Vector3(at.x, 0.0, -at.z), LOW_SIZE)
-		index += 1
-	for at: Vector3 in TALL_WALLS:
-		_wall("TallWall%d" % index, at, TALL_SIZE)
-		index += 1
-	_build_deck()
+	var kit: Kit = Kit.load_file()
+	var layout: Layout = Layout.load_file(LAYOUT, kit)
+	for problem: String in layout.errors:
+		push_error("%s %s" % [LAYOUT, problem])
+	_spawns = layout.spawns
+	_build_ground(layout.ground)
+	_build_layout(layout, kit, cover)
 	_bake()
-	player.position = SPAWNS[BLUE] + Vector3(2.0, 0.0, 0.0)
+	player.position = _spawns[BLUE] + Vector3(2.0, 0.0, 0.0)
 	player.spawn_point = player.position
 	for i: int in SQUAD_SIZE - 1:
 		_spawn(BLUE, i)
@@ -72,7 +48,7 @@ func _build() -> void:
 
 func _physics_process(delta: float) -> void:
 	# The navigation map is ready a frame or two after baking.
-	if not _cover_checked and _reachable(SPAWNS[RED]):
+	if not _cover_checked and _reachable(_spawns[RED]):
 		_cover_checked = true
 		cover.prune(_reachable)
 	for bot: Bot in bots:
@@ -80,7 +56,7 @@ func _physics_process(delta: float) -> void:
 
 
 func spawn_of(team: int) -> Vector3:
-	return SPAWNS[team]
+	return _spawns[team]
 
 
 func path(from: Vector3, to: Vector3) -> PackedVector3Array:
@@ -99,7 +75,7 @@ func floor_height(at: Vector3) -> float:
 
 ## Whether a soldier can walk from blue's spawn to stand at a point.
 func _reachable(point: Vector3) -> bool:
-	var route: PackedVector3Array = path(SPAWNS[BLUE], point)
+	var route: PackedVector3Array = path(_spawns[BLUE], point)
 	if route.is_empty():
 		return false
 	var miss: Vector3 = route[route.size() - 1] - point
@@ -177,46 +153,6 @@ func shot(soldier: Soldier, muzzle: Vector3, velocity: Vector3, weapon: Weapon) 
 	sound.play()
 
 
-func _build_deck() -> void:
-	var color: Color = Color(0.45, 0.5, 0.58)
-	var deck: StaticBody3D = _block(
-		"Deck", DECK_SIZE, DECK_CENTRE + Vector3.UP * DECK_SIZE.y * 0.5, color
-	)
-	deck.set_meta(&"material", &"concrete")
-	var reach: float = DECK_SIZE.z * 0.5 + RAMP_RUN
-	for side: float in [1.0, -1.0]:
-		var foot: Vector3 = DECK_CENTRE + Vector3(0.0, 0.0, side * reach)
-		var ramp: StaticBody3D = _ramp(
-			"RampBlue" if side > 0.0 else "RampRed",
-			foot,
-			RAMP_RUN,
-			DECK_SIZE.y,
-			color,
-			side < 0.0,
-			RAMP_WIDTH
-		)
-		ramp.set_meta(&"material", &"concrete")
-	# Parapets either side of each ramp head, to fight from.
-	var length: float = (DECK_SIZE.x - RAMP_WIDTH) * 0.5
-	var index: int = 0
-	for x: float in [-1.0, 1.0]:
-		for z: float in [-1.0, 1.0]:
-			var at: Vector3 = (
-				DECK_CENTRE
-				+ Vector3(
-					x * (DECK_SIZE.x - length) * 0.5, DECK_SIZE.y, z * (DECK_SIZE.z * 0.5 - 0.2)
-				)
-			)
-			_wall("Parapet%d" % index, at, Vector3(length, LOW_SIZE.y, 0.4))
-			index += 1
-
-
-func _wall(node_name: String, at: Vector3, size: Vector3) -> void:
-	var centre: Vector3 = at + Vector3.UP * size.y * 0.5
-	_cover(node_name, size, centre, &"concrete")
-	cover.add_wall(centre, size)
-
-
 func _bake() -> void:
 	var mesh: NavigationMesh = NavigationMesh.new()
 	mesh.geometry_parsed_geometry_type = NavigationMesh.PARSED_GEOMETRY_STATIC_COLLIDERS
@@ -232,7 +168,7 @@ func _spawn(team: int, slot: int) -> void:
 	soldier.team = team
 	soldier.tint = TINTS[team]
 	soldier.armed = true
-	soldier.position = SPAWNS[team] + Vector3((slot - 1.5) * 4.0, 0.0, 0.0)
+	soldier.position = _spawns[team] + Vector3((slot - 1.5) * 4.0, 0.0, 0.0)
 	soldier.rotation.y = 0.0 if team == RED else PI
 	var sound: AudioStreamPlayer3D = AudioStreamPlayer3D.new()
 	sound.name = "Shot"
