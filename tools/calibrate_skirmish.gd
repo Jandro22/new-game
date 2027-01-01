@@ -1,11 +1,12 @@
 extends SceneTree
-## Stage 4: Runs the real 3D Skirmish firefight headlessly with mortars off and on,
-## separating rifle casualties from mortar casualties.
+## Stage 4: Runs the real 3D Skirmish firefight headlessly across regimes (meeting, defense,
+## assault), squad/platoon sizes, and mortars off/on. Separates rifle and mortar casualties.
 ## Usage: godot --headless --path . -s res://tools/calibrate_skirmish.gd
 
 const MAX_SECONDS: float = 180.0
 const SEEDS: Array[int] = [1, 2]
 const SQUAD_SIZES: Array[int] = [4, 8]
+const REGIMES: Array[String] = ["meeting", "defense", "assault"]
 const TIME_SCALE: float = 8.0
 
 var _configs: Array[Dictionary] = []
@@ -17,10 +18,11 @@ func _init() -> void:
 	Engine.time_scale = TIME_SCALE
 	Engine.physics_ticks_per_second = int(60.0 * TIME_SCALE)
 	Engine.max_physics_steps_per_frame = 32
-	for mortars: bool in [false, true]:
-		for sz: int in SQUAD_SIZES:
-			for s: int in SEEDS:
-				_configs.append({"size": sz, "seed": s, "mortars": mortars})
+	for regime: String in REGIMES:
+		for mortars: bool in [false, true]:
+			for sz: int in SQUAD_SIZES:
+				for s: int in SEEDS:
+					_configs.append({"regime": regime, "size": sz, "seed": s, "mortars": mortars})
 	_start_next()
 
 
@@ -62,10 +64,11 @@ func _record() -> void:
 	print(
 		(
 			(
-				"size=%dv%d seed=%d mortars=%s | %s | time=%.1fs | shots=%d"
+				"%s %dv%d seed=%d mortars=%s | %s | time=%.1fs | shots=%d"
 				+ " | r_cas=%d m_cas=%d (W:%d K:%d) | rifle_rpc=%.1f | pin=%.2f | quiet=%.2f"
 			)
 			% [
+				String(cfg["regime"]),
 				int(cfg["size"]),
 				int(cfg["size"]),
 				int(cfg["seed"]),

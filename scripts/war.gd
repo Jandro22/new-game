@@ -144,6 +144,7 @@ static func start(on: SupplyNet, seed_value: int = 1) -> War:
 		war.bases.append(Base.new())
 	for faction: int in Theatre.FACTIONS:
 		war.bases[faction].faction = faction
+		war.bases[faction].stock = PackedFloat64Array([600.0, 2000.0, 1500.0, 500.0])
 		war.bases[faction].ledger = Ledger.create(GARRISON[0] / 20, seed_value + faction * 31, 7)
 		war.intel.append(Intel.new())
 		war.delivered.append(PackedFloat64Array([0.0, 0.0, 0.0, 0.0]))
@@ -246,6 +247,18 @@ func hours_left(node: int) -> float:
 	for good: int in [Good.SUPPLIES, Good.FUEL]:
 		least = minf(least, base.stock[good] / maxf(base.use[good], 1e-9) / HOUR)
 	return least
+
+
+## Refills a landing zone's finite stock up to storage cap at LANDING_RATE tonnes/second.
+func _refill_landing(node: int) -> void:
+	var base: Base = bases[node]
+	var since: float = maxf(now - base.as_of, 0.0)
+	base.as_of = now
+	if since <= 0.0:
+		return
+	for good: int in Good.size():
+		var cap: float = GARRISON[0] * SOLDIER * 2.0 if good == Good.TROOPS else STORAGE[0]
+		base.stock[good] = minf(base.stock[good] + LANDING_RATE[good] * since, cap)
 
 
 ## Total living + downed + dead soldiers tracked across all base ledgers (conservation check).
@@ -609,7 +622,11 @@ func _offer(node: int, source: int, mode: Journey.Ride, want: PackedFloat64Array
 ## As much of what is wanted as the source can spare and the vehicle can hold, in proportion.
 func _load_for(source: int, want: PackedFloat64Array, room: float) -> PackedFloat64Array:
 	var load: PackedFloat64Array = want.duplicate()
-	if not is_landing(source):
+	if is_landing(source):
+		_refill_landing(source)
+		for good: int in Good.size():
+			load[good] = clampf(want[good], 0.0, maxf(bases[source].stock[good], 0.0))
+	else:
 		_settle(bases[source])
 		for good: int in Good.size():
 			var spare: float = bases[source].stock[good] - _kept(source, good)
@@ -661,7 +678,11 @@ func _send(vehicle: Vehicle, source: int, target: int, load: PackedFloat64Array)
 	fuel += _fuel(route(vehicle.faction, vehicle.mode, source, target), vehicle.mode)
 	burnt[vehicle.faction] += fuel
 	var base: Base = bases[source]
-	if not is_landing(source):
+	if is_landing(source):
+		for good: int in Good.size():
+			base.stock[good] = maxf(base.stock[good] - load[good], 0.0)
+		base.stock[Good.FUEL] = maxf(base.stock[Good.FUEL] - fuel, 0.0)
+	else:
 		for good: int in Good.size():
 			base.stock[good] -= load[good]
 		base.stock[Good.FUEL] = maxf(base.stock[Good.FUEL] - fuel, 0.0)
