@@ -15,8 +15,8 @@ const REACTION_TIME: float = 0.45
 const MEMORY_TIME: float = 8.0
 const SPREAD: float = 0.022
 ## Full suppression spreads shots this many times wider again, and hides that much longer.
-const SHAKE: float = 3.0
-const COWER: float = 2.0
+const SHAKE: float = 7.0
+const COWER: float = 3.2
 ## Above this a soldier does not move up.
 const STEADY: float = 0.3
 ## The range a broken soldier tries to open.
@@ -138,8 +138,23 @@ func step(delta: float) -> void:
 	soldier.set_aim(_pitch_to_target() if state != State.HIDE else 0.0)
 	if target != null and is_instance_valid(target) and state != State.HIDE and not nerve.broken:
 		_face(target.global_position - soldier.position, delta)
-		var shake: float = (3.0 if running else 1.0) * (1.0 + SHAKE * nerve.suppression())
+		var nerve_shake: float = 1.0 + (1.0 - nerve.courage()) * 1.4
+		var shake: float = (
+			(4.0 if running else 1.0) * nerve_shake * (1.0 + SHAKE * nerve.suppression())
+		)
 		_shoot(delta, shake * (HURT_SPREAD if soldier.health < 100.0 else 1.0))
+	elif (
+		_age < MEMORY_TIME
+		and state == State.PEEK
+		and not nerve.broken
+		and not nerve.is_pinned()
+		and weapon.spares > 1
+	):
+		# Suppressive fire at the enemy's last-seen cover when they duck out of sight.
+		var aim_pos: Vector3 = _last_seen + Vector3.UP * 1.2
+		_face(aim_pos - soldier.position, delta)
+		var shake: float = 2.2 * (1.0 + SHAKE * nerve.suppression())
+		_shoot_at(delta, aim_pos, shake)
 	else:
 		_reaction = REACTION_TIME
 		weapon.tick(delta, false)
@@ -354,15 +369,21 @@ func _face(direction: Vector3, delta: float) -> void:
 
 ## Fires short bursts once the target has been in view long enough to react to.
 func _shoot(delta: float, spread_scale: float) -> void:
+	_shoot_at(delta, target.global_position, spread_scale)
+
+
+## Fires at a world point (either a live target or a last-seen cover position for suppression).
+func _shoot_at(delta: float, aim_pos: Vector3, spread_scale: float) -> void:
 	_reaction = maxf(_reaction - delta, 0.0)
 	_pause = maxf(_pause - delta, 0.0)
 	var ready: bool = _reaction == 0.0 and _pause == 0.0 and _crouch < 0.2
 	var muzzle: Vector3 = soldier.position + Vector3.UP * MUZZLE_HEIGHT + soldier.basis.z * 0.55
-	var aim: Vector3 = muzzle.direction_to(target.global_position)
+	var aim: Vector3 = muzzle.direction_to(aim_pos)
 	# Judged across the ground, so targets well above or below can still be shot.
 	ready = ready and Vector3(aim.x, 0.0, aim.z).normalized().dot(soldier.basis.z) > 0.9
-	ready = ready and not _skirmish.friend_in_the_way(soldier, muzzle, target.global_position)
-	ready = ready and _skirmish.clear_line(muzzle, target.global_position)
+	ready = ready and not _skirmish.friend_in_the_way(soldier, muzzle, aim_pos)
+	if aim_pos == target.global_position if target != null and is_instance_valid(target) else false:
+		ready = ready and _skirmish.clear_line(muzzle, aim_pos)
 	if not weapon.tick(delta, ready):
 		return
 	_fired = true

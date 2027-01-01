@@ -25,9 +25,10 @@ const LAYOUT: String = "res://assets/layouts/skirmish.layout"
 const TINTS: Array[Color] = [Color(0.18, 0.32, 0.62), Color(0.62, 0.2, 0.16)]
 ## How close a steady fighter, or the player, must be to put heart into someone.
 const HEARTENING_RANGE: float = 12.0
-## How far back from spawn a mortar tube sits, and its dispersion radius (m).
+## How far back from spawn a mortar tube sits, its dispersion radius (m), and bombs per side.
 const MORTAR_RANGE: float = 420.0
 const MORTAR_CEP: float = 10.0
+const MORTAR_BOMBS: int = 4
 ## The physics layer of walls, crates and the player.
 const WALL_LAYER: int = 1
 var rng: RandomNumberGenerator = RandomNumberGenerator.new()
@@ -48,6 +49,8 @@ var result: String = ""
 ## Stage 4 empirical metrics measured directly from the live firefight.
 var shots_fired: Array[int] = [0, 0]
 var casualties_count: Array[int] = [0, 0]
+var rifle_casualties: Array[int] = [0, 0]
+var mortar_casualties: Array[int] = [0, 0]
 var killed_count: Array[int] = [0, 0]
 var wounded_count: Array[int] = [0, 0]
 var pinned_time: Array[float] = [0.0, 0.0]
@@ -59,7 +62,9 @@ var squad_size: int = SQUAD_SIZE
 
 ## Set false only when a caller explicitly wants a rifle-only skirmish.
 var mortars_enabled: bool = true
+var mortar_bombs: Array[int] = [MORTAR_BOMBS, MORTAR_BOMBS]
 var _incoming_shells: Array[Dictionary] = []
+var _last_hit_by_mortar: Dictionary[int, bool] = {}
 var _mortar_cooldown: Array[float] = [14.0, 14.0]
 var _flash_meshes: Array[Dictionary] = []
 var _shots_this_tick: int = 0
@@ -139,9 +144,13 @@ func restart() -> void:
 		if m != null and is_instance_valid(m):
 			m.queue_free()
 	_incoming_shells.clear()
+	_last_hit_by_mortar.clear()
+	mortar_bombs = [MORTAR_BOMBS, MORTAR_BOMBS]
 	_mortar_cooldown = [14.0, 14.0]
 	shots_fired = [0, 0]
 	casualties_count = [0, 0]
+	rifle_casualties = [0, 0]
+	mortar_casualties = [0, 0]
 	killed_count = [0, 0]
 	wounded_count = [0, 0]
 	pinned_time = [0.0, 0.0]
@@ -245,7 +254,7 @@ func visible_enemy(watcher: Soldier) -> Node3D:
 	var candidates: Array[Array] = []
 	for bot: Bot in bots:
 		var other: Soldier = bot.soldier
-		if other.team != watcher.team and other.is_fit():
+		if other.team != watcher.team and other.is_fit() and not bot.nerve.surrendered:
 			candidates.append([other.part("Chest"), other.part("Head")])
 	if watcher.team != BLUE and player.is_alive():
 		candidates.append([player.chest_marker, player.head_marker])
@@ -378,12 +387,15 @@ func call_mortar(
 
 func _step_mortar_calls(delta: float) -> void:
 	for team: int in 2:
+		if mortar_bombs[team] <= 0:
+			continue
 		_mortar_cooldown[team] -= delta
 		if _mortar_cooldown[team] > 0.0:
 			continue
 		_mortar_cooldown[team] = rng.randf_range(16.0, 24.0)
 		var target_pos: Vector3 = _pick_mortar_target(team)
 		if target_pos != Vector3.INF:
+			mortar_bombs[team] -= 1
 			var scatter: Vector2 = Vector2.from_angle(rng.randf() * TAU) * rng.randf() * MORTAR_CEP
 			var aimed: Vector3 = target_pos + Vector3(scatter.x, 0.0, scatter.y)
 			var back: Vector3 = _spawns[team] - aimed
@@ -528,6 +540,7 @@ func _detonate_shell(shell: Dictionary, impact_pos: Vector3, impact_speed: float
 			)
 		var hits: float = float(res["hits"])
 		if hit_part != null and hits > 0.0 and rng.randf() < (1.0 - exp(-hits)):
+			_last_hit_by_mortar[body.get_instance_id()] = true
 			var push: Vector3 = (hit_part.global_position - origin).normalized() * 6.0
 			body.hurt(hit_part, float(res["damage"]), push, hit_part.global_position)
 	if player.is_alive():
@@ -588,6 +601,10 @@ func _on_casualty(bot: Bot) -> void:
 		return
 	bot.counted = true
 	casualties_count[bot.soldier.team] += 1
+	if _last_hit_by_mortar.get(bot.soldier.get_instance_id(), false):
+		mortar_casualties[bot.soldier.team] += 1
+	else:
+		rifle_casualties[bot.soldier.team] += 1
 	if bot.soldier.is_alive():
 		wounded_count[bot.soldier.team] += 1
 	else:
@@ -609,7 +626,9 @@ func _form_squads() -> void:
 func _fit(team: int) -> int:
 	var count: int = int(team == BLUE and player.is_alive())
 	for bot: Bot in bots:
-		count += int(bot.soldier.team == team and bot.soldier.is_fit())
+		count += int(
+			bot.soldier.team == team and bot.soldier.is_fit() and not bot.nerve.surrendered
+		)
 	return count
 
 
@@ -641,33 +660,32 @@ func _supply_player() -> void:
 		weapon.spares += _draw(BLUE, MAGAZINES - weapon.spares)
 
 
-## True when enemies are closer to a soldier's own spawn side than they are, or on opposite sides.
+## True when fit enemies occupy at least two different sides around the soldier (within 22 m).
 func is_encircled(soldier: Soldier) -> bool:
-	var home: Vector3 = _spawns[soldier.team]
-	var to_home: Vector3 = home - soldier.position
-	to_home.y = 0.0
-	if to_home.length() < 1.0:
-		return false
-	var home_dir: Vector3 = to_home.normalized()
+	var dirs: Array[Vector3] = []
 	for bot: Bot in bots:
-		if bot.soldier.team == soldier.team or not bot.soldier.is_fit():
+		if bot.soldier.team == soldier.team or not bot.soldier.is_fit() or bot.nerve.surrendered:
 			continue
 		var to_enemy: Vector3 = bot.soldier.position - soldier.position
 		to_enemy.y = 0.0
-		if to_enemy.length() < 18.0 and to_enemy.normalized().dot(home_dir) > 0.35:
-			return true
+		if to_enemy.length() < 22.0 and to_enemy.length() > 0.1:
+			dirs.append(to_enemy.normalized())
+	for i: int in dirs.size():
+		for j: int in range(i + 1, dirs.size()):
+			if dirs[i].dot(dirs[j]) < 0.2:
+				return true
 	return false
 
 
-## Whether a side can no longer hold: nobody fit, all fallen back/surrendered, or out of rounds.
+## Whether a side can no longer hold: nobody fit, all fallen back, or out of rounds.
 func _beaten(team: int, delta: float) -> bool:
 	var fit: int = 0
 	var broken: int = 0
 	var dry: int = 0
 	for bot: Bot in bots:
-		if bot.soldier.team == team and bot.soldier.is_fit():
+		if bot.soldier.team == team and bot.soldier.is_fit() and not bot.nerve.surrendered:
 			fit += 1
-			broken += int(bot.nerve.broken or bot.nerve.surrendered)
+			broken += int(bot.nerve.broken)
 			dry += int(bot.weapon.is_dry())
 	if team == BLUE and player.is_alive():
 		fit += 1
