@@ -12,6 +12,7 @@ var ground: Vector2 = Vector2.ZERO
 ## Indexed by team.
 var spawns: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
 var placements: Array[Placement] = []
+var objectives: Array[Objective] = []
 ## One message for each line that could not be read.
 var errors: Array[String] = []
 
@@ -21,6 +22,13 @@ class Placement:
 	var module: String
 	var at: Vector3
 	var turn: int = 0
+
+
+## A place to be fought over.
+class Objective:
+	extends RefCounted
+	var name: String
+	var at: Vector3
 
 
 static func load_file(path: String, kit: Kit) -> Layout:
@@ -53,6 +61,8 @@ func _read(words: PackedStringArray, kit: Kit, spawned: Dictionary[int, bool]) -
 			return _read_ground(words)
 		"spawn":
 			return _read_spawn(words, spawned)
+		"objective":
+			return _read_objective(words)
 		_:
 			return _read_module(words, kit)
 
@@ -70,6 +80,16 @@ func _read_spawn(words: PackedStringArray, spawned: Dictionary[int, bool]) -> St
 		return "spawn takes blue or red, then x level z"
 	spawns[team] = _position(words, 2)
 	spawned[team] = true
+	return ""
+
+
+func _read_objective(words: PackedStringArray) -> String:
+	if words.size() != 5:
+		return "objective takes a name, then x level z"
+	var objective: Objective = Objective.new()
+	objective.name = words[1]
+	objective.at = _position(words, 2)
+	objectives.append(objective)
 	return ""
 
 

@@ -3,7 +3,7 @@
 Godot 4.8, GDScript, 3D game. Game design not decided yet; record it in `docs/design.md` once it is.
 
 ## Commands
-- Verify (format, lint, load all scripts/scenes, tests): `powershell -ExecutionPolicy Bypass -File tools/check.ps1`. Run before calling work done.
+- Verify (format, lint, load all scripts/scenes, check layouts, tests): `powershell -ExecutionPolicy Bypass -File tools/check.ps1`. Run before calling work done.
 - Screenshot the running game: `powershell -ExecutionPolicy Bypass -File tools/screenshot.ps1 [-Scene res://scenes/x.tscn]`, then read the printed `layout.json` first (node paths and pixel rects); open the PNG only when looks matter. Opens a window briefly.
 - Godot: `%LOCALAPPDATA%\Programs\Godot\4.8\godot.cmd`
 

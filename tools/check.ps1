@@ -14,6 +14,9 @@ try {
     $load = & $godot --headless --path . -s res://tools/check_scripts.gd 2>&1 | Out-String
     if ($LASTEXITCODE -or $load -match 'SCRIPT ERROR|Parse Error') { $load; $failed += 'scripts' }
 
+    $layouts = & $godot --headless --path . -s res://tools/check_layout.gd 2>&1 | Out-String
+    if ($LASTEXITCODE -or $layouts -match 'SCRIPT ERROR') { $layouts; $failed += 'layouts' }
+
     $test = & $godot --headless --path . -s res://addons/gdUnit4/bin/GdUnitCmdTool.gd -a res://tests --ignoreHeadlessMode 2>&1 | Out-String
     if ($LASTEXITCODE) { $test; $failed += 'tests' } else { $test -split "`n" | Where-Object { $_ -match 'Overall Summary' } }
 } finally { Pop-Location }

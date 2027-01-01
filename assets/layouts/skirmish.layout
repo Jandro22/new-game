@@ -2,6 +2,7 @@
 ground 12 16
 spawn blue 0 0 6
 spawn red 0 0 -6
+objective platform 1 0.5 0
 
 # Centre platform: ramp at each end, barriers either side of the ramp heads
 plinth 0.5 0 0.5

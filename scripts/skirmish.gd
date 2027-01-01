@@ -15,10 +15,15 @@ var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 var rng_seed: int = 0
 var cover: CoverField = CoverField.new()
 var bots: Array[Bot] = []
+## Set before adding to the tree to fight over another layout.
+var layout_path: String = LAYOUT
+## How many cover points the layout offered, before unreachable ones were dropped.
+var cover_offered: int = 0
+## True once navigation is up and the cover points have been checked.
+var cover_checked: bool = false
 
 var _region: NavigationRegion3D = NavigationRegion3D.new()
 var _sound: AudioStreamWAV = WeaponView.make_shot()
-var _cover_checked: bool = false
 var _spawns: Array[Vector3] = []
 
 
@@ -31,12 +36,13 @@ func _build() -> void:
 	add_child(_region)
 	_solids = _region
 	var kit: Kit = Kit.load_file()
-	var layout: Layout = Layout.load_file(LAYOUT, kit)
+	var layout: Layout = Layout.load_file(layout_path, kit)
 	for problem: String in layout.errors:
-		push_error("%s %s" % [LAYOUT, problem])
+		push_error("%s %s" % [layout_path, problem])
 	_spawns = layout.spawns
 	_build_ground(layout.ground)
 	_build_layout(layout, kit, cover)
+	cover_offered = cover.points.size()
 	_bake()
 	player.position = _spawns[BLUE] + Vector3(2.0, 0.0, 0.0)
 	player.spawn_point = player.position
@@ -48,9 +54,9 @@ func _build() -> void:
 
 func _physics_process(delta: float) -> void:
 	# The navigation map is ready a frame or two after baking.
-	if not _cover_checked and _reachable(_spawns[RED]):
-		_cover_checked = true
-		cover.prune(_reachable)
+	if not cover_checked and reachable(_spawns[RED]):
+		cover_checked = true
+		cover.prune(reachable)
 	for bot: Bot in bots:
 		bot.step(delta)
 
@@ -74,7 +80,7 @@ func floor_height(at: Vector3) -> float:
 
 
 ## Whether a soldier can walk from blue's spawn to stand at a point.
-func _reachable(point: Vector3) -> bool:
+func reachable(point: Vector3) -> bool:
 	var route: PackedVector3Array = path(_spawns[BLUE], point)
 	if route.is_empty():
 		return false

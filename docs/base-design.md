@@ -60,14 +60,22 @@ Layout files are not Godot resources: an export preset must include `*.layout`.
 - **Fair spawns.** Defender spawn has two or more exits and cannot be fired into. Attackers get a sheltered staging spot.
 - **Asymmetry with balance.** Mirror nothing; compare run times and win rates instead.
 
-## Validator checks
-- Every spawn reaches every objective, by at least three routes that share little.
-- Run times in range, for both sides.
-- Longest sightline per zone in range; none from outside into a spawn.
-- No cover gap over the limit along a main route.
-- No position that sees much while being seen from little.
-- Every cover point reachable and actually protective.
-- Counts: collision boxes, visible objects, triangles.
+## Validator
+Run after every layout change (`tools/check.ps1` runs it too, and fails on errors):
+
+```
+godot --headless --path . -s res://tools/check_layout.gd -- res://assets/layouts/x.layout
+```
+
+A layout names what is fought over with `objective <name> <x> <level> <z>`.
+
+- **Errors** (broken): unreadable line, no objective, no usable cover, a side that cannot reach an objective.
+- **Warnings** (off target): run outside 8 to 25 s, fewer than 3 routes that share no ground, cover gap over 8 m,
+  sightline over 100 m, a spawn that can be fired into, a spot that sees far more than can see it.
+- **Also printed:** modules, boxes, triangles, usable cover points.
+
+Not measured yet: limits per zone, attacker and defender run times (a layout has no such roles), and visible object count.
+Warnings are prompts to look, not rules: the skirmish is open ground and is expected to raise several.
 
 ## Art pass (Blender or other)
 - One script per module, run headless, exporting glTF. Parameters in, mesh out, so a fix is a rerun.

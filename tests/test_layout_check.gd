@@ -1,0 +1,71 @@
+extends GdUnitTestSuite
+
+
+func test_open_ground_offers_three_different_routes() -> void:
+	var grid: RouteGrid = _grid(func(_x: int, _z: int) -> bool: return true)
+	var routes: Array[PackedVector3Array] = grid.routes(Vector3(10, 0, 0), Vector3(10, 0, 29))
+	assert_int(routes.size()).is_equal(3)
+	assert_float(RouteGrid.length_of(routes[0])).is_equal_approx(29.0, 2.0)
+
+
+func test_a_single_doorway_allows_one_route() -> void:
+	var grid: RouteGrid = _grid(func(x: int, z: int) -> bool: return z < 8 or z > 22 or x == 10)
+	assert_int(grid.routes(Vector3(10, 0, 0), Vector3(10, 0, 29)).size()).is_equal(1)
+
+
+func test_two_openings_in_a_wall_allow_two_routes() -> void:
+	var grid: RouteGrid = _grid(func(x: int, z: int) -> bool: return z != 15 or x == 3 or x == 17)
+	assert_int(grid.routes(Vector3(10, 0, 0), Vector3(10, 0, 29)).size()).is_equal(2)
+
+
+func test_cover_gap_is_the_longest_uncovered_stretch() -> void:
+	var route: PackedVector3Array = PackedVector3Array()
+	for z: int in 31:
+		route.append(Vector3(0, 0, z))
+	var covers: Array[Vector3] = [Vector3(1, 0, 5), Vector3(1, 0, 25)]
+	assert_float(RouteGrid.cover_gap(route, covers, 3.0)).is_equal_approx(15.0, 1.0)
+
+
+func test_the_skirmish_layout_has_no_errors() -> void:
+	var check: LayoutCheck = await _check(Skirmish.LAYOUT)
+	assert_array(check.errors).is_empty()
+	assert_int(check.lines.size()).is_greater(5)
+
+
+func test_an_objective_nobody_can_reach_is_an_error() -> void:
+	# A platform with no ramp.
+	var path: String = "user://unreachable.layout"
+	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+	file.store_string(
+		(
+			"ground 8 8\nspawn blue 0 0 3\nspawn red 0 0 -3\nplinth 0 0 0\nlow_wall 2 0 0\n"
+			+ "objective top 0 0.5 0\n"
+		)
+	)
+	file.close()
+	var check: LayoutCheck = await _check(path)
+	assert_array(check.errors).contains(["top from blue: no way there"])
+
+
+func _check(path: String) -> LayoutCheck:
+	var world: Skirmish = auto_free(Skirmish.new())
+	world.layout_path = path
+	add_child(world)
+	for i: int in 120:
+		await get_tree().physics_frame
+		if world.cover_checked:
+			break
+	world.set_physics_process(false)
+	var check: LayoutCheck = LayoutCheck.run(world, Layout.load_file(path, Kit.load_file()))
+	remove_child(world)
+	return check
+
+
+## A 20 by 30 metre floor, keeping the cells `open` allows.
+func _grid(open: Callable) -> RouteGrid:
+	var grid: RouteGrid = RouteGrid.new()
+	for x: int in 21:
+		for z: int in 30:
+			if open.call(x, z):
+				grid.add(Vector3(x, 0, z))
+	return grid
