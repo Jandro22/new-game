@@ -17,7 +17,9 @@ const SIGHTS: Dictionary[String, Vector3] = {
 }
 
 
-static func model(kind: Weapon.Kind, side: int) -> String:
+static func model(kind: Weapon.Kind, faction: int) -> String:
+	# Black carries what Red does.
+	var side: int = mini(faction, 1)
 	match kind:
 		Weapon.Kind.LMG:
 			return MACHINE_GUNS[side]

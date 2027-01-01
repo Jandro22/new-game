@@ -84,6 +84,9 @@ var armored: bool = false
 var carried: Weapon.Kind = Weapon.Kind.RIFLE
 var tint: Color = Color(0.25, 0.35, 0.3)
 var team: int = 0
+## The movement being made, shared by the hit boxes and the model drawn over them.
+var clip: String = ""
+var clip_speed: float = 1.0
 ## Holds a rifle up, and carries it in the hands.
 var armed: bool = false
 ## Drawn in place of the boxes; none where nobody is watching.
@@ -112,6 +115,11 @@ var _stride: float = 0.0
 var _gait: float = 0.0
 var _aim: float = 0.0
 var _posed: bool = false
+var _clock: float = 0.0
+var _frame: int = -1
+var _from_clip: String = ""
+var _from_frame: int = 0
+var _blend: float = 1.0
 var _ragdoll_permitted: Callable
 var _native_contact: bool = false
 var _native_arms: Dictionary[SoldierPart, Transform3D] = {}
@@ -242,13 +250,106 @@ func _physics_process(delta: float) -> void:
 			_lean = Vector2.ZERO
 			_lean_speed = Vector2.ZERO
 		_posed = false
+	if armed:
+		_advance_clip(delta)
 	if not _posed:
 		_pose()
 		_posed = true
 
 
-## Places every part from the current crouch, stride, aim and flinch.
+## The clip that suits what the soldier is doing.
+func wanted_clip() -> String:
+	var moving: bool = _gait > 0.5
+	var wanted: String = "stand_aim" if armed else "stand"
+	if not is_alive():
+		return "die_back"
+	if down:
+		return "hurt"
+	if surrendered:
+		return "surrender"
+	if prone:
+		return "stand_aim"
+	if _crouch > 0.5:
+		wanted = "crouch_walk" if moving else "crouch_aim"
+	elif moving:
+		wanted = "jog"
+	if carried == Weapon.Kind.LAUNCHER and not moving and armed:
+		wanted = "tube_crouch" if wanted == "crouch_aim" else "tube_stand"
+	return wanted
+
+
+## How the torso is turned at the waist, by a hit and by aiming, in the model's space.
+func waist_bend() -> Basis:
+	var toward: Vector3 = Vector3(_lean.x, 0.0, _lean.y)
+	var flinch: Basis = Basis.IDENTITY
+	if not toward.is_zero_approx():
+		flinch = Basis(Vector3.UP.cross(toward).normalized(), toward.length())
+	var turn := Basis(Vector3.UP, PI)
+	var aimed: float = 0.0 if surrendered or prone or down else _aim
+	return turn * flinch * turn * Basis(Vector3.RIGHT, aimed)
+
+
+func _advance_clip(delta: float) -> void:
+	var wanted: String = wanted_clip()
+	clip_speed = 1.8 if wanted == "crouch_walk" else (1.3 if wanted == "jog" else 1.0)
+	if wanted != clip:
+		_from_clip = clip
+		_from_frame = maxi(_frame, 0)
+		clip = wanted
+		_clock = 0.0
+		_frame = -1
+		_blend = 1.0 if _from_clip == "" else 0.0
+	_clock += delta * clip_speed
+	if _blend < 1.0:
+		_blend = minf(_blend + delta / 0.2, 1.0)
+		_posed = false
+	var now: int = PoseBook.frame(clip, _clock)
+	if now != _frame:
+		_frame = now
+		_posed = false
+
+
+## Where the model stands in the soldier's own space.
+func _model_frame() -> Transform3D:
+	var turn := Basis(Vector3.UP, PI)
+	if prone and not down:
+		return Transform3D(turn * Basis(Vector3.RIGHT, -PI * 0.5), Vector3(0.0, 0.2, -1.36))
+	var upright := Transform3D(turn, Vector3.ZERO)
+	if down or not is_alive():
+		# The soldier is tipped onto its back; the model is not, its clip lies down by itself.
+		var tipped := Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3.ZERO)
+		return tipped * upright.translated(Vector3.DOWN * LIE_HEIGHT)
+	return upright
+
+
+## Places every part where the model's skeleton has it.
+func _pose_skeleton() -> void:
+	var now: Dictionary = PoseBook.parts(clip, maxi(_frame, 0))
+	var before: Dictionary = now
+	if _blend < 1.0:
+		before = PoseBook.parts(_from_clip, _from_frame)
+	var bend: Basis = waist_bend()
+	var waist: Vector3 = now["waist"]
+	var about := Transform3D(bend, waist - bend * waist)
+	var stands: Transform3D = _model_frame()
+	for row: Array in PARTS:
+		var part_name: String = row[0]
+		var place: Transform3D = (before[part_name] as Transform3D).interpolate_with(
+			now[part_name], _blend
+		)
+		if PoseBook.UPPER.has(part_name):
+			place = about * place
+		_parts[part_name].transform = stands * place
+
+
+## Places every part. Armed soldiers take the skeleton's pose; bare targets are posed here from
+## crouch, stride and flinch.
 func _pose() -> void:
+	if armed:
+		if clip == "":
+			_advance_clip(0.0)
+		_pose_skeleton()
+		return
 	var toward: Vector3 = Vector3(_lean.x, 0.0, _lean.y)
 	var flinch: Basis = Basis.IDENTITY
 	if not toward.is_zero_approx():
@@ -319,6 +420,7 @@ static func _rest(part_name: String) -> Vector3:
 
 func restore_down_pose() -> void:
 	rotation.x = -PI * 0.5
+	_posed = false
 	for body: SoldierPart in _parts.values():
 		body.collision_layer = RAGDOLL_LAYER
 
@@ -331,6 +433,7 @@ func _lie_down() -> void:
 	_aim = 0.0
 	rotation.x = -PI * 0.5
 	position.y += LIE_HEIGHT
+	_posed = false
 	for body: SoldierPart in _parts.values():
 		body.collision_layer = RAGDOLL_LAYER
 	downed.emit()
@@ -364,6 +467,11 @@ func _go_limp() -> void:
 			_gait = 0.0
 			rotation.x = -PI * 0.5
 			position.y += LIE_HEIGHT
+			if armed:
+				# Straight to the end of the fall.
+				_advance_clip(0.0)
+				_frame = PoseBook.frame(clip, 60.0)
+				_blend = 1.0
 			_pose()
 			return
 		for part: SoldierPart in _parts.values():

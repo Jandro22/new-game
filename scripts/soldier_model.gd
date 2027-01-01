@@ -27,14 +27,19 @@ const PALETTES: Array[String] = [
 		"62614800 786e5a00 5c5a3e00 462c1c00 484c3800 37373700 56543a00 cdc8be00 961c1800"
 		+ " 221f1d00 16161600 464a3200"
 	),
+	# Black: near-black fatigues and gear.
+	(
+		"24262a00 1a1c1f00 14151700 0e0f1000 1c1d2000 20202000 18191b00 cdc8be00 961c1800"
+		+ " 0c0c0c00 08080800 16171900"
+	),
 ]
 const FACES: Array[int] = [0, 1, 2, 3, 4, 5, 6, 7]
 const SKINS: Array[String] = [
 	"young_a", "young_b", "middle", "young_a", "tan", "dark_a", "dark_b", "middle"
 ]
 const BROWS: Array[int] = [1, 2, 2, 2, 2, 1, 1, 1]
-## Past this distance the pose is only updated a few times a second.
-const FAR: float = 45.0
+## Out to this distance (as seen at a normal field of view) the pose moves every frame.
+const SMOOTH_TO: float = 90.0
 
 static var _scene: PackedScene
 static var _meshes: Dictionary[String, Array] = {}
@@ -65,7 +70,7 @@ func _ready() -> void:
 	_dress()
 	_follow()
 	_choose()
-	_player.advance(randf() * 2.0)
+	_player.advance(0.0)
 
 
 ## An undressed skeleton with its movements, advanced by hand.
@@ -188,8 +193,10 @@ func _arm_with() -> void:
 		_gun.append(shape)
 
 
-## Blue wears the woodland print, everyone else olive drab.
+## Blue wears the woodland print, Red olive drab, Black near-black.
 func _side() -> int:
+	if _who.tint.v < 0.15:
+		return 2
 	return 0 if _who.tint.b > _who.tint.r else 1
 
 
@@ -197,7 +204,8 @@ func _dress() -> void:
 	var side: int = _side()
 	var face: int = FACES[absi(_who.soldier_id()) % FACES.size()]
 	var worn: Array[String] = ["us_suit" if side == 0 else "jna_suit"]
-	worn.append("us_helmet" if side == 0 else "jna_helmet")
+	# Black fights in the American helmet over the other suit, so its outline differs from Red's.
+	worn.append("jna_helmet" if side == 1 else "us_helmet")
 	for item: String in worn:
 		put(_bones, item, cloth(side))
 	put(_bones, "head_%d" % face, skin(face))
@@ -223,32 +231,24 @@ func _follow() -> void:
 	global_transform = Transform3D(facing, foot)
 
 
-## Returns the playing speed of the movement that suits what the soldier is doing.
+## Plays whatever movement the soldier is making. Returns its speed.
 func _choose() -> float:
-	var wanted: String = "stand_aim" if _who.armed else "stand"
-	var speed: float = 1.0
-	var moving: bool = _who.gait() > 0.5
+	var wanted: String = _who.clip if _who.clip != "" else _who.wanted_clip()
 	if not _who.is_alive():
 		wanted = "die_back"
-	elif _who.down:
-		wanted = "hurt"
-	elif _who.surrendered:
-		wanted = "surrender"
-	elif _who.prone:
-		wanted = "stand_aim"
-	elif _who.crouching() > 0.5:
-		wanted = "crouch_walk" if moving else "crouch_aim"
-		speed = 1.8 if moving else 1.0
-	elif moving:
-		wanted = "jog"
-		speed = 1.3
-	var tube: bool = _who.carried == Weapon.Kind.LAUNCHER and not moving
-	if tube and wanted in ["stand_aim", "crouch_aim"]:
-		wanted = "tube_stand" if wanted == "stand_aim" else "tube_crouch"
 	if wanted != _clip:
 		_clip = wanted
 		_player.play(wanted, 0.2)
-	return speed
+	return _who.clip_speed
+
+
+## Twists the drawn torso as the hit boxes are twisted.
+func _bend() -> void:
+	var waist: int = _bones.find_bone(PoseBook.WAIST_BONE)
+	var held: Transform3D = _bones.get_bone_global_pose(waist)
+	var above: Basis = _bones.get_bone_global_pose(_bones.get_bone_parent(waist)).basis
+	var turned: Basis = above.inverse() * _who.waist_bend() * held.basis
+	_bones.set_bone_pose_rotation(waist, turned.get_rotation_quaternion())
 
 
 func _process(delta: float) -> void:
@@ -256,11 +256,24 @@ func _process(delta: float) -> void:
 	for part: Node3D in _gun:
 		part.visible = not _who.surrendered
 	_follow()
-	var camera: Camera3D = get_viewport().get_camera_3d()
 	_waited += delta
-	if camera != null and camera.global_position.distance_to(global_position) > FAR:
-		if _waited < 0.12:
-			return
+	var camera: Camera3D = get_viewport().get_camera_3d()
+	if camera != null and _waited < _interval(camera):
+		return
 	var speed: float = _choose()
 	_player.advance(_waited * speed)
+	if _who.is_alive():
+		_bend()
 	_waited = 0.0
+
+
+## Seconds between pose updates. Goes by how big the soldier looks, so a scope counts as closer.
+func _interval(camera: Camera3D) -> float:
+	var apparent: float = (
+		camera.global_position.distance_to(global_position)
+		* tan(deg_to_rad(camera.fov) * 0.5)
+		/ tan(deg_to_rad(75.0) * 0.5)
+	)
+	if apparent < SMOOTH_TO:
+		return 0.0
+	return 1.0 / 30.0 if apparent < SMOOTH_TO * 2.0 else 1.0 / 15.0
