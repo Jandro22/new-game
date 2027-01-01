@@ -1,6 +1,11 @@
 # New Game
 
-Godot 4.8, GDScript, 3D game. Game design not decided yet; record it in `docs/design.md` once it is.
+Godot 4.8, GDScript, 3D game. See `docs/design.md` for design decisions.
+
+## Battle scale
+- Target 500+ soldiers per fight. Build the new bot simulation core in C++ as a Godot GDExtension.
+- Freeze new gameplay features until all three simulation detail levels work.
+- The core owns soldier state, neighbour search, decisions and movement without scene nodes. Identical seeds and inputs must give identical results. Preserve nerve, squad orders and ballistics with regression tests as they move over.
 
 ## Commands
 - Full check (format, lint, load all scripts/scenes, check layouts, all tests): `powershell -ExecutionPolicy Bypass -File tools/check.ps1`. Slow: see Testing and pace before running it.

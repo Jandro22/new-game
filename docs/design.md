@@ -13,6 +13,13 @@ A singleplayer RTS/FPS: a huge war with the feel of an MMOFPS such as PlanetSide
 5. **Any seat.** Soldier, vehicle crew, leader or commander, earned through rank.
 
 ## Decided
+
+### Battle scale and simulation
+
+Fights must support 500+ soldiers. The new bot core will be a C++ GDExtension that owns soldier state, neighbour search, decisions and movement without scene nodes. The same seed and inputs must produce the same result. Regression tests must preserve the current behaviour of nerve, squad orders and ballistics as they move into the core.
+
+The simulation will have three detail levels. New gameplay features are frozen until all three levels work.
+
 | Area | Choice |
 |---|---|
 | Role | Any position, including any vehicle and a top-down command view |
