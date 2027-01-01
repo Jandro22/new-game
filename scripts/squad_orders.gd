@@ -207,6 +207,19 @@ func tick(delta: float, contested_objective: String = "") -> void:
 				break
 
 
+## Teams move on from ground already taken. On a `push` the attackers all close on the front.
+func follow_front(
+	front: String, at: Vector3, taken: Array[String], attacker: int, push: bool
+) -> void:
+	for team: FireTeam in teams:
+		if team.objective == front and not push:
+			continue
+		if team.objective in taken or (push and team.faction == attacker):
+			team.objective = front
+			team.waypoints = [at]
+			team.wp_index = 0
+
+
 func _has_command(team: FireTeam) -> bool:
 	for company: Dictionary in companies:
 		if company.faction != team.faction or company.leader < 0:

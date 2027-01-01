@@ -66,6 +66,7 @@ func encounter_state() -> Dictionary:
 		"owners": objective_owner.duplicate(),
 		"progress": objective_progress.duplicate(),
 		"withdrawn": _withdrawn.duplicate(),
+		"stall": assault.snapshot(),
 		"support": fire_support.snapshot(),
 		"claims": cover._claims.duplicate(),
 	}
@@ -75,6 +76,7 @@ func restore_encounter(state: Dictionary) -> void:
 	if state.is_empty():
 		elapsed_time = 0.0
 		_withdrawn = [0.0, 0.0]
+		assault.reset()
 		cover._claims.clear()
 		objective_owner.fill(defender_team)
 		objective_progress.fill(0.0)
@@ -84,6 +86,7 @@ func restore_encounter(state: Dictionary) -> void:
 		objective_owner.assign(state["owners"])
 		objective_progress.assign(state["progress"])
 		_withdrawn.assign(state["withdrawn"])
+		assault.restore(state.get("stall", []))
 		cover._claims.assign(state["claims"])
 	for i: int in objective_owner.size():
 		_update_objective_marker(i)
@@ -130,8 +133,7 @@ func clear_garrison() -> void:
 	_guard_owner = -1
 
 
-func _form_squads() -> void:
-	super()
+func _spawn_reserves(blue_ids: Array[int], red_ids: Array[int]) -> void:
 	var left: Dictionary = {BLUE: _att_wave_queue, RED: _def_wave_queue}
 	for team: int in [BLUE, RED]:
 		var waiting: Array = left[team]
@@ -141,6 +143,7 @@ func _form_squads() -> void:
 			var bot: Bot = bots[-1]
 			bot.soldier.position.z += 8.0 if team == BLUE else -8.0
 			_apply_entry(bot, record)
+			(blue_ids if team == BLUE else red_ids).append(bot.soldier.soldier_id())
 			bot.reserve_until = float(
 				record.tactics.get("reserve_until", elapsed_time + 12.0 + index * 1.5)
 			)

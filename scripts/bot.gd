@@ -438,6 +438,13 @@ func _relocate(push: bool) -> void:
 	var anchor: Vector3 = soldier.position
 	if ft != null:
 		var goal_pt: Vector3 = _skirmish.order_goal_for(soldier)
+		# With nothing to shoot at, an attacker makes for the ground it was sent to take.
+		var attacking: bool = ft.role in [SquadOrders.Role.ATTACK, SquadOrders.Role.FLANK]
+		attacking = attacking and _skirmish.elapsed_time >= _skirmish.assault.delay
+		if attacking and _age >= MEMORY_TIME and soldier.position.distance_to(goal_pt) > 6.0:
+			_field.release(key)
+			run_to(goal_pt)
+			return
 		if ft.role == SquadOrders.Role.DEFEND:
 			anchor = goal_pt
 		elif push and _skirmish.orders.is_bounding(key):

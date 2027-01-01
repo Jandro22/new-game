@@ -368,11 +368,15 @@ func _show_status() -> void:
 		hud
 		. show_status(
 			(
-				"%s\nTo %s\nAbout %s left\n%.0f km/h   gear %s   %.0f rpm%s"
+				"%s\nTo %s\n%s\n%.0f km/h   gear %s   %.0f rpm%s"
 				% [
 					passage.clock(),
 					war.net.name_of(passage.target),
-					Journey.clock(passage.seconds_left()),
+					(
+						"Arrived"
+						if passage.has_arrived()
+						else "About %s left" % Journey.clock(passage.seconds_left())
+					),
 					absf(truck.speed()) * 3.6,
 					gear,
 					truck.rpm,

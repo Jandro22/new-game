@@ -45,6 +45,7 @@ var wounded_count: Array[int] = [0, 0]
 var pinned_time: Array[float] = [0.0, 0.0]
 var active_time: Array[float] = [0.0, 0.0]
 var quiet_time: float = 0.0
+var assault: Assault = Assault.new()
 var elapsed_time: float = 0.0
 var squad_size: int = SQUAD_SIZE
 
@@ -203,6 +204,7 @@ func restart() -> void:
 	pinned_time = [0.0, 0.0]
 	active_time = [0.0, 0.0]
 	quiet_time = 0.0
+	assault.reset()
 	elapsed_time = 0.0
 	result = ""
 	_banner.text = ""
@@ -662,11 +664,17 @@ func _form_squads() -> void:
 					_apply_entry(bots[-1], entry)
 					bots[-1].counted = true
 					bots[-1].soldier.restore_down_pose()
+	_spawn_reserves(blue_ids, red_ids)
 	orders.form_teams(BLUE, blue_ids, _layout_routes, objectives, defender_team == BLUE)
 	orders.form_teams(RED, red_ids, _layout_routes, objectives, defender_team == RED)
 	fire_support.form(self)
 	if battle != null:
 		fire_support.restore(battle.runtime.get("support", {}))
+
+
+## Extra bodies that start on the field join the fire teams like everyone else.
+func _spawn_reserves(_blue_ids: Array[int], _red_ids: Array[int]) -> void:
+	pass
 
 
 func _apply_entry(bot: Bot, entry: Ledger.Entry) -> void:
@@ -718,6 +726,7 @@ func _step_orders(delta: float) -> void:
 			break
 	orders.set_pinning(bots)
 	orders.tick(delta, contested)
+	assault.direct(self)
 
 
 func order_goal_for(soldier: Soldier) -> Vector3:
@@ -818,36 +827,10 @@ func _step_objectives(delta: float) -> void:
 		# Outside-in: require earlier objectives to be taken first.
 		if i > 0 and objective_owner[i - 1] != attacker:
 			break
-		var pos: Vector3 = objectives[i].at
-		var att_count: int = int(
-			(
-				attacker == player_team
-				and player.is_alive()
-				and player.position.distance_to(pos) < 16.0
-			)
-		)
-		var def_count: int = int(
-			(
-				attacker != player_team
-				and player_team >= 0
-				and player.is_alive()
-				and player.position.distance_to(pos) < 16.0
-			)
-		)
-		for bot: Bot in bots:
-			if (
-				not bot.soldier.is_fit()
-				or bot.nerve.surrendered
-				or bot.soldier.position.distance_to(pos) > 16.0
-			):
-				continue
-			if bot.soldier.team == attacker:
-				att_count += 1
-			else:
-				def_count += 1
-		if att_count > def_count:
+		var counts: Vector2i = Assault.presence(self, i)
+		if counts.x > counts.y:
 			objective_progress[i] += delta
-			if objective_progress[i] >= 8.0:
+			if objective_progress[i] >= Assault.OBJECTIVE_TIME:
 				objective_owner[i] = attacker
 				_update_objective_marker(i)
 				_banner.text = (
@@ -882,6 +865,11 @@ func _judge(delta: float) -> void:
 			result = "%s takes the objective" % Theatre.NAMES[_side_faction(attacker)]
 			_finish_or_pause(true)
 			return
+	assault.step(self, delta)
+	if assault.has_failed():
+		result = "%s holds the ground" % Theatre.NAMES[_side_faction(defender_team)]
+		_finish_or_pause(false)
+		return
 	var blue: bool = _beaten(BLUE, delta)
 	var red: bool = _beaten(RED, delta)
 	if not blue and not red:
@@ -974,6 +962,9 @@ func _add_facts_label() -> void:
 
 
 func _update_facts() -> void:
+	# The campaign has its own guide; these counts are for the test fields.
+	if campaign_war != null:
+		return
 	_facts_label.get_parent().get_parent().get_parent().show()
 	var attacker: String = Theatre.NAMES[_side_faction(BLUE)]
 	var defender: String = Theatre.NAMES[_side_faction(RED)]

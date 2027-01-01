@@ -49,7 +49,7 @@ func _ready() -> void:
 	var binds: String = HELP.strip_edges()
 	if campaign_controls:
 		binds += "\nE Board / Dismount   F Change seat   T Sleep"
-		binds += "\nF2 Campaign map   F5 Save   F9 Load"
+		binds += "\nF2 Campaign map   B Orders   F5 Save   F9 Load"
 	_help = FieldInterface.label(controls, binds, 14)
 	_help.hide()
 	var telemetry: VBoxContainer = FieldInterface.panel(self, Control.PRESET_CENTER_TOP, "Impact")

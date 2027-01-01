@@ -8,6 +8,7 @@ const DISTANT_RANGE: float = 480.0
 const SITE_RANGE: float = 700.0
 const EXIT_SPEED: float = 0.65
 const PARK_SETTLE: float = 0.35
+const ASSAULT_DELAY: float = 25.0
 const SAVE_PATH: String = "user://world-v2.save"
 
 var depot: CampaignDepot
@@ -15,6 +16,9 @@ var depot_node: int
 var encounter: Battle
 var deployment: Battle
 var player_record: Ledger.Entry
+## Who rode in with the player, and so whose leader the player follows.
+var squad_ids: PackedInt64Array = []
+var guide: FieldGuide
 var sites: CampaignSites
 var site_node: int = -1
 var _abandoned: Array[Truck] = []
@@ -68,6 +72,8 @@ func _build() -> void:
 	_map.war = war
 	_map.destination_requested.connect(_route_to)
 	add_child(_map)
+	guide = FieldGuide.new(self)
+	add_child(guide)
 	war.captured.connect(_on_site_captured)
 
 
@@ -99,6 +105,7 @@ func _show_site(node: int) -> void:
 	depot.layout_path = CampaignSites.LAYOUTS[war.net.types[node] + 1]
 	depot.site_offset = sites.centre(node, _depot_at, _datum)
 	depot.squad_size = 16
+	depot.assault.delay = ASSAULT_DELAY
 	depot.rng_seed = 7 + node
 	depot.campaign_war = war
 	depot.battle_finished.connect(_finish_encounter)
@@ -197,6 +204,16 @@ func _spawn_squad_riders(saved_ids: PackedInt64Array = PackedInt64Array()) -> vo
 		rider.set_motion(0.85, 0.0, 0.0)
 		truck.add_child(rider)
 		_riders.append(rider)
+		if entry.id not in squad_ids:
+			squad_ids.append(entry.id)
+
+
+func riders() -> Array[Soldier]:
+	return _riders
+
+
+func dismounted() -> bool:
+	return _dismounted
 
 
 func _dismount_squad() -> void:
@@ -240,6 +257,8 @@ func _redeploy() -> void:
 	for rider: Soldier in _riders:
 		rider.queue_free()
 	_riders.clear()
+	squad_ids.clear()
+	guide.leader = SquadLeader.new()
 	truck.hand_brake = true
 	truck.throttle = 0.0
 	_abandoned.append(truck)
@@ -566,6 +585,7 @@ func save_game(path_name: String = SAVE_PATH) -> Error:
 				"deployment": deployment.id if deployment != null else -1,
 				"abandoned": parked,
 				"riders": riders,
+				"squad": squad_ids,
 				"depot": depot_node,
 				"site": site_node,
 				"contact": encounter.id if encounter != null else -1,
@@ -677,6 +697,8 @@ func load_game(path_name: String = SAVE_PATH) -> Error:
 		truck.remove_child(rider)
 		rider.queue_free()
 	_riders.clear()
+	squad_ids = state.get("squad", PackedInt64Array())
+	guide.leader = SquadLeader.new()
 	for vehicle: Truck in _abandoned:
 		vehicle.queue_free()
 	_abandoned.clear()
