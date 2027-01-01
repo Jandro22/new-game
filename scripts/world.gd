@@ -72,6 +72,8 @@ func _build() -> void:
 	player.no_respawn = true
 	player.incapacitated.connect(_on_player_death)
 	super()
+	if deployment != null and deployment.vehicle != null:
+		passage.ignore_vehicle_id = deployment.vehicle.id
 	_show_site(0)
 	_map = CampaignMap.new()
 	_map.war = war
@@ -365,6 +367,13 @@ func _physics_process(delta: float) -> void:
 		return
 	player_record.health = player.health
 	war.advance(war.now + delta)
+	if hud.choosing and hud.road_decision:
+		truck.throttle = 0.0
+		truck.hand_brake = true
+		return
+	if _road_dismount_pending:
+		_finish_road_dismount()
+		return
 	truck.player_drives = seat == 0
 	if truck.harm.news != "":
 		if seat >= 0:
@@ -457,6 +466,9 @@ func _try_dismount() -> bool:
 
 
 func _sleep(seconds: float) -> void:
+	if _road_life != null and not _road_life._party.is_empty():
+		hud.radio.notice("Enemy patrol nearby. Stay awake.", 4.0)
+		return
 	_release_distant()
 	if encounter != null:
 		if _combat_in_flight():
@@ -466,6 +478,18 @@ func _sleep(seconds: float) -> void:
 	await super(seconds)
 	if passage.has_arrived() and seat >= 0:
 		_parking = true
+
+
+func _passage_woke(why: Passage.Wake) -> void:
+	super(why)
+	if why == Passage.Wake.CONVOY_HALTED and passage.ignore_vehicle_id >= 0:
+		var vehicle: War.Vehicle = war.vehicles[passage.ignore_vehicle_id]
+		if vehicle.state == War.State.LOST:
+			truck.damage(100.0)
+	if passage.contact_vehicle_id >= 0:
+		_road_life._noticed_convoys[passage.contact_vehicle_id] = true
+	if why == Passage.Wake.AMBUSH_CONTACT and passage.contact_patrol != null:
+		_road_life._materialize_patrol(passage.contact_patrol)
 
 
 func _update_encounter(delta: float = 0.0) -> void:
@@ -674,6 +698,8 @@ func save_game(path_name: String = SAVE_PATH) -> Error:
 				"target": passage.target,
 				"chain": passage.chain,
 				"times": passage.times,
+				"points": passage.points,
+				"ignore_vehicle_id": passage.ignore_vehicle_id,
 				"seat": seat,
 				"parking": _parking,
 				"parked_for": _parked_for,
@@ -752,6 +778,12 @@ func load_game(path_name: String = SAVE_PATH) -> Error:
 	_map.wing = air.wing
 	passage.chain = state["chain"]
 	passage.times = state["times"]
+	passage.points = state.get("points", PackedVector2Array())
+	passage.ignore_vehicle_id = state.get("ignore_vehicle_id", -1)
+	if passage.points.size() != passage.chain.size():
+		passage.points.clear()
+		for point: int in passage.chain:
+			passage.points.append(continent.land.point_of(point))
 	passage.start_owner = state["owner"]
 	passage.target = state["target"]
 	passage.progress = state["progress"]

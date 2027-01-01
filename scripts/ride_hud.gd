@@ -3,12 +3,15 @@ extends CanvasLayer
 ## The clock, the road ahead, and the choice of when to be woken.
 
 signal sleep_chosen(seconds: float)
+signal road_choice(chosen: int)
 
 ## Hours offered, then "until we arrive".
 const LONGEST: int = 12
 
 var hours: int = 0
 var choosing: bool = false
+var road_decision: bool = false
+var road_option: int = 0
 var radio: Radio = Radio.new()
 
 var _status: Label = _make_label(16)
@@ -34,7 +37,10 @@ func _ready() -> void:
 	add_child(radio)
 	_prompt.get_parent().get_parent().hide()
 	_keys = FieldInterface.label(
-		status, "E Dismount   ·   F Seat   ·   T Sleep", 12, FieldInterface.MUTED
+		status,
+		"E Dismount   ·   F Seat   ·   T Sleep   ·   Hold B Binoculars",
+		12,
+		FieldInterface.MUTED
 	)
 
 
@@ -50,12 +56,25 @@ func set_dark(amount: float) -> void:
 
 func choose_sleep() -> void:
 	choosing = true
+	road_decision = false
 	hours = 0
+	_show_choice()
+
+
+func choose_road() -> void:
+	if choosing:
+		return
+	choosing = true
+	road_decision = true
+	road_option = 0
 	_show_choice()
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not choosing:
+		return
+	if road_decision:
+		_road_input(event)
 		return
 	if event.is_action_pressed(&"ui_up") or event.is_action_pressed(&"move_forward"):
 		hours = posmod(hours + 1, LONGEST + 1)
@@ -72,6 +91,23 @@ func _unhandled_input(event: InputEvent) -> void:
 	_show_choice()
 
 
+func _road_input(event: InputEvent) -> void:
+	if event.is_action_pressed(&"ui_up") or event.is_action_pressed(&"move_forward"):
+		road_option = posmod(road_option - 1, 3)
+	elif event.is_action_pressed(&"ui_down") or event.is_action_pressed(&"move_back"):
+		road_option = posmod(road_option + 1, 3)
+	elif event.is_action_pressed(&"ui_accept"):
+		_close()
+		road_choice.emit(road_option)
+	elif event.is_action_pressed(&"ui_cancel"):
+		_close()
+		road_choice.emit(0)
+	else:
+		return
+	get_viewport().set_input_as_handled()
+	_show_choice()
+
+
 func _close() -> void:
 	choosing = false
 	_prompt.get_parent().get_parent().hide()
@@ -79,6 +115,10 @@ func _close() -> void:
 
 func _show_choice() -> void:
 	_prompt.get_parent().get_parent().visible = choosing
+	if road_decision:
+		var options: Array[String] = ["Continue", "Take the wheel to turn back", "Dismount"]
+		_prompt.text = "Road ahead: %s\n\nW / S to choose, Enter to confirm" % options[road_option]
+		return
 	var choice: String = (
 		"Wake me when we get there"
 		if hours == 0

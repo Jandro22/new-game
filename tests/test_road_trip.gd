@@ -12,6 +12,7 @@ func _passage() -> Passage:
 		if war.bases[node].faction == 0:
 			var found: Passage = Passage.plan(war, _continent, 0, 0, node)
 			if found != null and found.seconds_left() > 4.0 * War.HOUR:
+				found.observe_contacts = false
 				return found
 	return null
 
@@ -67,6 +68,7 @@ func test_ride_then_take_the_wheel_then_sleep_to_the_end() -> void:
 	assert_float(trip.player.global_position.distance_to(trip.truck.global_position)).is_less(5.0)
 	trip._take_seat(0)
 	assert_bool(trip.player.hands_free).is_false()
+	trip.passage.observe_contacts = false
 	await trip._sleep(INF)
 	assert_bool(trip.passage.has_arrived()).is_true()
 	assert_float(trip.truck.global_basis.y.y).is_greater(0.9)

@@ -9,6 +9,7 @@ var _types: Dictionary = {
 	"base": War.Base,
 	"vehicle": War.Vehicle,
 	"battle": Battle,
+	"road_patrol": RoadPatrol,
 	"trip": SupplyNet.Trip,
 	"ledger": Ledger,
 	"soldier": Ledger.Entry,
@@ -141,6 +142,6 @@ func _restore_fields(object: Object, fields: Dictionary, encoded: bool) -> void:
 
 
 func _included(object: Object, name: StringName) -> bool:
-	if object is War and name in [&"net", &"_routes", &"_strength"]:
+	if object is War and name in [&"net", &"_routes", &"_strength", &"before_capture"]:
 		return false
 	return not (object is Ledger.Entry and name == &"mags_left")

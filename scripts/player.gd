@@ -281,9 +281,12 @@ func _physics_process(delta: float) -> void:
 		head_marker.position += _flat_forward() * 0.48
 	if seat != null:
 		_follow_seat()
-		aiming = hands_free and Input.is_action_pressed(&"aim")
-		if hands_free:
+		var looking: bool = hands_free and Input.is_action_pressed(&"binoculars")
+		aiming = hands_free and not looking and Input.is_action_pressed(&"aim")
+		if hands_free and not looking:
 			_update_weapon(delta)
+		elif looking:
+			weapon.tick(delta, false)
 		return
 	var input: Vector2 = Input.get_vector(
 		&"move_left", &"move_right", &"move_forward", &"move_back"
@@ -332,6 +335,11 @@ func _physics_process(delta: float) -> void:
 
 func _process(delta: float) -> void:
 	var target_fov: float = weapon.optic_fov() if aiming else HIP_FOV
+	if seat != null and hands_free:
+		var looking: bool = is_alive() and Input.is_action_pressed(&"binoculars")
+		_view.visible = not looking and is_alive()
+		if looking:
+			target_fov = 16.0
 	_camera.fov = lerpf(_camera.fov, target_fov, 1.0 - exp(-18.0 * delta))
 	_recoil = lerpf(_recoil, 0.0, 1.0 - exp(-11.0 * delta))
 	_recoil_yaw = lerpf(_recoil_yaw, 0.0, 1.0 - exp(-11.0 * delta))

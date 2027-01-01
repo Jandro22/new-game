@@ -1,38 +1,30 @@
 class_name RoadLife
 extends Node3D
 ## What makes a drive more than a wait: convoys on the road, smoke and gun flashes from fights
-## far off, stops for fuel and breakdowns, and ambushes by patrols from enemy bases near the way.
+## far off, and patrols detached from enemy garrisons.
 
 const CONVOY_SIGHT: float = 2500.0
-const MOST_CONVOYS: int = 8
 ## Left of the road's middle, where the other traffic runs.
 const ONCOMING: float = -2.2
 const SMOKE_SIGHT: float = 20000.0
 ## Far things are drawn this near, shrunk to match.
 const DRAWN_AT: float = 2800.0
 const FRESH: float = 6.0 * War.HOUR
-## Kilograms of fuel between stops, and seconds a stop or a breakdown takes.
-const TANKFUL: float = 60.0
-const REFUEL_TIME: float = 40.0
-const REPAIR_TIME: float = 55.0
-const BREAKDOWN_A_KM: float = 0.008
-## An enemy base this close to the road may have a patrol out, with this chance each minute.
-const AMBUSH_REACH: float = 8000.0
-const AMBUSH_A_MINUTE: float = 0.12
-const AMBUSH_EVERY: float = 600.0
-const PARTY: int = 4
+## Patrols are detected before they open fire.
+const PATROL_SPOT: float = 800.0
+const PATROL_CONTACT: float = 500.0
 const AMBUSH_LASTS: float = 45.0
 
 var _world: CampaignWorld
 var _rng := RandomNumberGenerator.new()
 var _convoys: Dictionary[int, Node3D] = {}
+var _noticed_convoys: Dictionary[int, bool] = {}
 var _plumes: Dictionary[int, Node3D] = {}
 var _flash: MeshInstance3D
 var _flash_wait: float = 2.0
 var _slow: float = 0.0
-var _filled_at: float = 0.0
-var _driven: float = 0.0
-var _quiet_for: float = AMBUSH_EVERY * 0.5
+var _active_patrol: RoadPatrol
+var _spotted: Dictionary[int, bool] = {}
 var _party: Array[Soldier] = []
 var _guns: Array[Weapon] = []
 var _reply: Dictionary[Soldier, Weapon] = {}
@@ -50,13 +42,18 @@ func _init(world: CampaignWorld) -> void:
 ## Forgets what was happening, for a loaded game.
 func clear() -> void:
 	_end_ambush()
-	_filled_at = _world.truck.fuel_burnt
+	for patrol: RoadPatrol in _world.war.road_patrols:
+		patrol.engaged = false
+	_spotted.clear()
+	_noticed_convoys.clear()
 	for node: Node3D in _convoys.values():
 		node.queue_free()
 	_convoys.clear()
 
 
 func _physics_process(delta: float) -> void:
+	if _world._asleep:
+		return
 	_convoys_step()
 	_ambush_step(delta)
 	_flashes(delta)
@@ -65,28 +62,8 @@ func _physics_process(delta: float) -> void:
 		return
 	_slow = 1.0
 	_plumes_step()
-	var truck: Truck = _world.truck
-	var riding: bool = _world.seat >= 0
-	if not riding or absf(truck.speed()) < 2.0 or truck.stalled > 0.0:
-		return
-	_stops(truck)
-	_quiet_for += 1.0
-	if _party.is_empty() and _quiet_for > AMBUSH_EVERY and _rng.randf() < AMBUSH_A_MINUTE / 60.0:
-		_ambush(truck)
-
-
-func _stops(truck: Truck) -> void:
-	if truck.fuel_burnt - _filled_at > TANKFUL:
-		_filled_at = truck.fuel_burnt
-		truck.stalled = REFUEL_TIME
-		_say("Stopping to fill up from the jerrycans. Watch the road.")
-		return
-	_driven += absf(truck.speed())
-	if _driven >= 1000.0:
-		_driven -= 1000.0
-		if _rng.randf() < BREAKDOWN_A_KM:
-			truck.stalled = REPAIR_TIME
-			_say("She's boiling over. Stopping to see to it.")
+	var anchor: Vector3 = _world.truck.position if _world.seat >= 0 else _world.player.position
+	_patrols_near(anchor)
 
 
 func _say(line: String) -> void:
@@ -98,13 +75,17 @@ func _convoys_step() -> void:
 	var here: Vector2 = _world.map_position(_world.truck.position)
 	var seen: Dictionary[int, bool] = {}
 	for vehicle: War.Vehicle in war.vehicles:
-		if seen.size() >= MOST_CONVOYS:
-			break
-		if vehicle.mode != Journey.Ride.TRUCK or vehicle.state != War.State.MOVING:
+		if vehicle.id == _world.passage.ignore_vehicle_id:
+			continue
+		if (
+			vehicle.mode != Journey.Ride.TRUCK
+			or (vehicle.state not in [War.State.MOVING, War.State.ASSAULT])
+		):
 			continue
 		var globe: Vector2 = war.where(vehicle)
 		if globe.distance_to(here) > CONVOY_SIGHT:
 			continue
+		_notice_convoy(vehicle, globe, here)
 		seen[vehicle.id] = true
 		var shown: Node3D = _convoys.get(vehicle.id)
 		if shown == null:
@@ -118,20 +99,46 @@ func _convoys_step() -> void:
 			_convoys.erase(id)
 
 
+func _notice_convoy(vehicle: War.Vehicle, globe: Vector2, here: Vector2) -> void:
+	if _world._asleep or _world.seat < 0 or _world.hud.choosing or _noticed_convoys.has(vehicle.id):
+		return
+	var away: Vector2 = globe - here
+	var forward := Vector2(-_world.truck.global_basis.z.x, -_world.truck.global_basis.z.z)
+	if away.length() > 700.0 or away.dot(forward) <= 0.0:
+		return
+	_noticed_convoys[vehicle.id] = true
+	if vehicle.faction != 0:
+		_say("Enemy column ahead.")
+		_world.hud.choose_road()
+	else:
+		_say("Friendly convoy ahead.")
+
+
 ## Puts a convoy on the ground, on the drawn road if it is near it.
 func _place(shown: Node3D, local: Vector2) -> void:
 	var at := Vector3(local.x, 0.0, local.y)
 	var line: PackedVector3Array = _world.driver.line
 	var best: int = -1
 	var least: float = 80.0
-	for i: int in range(0, line.size() - 1, 4):
-		var away: float = Vector2(line[i].x - at.x, line[i].z - at.z).length()
+	var projected: Vector2 = local
+	for i: int in range(line.size() - 1):
+		var a := Vector2(line[i].x, line[i].z)
+		var b := Vector2(line[i + 1].x, line[i + 1].z)
+		var point: Vector2 = Geometry2D.get_closest_point_to_segment(local, a, b)
+		var away: float = point.distance_to(local)
 		if away < least:
 			least = away
 			best = i
+			projected = point
 	if best >= 0:
 		var along: Vector3 = (line[best + 1] - line[best]).normalized()
-		at = line[best] + along.cross(Vector3.UP) * ONCOMING
+		var a := Vector2(line[best].x, line[best].z)
+		var b := Vector2(line[best + 1].x, line[best + 1].z)
+		var share: float = clampf(
+			a.distance_to(projected) / maxf(a.distance_to(b), 0.001), 0.0, 1.0
+		)
+		at = Vector3(projected.x, lerpf(line[best].y, line[best + 1].y, share), projected.y)
+		at += along.cross(Vector3.UP) * ONCOMING
 	else:
 		var ray := PhysicsRayQueryParameters3D.create(
 			at + Vector3.UP * 400.0, at + Vector3.DOWN * 400.0, 1
@@ -267,78 +274,98 @@ func _flashes(delta: float) -> void:
 	add_child(_flash)
 
 
-## A few of an enemy garrison, waiting beside the road ahead. They are its own soldiers.
-func _ambush(truck: Truck) -> void:
-	var war: War = _world.war
-	var here: Vector2 = _world.map_position(truck.position)
-	var base: War.Base = null
-	for node: int in range(Theatre.FACTIONS, war.bases.size()):
-		var other: War.Base = war.bases[node]
-		if other.faction <= 0 or other.ledger == null or node == _world.site_node:
-			continue
-		if war.net.nodes[node].at.distance_to(here) < AMBUSH_REACH:
-			if other.ledger.fit_count() >= PARTY * 3:
-				base = other
-				break
-	var driver: TruckDriver = _world.driver
-	# Nearest point of the road, since a hand-driven truck does not keep the driver's place.
-	var nearest: int = 0
-	for i: int in driver.line.size():
-		if (
-			driver.line[i].distance_squared_to(truck.position)
-			< driver.line[nearest].distance_squared_to(truck.position)
-		):
-			nearest = i
-	var ahead: int = nearest + ceili(160.0 / RoadShape.SPACING)
-	if base == null or ahead >= driver.line.size() - 2:
+## Patrols exist on the war map before the player reaches them.
+func _patrols_near(anchor: Vector3) -> void:
+	if not _party.is_empty():
 		return
-	var along: Vector3 = (driver.line[ahead + 1] - driver.line[ahead]).normalized()
-	var side: Vector3 = along.cross(Vector3.UP) * (1.0 if _rng.randf() < 0.5 else -1.0)
-	for entry: Ledger.Entry in base.ledger.entries:
-		if _party.size() >= PARTY:
-			break
+	var here: Vector2 = _world.map_position(anchor)
+	for patrol: RoadPatrol in _world.war.road_patrols:
+		if patrol.faction == 0 or patrol.engaged or patrol.roster.fit_count() == 0:
+			continue
+		var distance: float = here.distance_to(patrol.at)
+		if distance < PATROL_SPOT and not _spotted.has(patrol.get_instance_id()):
+			_spotted[patrol.get_instance_id()] = true
+			_say("Movement near the road. Enemy patrol spotted.")
+			if _world.seat >= 0:
+				_world.hud.choose_road()
+		if distance < PATROL_CONTACT:
+			_materialize_patrol(patrol)
+			return
+
+
+## Place the actual detached records at their strategic location, not new random soldiers.
+func _materialize_patrol(patrol: RoadPatrol) -> void:
+	if patrol == null or patrol.engaged or not _party.is_empty():
+		return
+	var origin: Vector2 = patrol.at - _world.map_position(Vector3.ZERO)
+	var driver: TruckDriver = _world.driver
+	if driver.line.size() < 2:
+		return
+	var closest: int = 0
+	var place := Vector3(origin.x, 0.0, origin.y)
+	for i: int in driver.line.size():
+		var gap: Vector2 = Vector2(driver.line[i].x - place.x, driver.line[i].z - place.z)
+		var best: Vector2 = Vector2(
+			driver.line[closest].x - place.x, driver.line[closest].z - place.z
+		)
+		if gap.length_squared() < best.length_squared():
+			closest = i
+	var next: int = mini(closest + 1, driver.line.size() - 1)
+	var previous: int = maxi(closest - 1, 0)
+	place.y = driver.line[closest].y
+	var along: Vector3 = (driver.line[next] - driver.line[previous]).normalized()
+	var side: Vector3 = along.cross(Vector3.UP)
+	for entry: Ledger.Entry in patrol.roster.entries:
 		if not entry.is_fit():
 			continue
-		var at: Vector3 = (
-			driver.line[ahead] + side * _rng.randf_range(35.0, 60.0) + along * _party.size() * 5.0
-		)
+		var at: Vector3 = place + side * (35.0 + float(entry.id % 4) * 4.0)
+		at += along * float(_party.size()) * 5.0
 		var ray := PhysicsRayQueryParameters3D.create(
-			at + Vector3.UP * 60.0, at + Vector3.DOWN * 60.0, 1
+			at + Vector3.UP * 400.0, at + Vector3.DOWN * 400.0, 1
 		)
 		var hit: Dictionary = get_world_3d().direct_space_state.intersect_ray(ray)
 		if hit.is_empty():
 			continue
 		var soldier := Soldier.new()
 		soldier.record = entry
-		soldier.tint = Theatre.COLORS[base.faction]
+		soldier.tint = Theatre.COLORS[patrol.faction]
 		soldier.team = 1
 		soldier.armed = true
+		soldier.can_go_down = true
 		soldier.position = hit.position
+		soldier.carried = entry.weapon.kind
 		add_child(soldier)
 		_party.append(soldier)
-		var kind: Weapon.Kind = Weapon.Kind.LAUNCHER if _party.size() == 1 else Weapon.Kind.RIFLE
-		var gun: Weapon = Weapon.make(kind, true)
-		gun.serial = entry.id
-		soldier.carried = kind
-		_guns.append(gun)
+		_guns.append(entry.weapon)
+	if _party.is_empty():
+		return
+	_active_patrol = patrol
+	patrol.engaged = true
 	_ambush_left = AMBUSH_LASTS
 	_warned = false
-	_quiet_for = 0.0
 
 
 func _ambush_step(delta: float) -> void:
 	if _party.is_empty():
 		return
-	_ambush_left -= delta
 	var truck: Truck = _world.truck
 	var fighting: int = 0
 	var nearest: float = INF
-	var aim_at: Vector3 = truck.global_position + Vector3.UP * 1.9
 	for i: int in _party.size():
 		var soldier: Soldier = _party[i]
-		var away: float = soldier.position.distance_to(truck.position)
 		if not soldier.is_fit():
 			continue
+		var aim_at: Vector3 = truck.global_position + Vector3.UP * 1.9
+		if (
+			_world.seat < 0
+			and _world.player.is_alive()
+			and (
+				soldier.position.distance_to(_world.player.global_position)
+				< soldier.position.distance_to(truck.global_position)
+			)
+		):
+			aim_at = _world.player.global_position + Vector3.UP * 1.2
+		var away: float = soldier.position.distance_to(aim_at)
 		fighting += 1
 		nearest = minf(nearest, away)
 		var line: Vector3 = aim_at - soldier.position
@@ -358,7 +385,9 @@ func _ambush_step(delta: float) -> void:
 			_warned = true
 			_say("Ambush! Get us out of here or get out and fight!")
 	_return_fire(delta)
-	if fighting == 0 or _ambush_left <= 0.0 or nearest > 320.0:
+	if nearest < 180.0:
+		_ambush_left -= delta
+	if fighting == 0 or _ambush_left <= 0.0 or nearest > PATROL_SPOT:
 		_end_ambush()
 
 
@@ -377,7 +406,12 @@ func _return_fire(delta: float) -> void:
 				foe = soldier
 		if foe == null:
 			return
-		var gun: Weapon = _reply.get_or_add(rider, Weapon.make(Weapon.Kind.RIFLE, true))
+		if not _warned:
+			continue
+		var assigned: Weapon = (
+			rider.record.weapon if rider.record != null else Weapon.make(Weapon.Kind.RIFLE, true)
+		)
+		var gun: Weapon = _reply.get_or_add(rider, assigned)
 		if not gun.tick(delta, _rng.randf() < 0.3):
 			continue
 		var aim: Vector3 = muzzle.direction_to(foe.position + Vector3.UP * 1.1)
@@ -394,3 +428,8 @@ func _end_ambush() -> void:
 		soldier.queue_free()
 	_party.clear()
 	_guns.clear()
+	if _active_patrol != null:
+		_active_patrol.engaged = false
+		if _active_patrol in _world.war.road_patrols:
+			_active_patrol.release(_world.war)
+		_active_patrol = null

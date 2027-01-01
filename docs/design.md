@@ -22,6 +22,10 @@ The war assigns soldier IDs at enlistment, including the player’s current sold
 
 F2 opens the campaign map. It shows owners, convoys, operations and base supplies, and can plan a new truck route from near a site. After death, F3 deploys a new soldier from Blue’s landing zone. F5 saves and F9 loads the campaign. The save contains the event queue, operations, soldiers, convoy cargo and routes, player and truck. Scene presentation is rebuilt from that world state. The file is `world-v2.save`.
 
+Road traffic visuals follow moving war vehicles. Road patrols are detached from supplied, connected garrisons during war reviews; their soldier records, wounds and ammunition are shared with the road encounter and saved with the war. Patrols stand down when their base or opposing front changes hands, or when the base is cut off or runs out of supplies. Hold B in a passenger seat to scan; nearby threats can prompt the rider to continue, take the wheel, or dismount. Sleep checks for these patrols and moving columns every 15 simulated seconds, and wakes for a lost or damaged assigned transport.
+
+The implementation still has limits: the other road vehicles are visual representations and cannot yet be damaged as physical vehicles. The player's truck and its assigned strategic transport are not yet fully synchronized during an awake, manually driven journey. There is no passenger flight or air-diversion wake, nor a strategic road-jam or fuel-stop event; road closures use the existing route check. These are remaining work, not simulated events.
+
 ### Battle scale and simulation
 
 Fights must support 500+ soldiers. The new bot core will be a C++ GDExtension that owns soldier state, neighbour search, decisions and movement without scene nodes. The same seed and inputs must produce the same result. Regression tests must preserve the current behaviour of nerve, squad orders and ballistics as they move into the core.

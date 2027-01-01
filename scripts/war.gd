@@ -18,14 +18,12 @@ const DAY: float = 86400.0
 const SOLDIER: float = 0.35
 const PAYLOAD: Array[float] = [80.0, 300.0, 1000.0, 20.0]
 const FLEET: Array[int] = [14, 5, 3, 8]
-## A faction whose landing zone has no road out.
 const SEA_FLEET: Array[int] = [8, 12, 3, 10]
 const HANDLING: Array[float] = [80.0, 200.0, 450.0, 40.0]
 ## Tonnes of fuel a kilometre, and for each metre climbed (raising the load, at 35% efficiency).
 const BURN: Array[float] = [0.0028, 0.006, 0.025, 0.0043]
 const BURN_CLIMB: float = 0.0000094
 const EMPTY_BURN: Array[float] = [0.62, 0.6, 0.72, 0.8]
-## Share of a full load worth leaving for, when there is time to wait.
 const WORTHWHILE: Array[float] = [0.35, 0.75, 0.5, 0.75]
 ## Bays for each mode: landing zone first, then by Theatre.Type.
 const BAYS: Array[Array] = [[12, 4, 4, 3], [6, 2, 3, 0], [4, 2, 1, 0], [1, 1, 0, 0], [3, 2, 2, 2]]
@@ -42,7 +40,6 @@ const REFILL: float = 3.0 * DAY
 const DEPOT_REFILL: float = 8.0 * DAY
 ## Troops a depot or airfield keeps ready to take the next base, in tonnes of lift.
 const RESERVE: float = 60.0
-## An empty truck convoy aboard a landing craft takes this much of its payload.
 const CONVOY_WEIGHT: float = 80.0
 const REVIEW_EVERY: float = 2.0 * HOUR
 ## Chance an hour of losing a vehicle right beside an enemy base.
@@ -113,6 +110,7 @@ var soldiers: Dictionary[int, Ledger.Entry] = {}
 var next_soldier_id: int = 1
 var local_engagement: Vector2i = Vector2i(-1, -1)
 var operations: Dictionary[int, Battle] = {}
+var road_patrols: Array[RoadPatrol] = []
 var next_operation: int = 1
 var net: SupplyNet
 var now: float = 0.0
@@ -263,6 +261,7 @@ func capture(node: int, faction: int, from_node: int = -1, expedition_troops: in
 	for good: int in Good.size():
 		base.stock[good] *= 0.0 if good == Good.TROOPS else kept
 	base.faction = faction
+	RoadPatrol.capture_changed(self, node)
 	if from_node >= 0 and bases[from_node].ledger != null:
 		base.ledger = Ledger.new()
 		bases[from_node].ledger.transfer_fit_to(
@@ -536,6 +535,7 @@ func _review(faction: int) -> void:
 		if bases[node].faction == faction and not is_landing(node):
 			_settle(bases[node])
 			_reorder(node)
+	RoadPatrol.review(self, faction)
 	if expanding:
 		_expand(faction)
 	if attacks_enabled:

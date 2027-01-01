@@ -33,6 +33,7 @@ var _ends: PackedInt32Array = PackedInt32Array()
 var _settled: bool = false
 var _asleep: bool = false
 var _told: bool = false
+var _road_dismount_pending: bool = false
 var _riders: Array[Soldier] = []
 
 
@@ -54,6 +55,7 @@ func _build() -> void:
 	add_child(truck)
 	hud.name = "RideHud"
 	hud.sleep_chosen.connect(_sleep)
+	hud.road_choice.connect(_road_decision)
 	add_child(hud)
 	player.ready.connect(_take_seat.bind(seat), CONNECT_ONE_SHOT)
 	_go_to_passage()
@@ -75,8 +77,8 @@ func _build_environment() -> void:
 	world.environment.fog_sky_affect = 0.12
 	var sun: DirectionalLight3D = get_node("Sun") as DirectionalLight3D
 	sun.light_color = Color(1.0, 0.93, 0.80)
-	sun.light_energy = 1.35
-	sun.directional_shadow_max_distance = 220.0
+	sun.light_energy = 3.6
+	sun.directional_shadow_max_distance = 260.0
 
 
 ## Spawns real soldiers from the attacker ledger into the truck bed seats.
@@ -199,6 +201,13 @@ func _physics_process(delta: float) -> void:
 	if _asleep or not _settled:
 		return
 	war.advance(war.now + delta)
+	if hud.choosing and hud.road_decision:
+		truck.throttle = 0.0
+		truck.hand_brake = true
+		return
+	if _road_dismount_pending:
+		_finish_road_dismount()
+		return
 	if seat == 0:
 		_steer_by_hand()
 	else:
@@ -349,7 +358,11 @@ func _sleep(seconds: float) -> void:
 	_asleep = false
 	_take_seat(seat)
 	_told = why == Passage.Wake.ARRIVED
-	hud.radio.say("wake_" + str(Passage.Wake.find_key(why)).to_lower(), true)
+	if why <= Passage.Wake.ROAD_CLOSED:
+		hud.radio.say("wake_" + str(Passage.Wake.find_key(why)).to_lower(), true)
+	else:
+		hud.radio.notice(Passage.WAKE_TEXT[why], 6.0)
+	_passage_woke(why)
 	await _fade(0.0)
 	if why == Passage.Wake.ARRIVED:
 		truck.throttle = 0.0
@@ -358,6 +371,28 @@ func _sleep(seconds: float) -> void:
 		if seat >= 0:
 			_get_out()
 		staging_ready.emit()
+
+
+func _passage_woke(_why: Passage.Wake) -> void:
+	if _why in [Passage.Wake.CONVOY_HALTED, Passage.Wake.ENEMY_COLUMN]:
+		hud.choose_road()
+
+
+func _road_decision(choice: int) -> void:
+	if choice == 1:
+		_take_seat(0)
+		hud.radio.notice("You have the wheel. Turn back when the road is clear.", 5.0)
+	elif choice == 2:
+		_road_dismount_pending = true
+
+
+func _finish_road_dismount() -> void:
+	truck.throttle = 0.0
+	truck.hand_brake = true
+	if truck.linear_velocity.length() <= 0.5:
+		_get_out()
+		if seat < 0:
+			_road_dismount_pending = false
 
 
 func _fade(to: float) -> void:

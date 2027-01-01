@@ -18,6 +18,7 @@ const KEYS: Dictionary[StringName, Array] = {
 	&"board": [KEY_E],
 	&"change_seat": [KEY_F],
 	&"sleep": [KEY_T],
+	&"binoculars": [KEY_B],
 	&"sidearm": [KEY_Q],
 	&"optic": [KEY_X],
 	&"zero_up": [KEY_BRACKETRIGHT, KEY_PAGEUP],

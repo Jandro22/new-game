@@ -78,6 +78,8 @@ func test_campaign_depot_fight_ends_with_a_passive_player(timeout := 1200000) ->
 		if world._settled:
 			break
 		await get_tree().process_frame
+	world.passage.observe_contacts = false
+	world._road_life.set_physics_process(false)
 	await world._sleep(INF)
 	Engine.time_scale = SPEED
 	Engine.physics_ticks_per_second = int(60 * SPEED)
