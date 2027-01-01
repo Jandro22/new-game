@@ -21,6 +21,7 @@ var player_record: Ledger.Entry
 ## Who rode in with the player, and so whose leader the player follows.
 var squad_ids: PackedInt64Array = []
 var guide: FieldGuide
+var air: AirPresence
 var sites: CampaignSites
 var site_node: int = -1
 var _abandoned: Array[Truck] = []
@@ -76,6 +77,9 @@ func _build() -> void:
 	add_child(_map)
 	guide = FieldGuide.new(self)
 	add_child(guide)
+	air = AirPresence.new(self)
+	add_child(air)
+	_map.wing = air.wing
 	war.captured.connect(_on_site_captured)
 
 
@@ -107,8 +111,7 @@ func _show_site(node: int) -> void:
 	depot.layout_path = CampaignSites.LAYOUTS[war.net.types[node] + 1]
 	depot.site_offset = sites.centre(node, _depot_at, _datum)
 	# The attacked side of the settlement (+Z) faces the road from Blue's landing zone.
-	var from: Vector2 = war.net.nodes[0].at - war.net.nodes[node].at
-	depot.site_turn = posmod(roundi(atan2(from.x, from.y) / (PI * 0.5)), 4)
+	depot.site_turn = AirForce.site_turn(war.net, node)
 	depot.squad_size = 16
 	depot.assault.delay = ASSAULT_DELAY
 	depot.rng_seed = 7 + node
@@ -124,6 +127,14 @@ func _show_site(node: int) -> void:
 	_site_sign.font_size = 32
 	depot.add_child(_site_sign)
 	_update_site_sign()
+
+
+## A point of the sky, given as map x, z and height above the ground, in scene space.
+func air_position(at: Vector3) -> Vector3:
+	var globe := Vector2(at.x, at.y)
+	var ground: float = maxf(continent.land.height(globe), 1.35)
+	var local: Vector2 = globe - _depot_at
+	return Vector3(local.x, ground - _datum + at.z, local.y)
 
 
 func _update_site_sign() -> void:
@@ -688,6 +699,8 @@ func load_game(path_name: String = SAVE_PATH) -> Error:
 	war.captured.connect(_on_site_captured)
 	depot.campaign_war = war
 	passage.war = war
+	air.rebuild()
+	_map.wing = air.wing
 	passage.chain = state["chain"]
 	passage.times = state["times"]
 	passage.start_owner = state["owner"]

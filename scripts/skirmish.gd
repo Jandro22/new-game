@@ -57,6 +57,7 @@ var campaign_war: War
 var site_offset: Vector3
 ## Quarter turns of the layout, so that attackers come in from the road.
 var site_turn: int = 0
+var stands: Array[Layout.Stand] = []
 var player_team: int = BLUE
 var campaign_draining: bool = false
 var world_queries: BotWorldQueries = BotWorldQueries.new()
@@ -119,6 +120,9 @@ func _build() -> void:
 	_build_layout(layout, kit, cover)
 	for road: PackedVector3Array in layout.roads:
 		SiteSkin.road(self, road[0], road[1])
+	for runway: PackedVector3Array in layout.runways:
+		SiteSkin.runway(self, runway[0], runway[1])
+	stands = layout.stands
 	if campaign_war != null and not layout.roads.is_empty():
 		# The land itself shows through: a settlement has no floor of its own.
 		(_region.get_child(0).get_child(0) as MeshInstance3D).hide()

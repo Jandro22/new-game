@@ -83,15 +83,19 @@ static func _crag(size: Vector3, seed_value: int) -> ArrayMesh:
 
 
 ## A flat strip of gravel. It is only looked at: the ground under it does the work.
-static func road(parent: Node3D, from: Vector3, to: Vector3) -> void:
+static func road(
+	parent: Node3D, from: Vector3, to: Vector3, width: float = ROAD_WIDTH, tone := 1.6
+) -> void:
 	var length: float = from.distance_to(to)
 	if length < 0.5:
 		return
 	var mesh := PlaneMesh.new()
-	mesh.size = Vector2(ROAD_WIDTH, length + ROAD_WIDTH * 0.5)
+	mesh.size = Vector2(width, length + width * 0.5)
 	var visual := MeshInstance3D.new()
 	visual.mesh = mesh
-	visual.material_override = Surfaces.make("gravel_stones", 2.5, Color(1.6, 1.5, 1.35))
+	visual.material_override = Surfaces.make(
+		"gravel_stones", 2.5, Color(tone, tone * 0.94, tone * 0.85)
+	)
 	parent.add_child(visual)
 	var along: Vector3 = (to - from) / length
 	# Alternate heights keep crossing strips from flickering.
@@ -99,3 +103,23 @@ static func road(parent: Node3D, from: Vector3, to: Vector3) -> void:
 	visual.transform = Transform3D(
 		Basis(Vector3.UP, atan2(along.x, along.z)), (from + to) * 0.5 + Vector3.UP * lift
 	)
+
+
+## A wide dark strip with a broken centre line.
+static func runway(parent: Node3D, from: Vector3, to: Vector3) -> void:
+	road(parent, from, to, 22.0, 0.7)
+	var length: float = from.distance_to(to)
+	var along: Vector3 = (to - from) / length
+	var paint := StandardMaterial3D.new()
+	paint.albedo_color = Color(0.8, 0.8, 0.74)
+	for i: int in int(length / 16.0):
+		var mesh := PlaneMesh.new()
+		mesh.size = Vector2(0.6, 8.0)
+		var dash := MeshInstance3D.new()
+		dash.mesh = mesh
+		dash.material_override = paint
+		parent.add_child(dash)
+		dash.transform = Transform3D(
+			Basis(Vector3.UP, atan2(along.x, along.z)),
+			from + along * (i * 16.0 + 8.0) + Vector3.UP * 0.08
+		)

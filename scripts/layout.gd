@@ -16,6 +16,9 @@ var spawns: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
 var placements: Array[Placement] = []
 ## Strips of road to be drawn, as pairs of ends.
 var roads: Array[PackedVector3Array] = []
+var runways: Array[PackedVector3Array] = []
+## Places for aircraft to stand.
+var stands: Array[Stand] = []
 var objectives: Array[Objective] = []
 ## The defending team of a real base, or -1 for a test field.
 var defender: int = -1
@@ -35,6 +38,11 @@ func translate(offset: Vector3) -> void:
 	for road: int in roads.size():
 		for end: int in roads[road].size():
 			roads[road][end] += offset
+	for runway: int in runways.size():
+		for end: int in runways[runway].size():
+			runways[runway][end] += offset
+	for stand: Stand in stands:
+		stand.at += offset
 
 
 ## Turns the whole area about its middle, in quarters anticlockwise.
@@ -51,6 +59,20 @@ func rotate_quarters(quarters: int) -> void:
 	for road: int in roads.size():
 		for end: int in roads[road].size():
 			roads[road][end] = turn * roads[road][end]
+	for runway: int in runways.size():
+		for end: int in runways[runway].size():
+			runways[runway][end] = turn * runways[runway][end]
+	for stand: Stand in stands:
+		stand.at = (turn * stand.at).snapped(Vector3.ONE * 0.01)
+		stand.yaw += quarters * PI * 0.5
+
+
+class Stand:
+	extends RefCounted
+	var at: Vector3
+	var yaw: float = 0.0
+	## "big", "small" or "pad".
+	var size: String
 
 
 class Placement:
@@ -150,12 +172,24 @@ func _read(words: PackedStringArray, kit: Kit, spawned: Dictionary[int, bool]) -
 			boundary_gaps[words[1].to_int()] = words[2].to_float()
 		"segment", "boundary":
 			problem = _segment(words, kit) if words[0] == "segment" else _boundary(words, kit)
-		"road":
+		"stand":
 			if words.size() != 5:
-				return "road takes x z of each end"
+				return "stand takes a size, x z and a heading"
+			var stand := Stand.new()
+			stand.size = words[1]
+			stand.at = Vector3(words[2].to_float(), 0.0, words[3].to_float()) * CELL
+			stand.yaw = deg_to_rad(words[4].to_float())
+			stands.append(stand)
+		"road", "runway":
+			if words.size() != 5:
+				return "%s takes x z of each end" % words[0]
 			var from := Vector3(words[1].to_float(), 0.0, words[2].to_float()) * CELL
 			var to := Vector3(words[3].to_float(), 0.0, words[4].to_float()) * CELL
-			roads.append(PackedVector3Array([from, to]))
+			var strip := PackedVector3Array([from, to])
+			if words[0] == "road":
+				roads.append(strip)
+			else:
+				runways.append(strip)
 		"plate":
 			problem = _plate(words, kit)
 		"ground":

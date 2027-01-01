@@ -5,6 +5,7 @@ extends CanvasLayer
 signal destination_requested(node: int)
 
 var war: War
+var wing: AirForce
 var _panel: PanelContainer
 var _list: ItemList
 var _plot: Plot
@@ -22,6 +23,7 @@ class Plot:
 	signal site_clicked(index: int)
 
 	var war: War
+	var wing: AirForce
 	var selected: int = -1
 	var _points: PackedVector2Array = []
 
@@ -61,6 +63,21 @@ class Plot:
 			if node == selected:
 				draw_arc(_points[node], 10.0, 0.0, TAU, 20, Color.WHITE, 2.0, true)
 			draw_circle(_points[node], 5.0 if not war.is_landing(node) else 7.0, tint)
+		if wing != null:
+			for frame: AirForce.Airframe in wing.frames:
+				if not frame.airborne:
+					continue
+				var here: Vector3 = AirForce.place(frame, war.now - frame.since)
+				var at: Vector2 = (Vector2(here.x, here.y) - bounds.position) / bounds.size * size
+				# Set off from the dot: most circle near their own field.
+				_wedge(at + Vector2(8, -8), Theatre.COLORS[frame.faction].lightened(0.3))
+
+	## An aircraft out on a sortie.
+	func _wedge(at: Vector2, color: Color) -> void:
+		var corners: PackedVector2Array = [
+			at + Vector2(0, -5), at + Vector2(4, 4), at + Vector2(-4, 4)
+		]
+		draw_colored_polygon(corners, color)
 
 	func _gui_input(event: InputEvent) -> void:
 		if (
@@ -143,6 +160,7 @@ func refresh() -> void:
 	if not visible:
 		return
 	_plot.war = war
+	_plot.wing = wing
 	_plot.queue_redraw()
 	if _list.item_count != war.bases.size():
 		_list.clear()
@@ -161,6 +179,11 @@ func refresh() -> void:
 	for operation: Battle in war.operations.values():
 		active += int(operation.phase == Battle.Phase.FIGHT)
 	_summary.text = "%d sites  |  %d battles underway" % [war.bases.size(), active]
+	if wing != null:
+		var up: int = (
+			wing.frames.filter(func(frame: AirForce.Airframe) -> bool: return frame.airborne).size()
+		)
+		_summary.text += "\n%d of %d aircraft on sorties" % [up, wing.frames.size()]
 
 
 func _select(index: int) -> void:

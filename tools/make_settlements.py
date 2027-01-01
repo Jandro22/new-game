@@ -125,7 +125,28 @@ class Site:
                 self.plate("crag", x, z, w * 0.45, d * 0.45, self.rng.uniform(0, 180))
 
 
-def settlement(seed, corners, radius, names):
+RUNWAY_X, RUNWAY_HALF = -122.0, 125.0  # AirForce flies from the same strip.
+
+
+def airfield(site):
+    """A runway down one side, an apron beside it and places for helicopters opposite."""
+    def put(kind, *values):
+        site.lines.append(kind + " " + " ".join(f"{v:.2f}" if isinstance(v, float) else v for v in values))
+
+    put("runway", RUNWAY_X / CELL, RUNWAY_HALF / CELL, RUNWAY_X / CELL, -RUNWAY_HALF / CELL)
+    for z in (-104.0, -68.0, -32.0, 4.0, 40.0):
+        put("stand", "big", -90.0 / CELL, z / CELL, 90.0)
+    for z in (68.0, 86.0, 104.0, 122.0):
+        for x in (-92.0, -74.0):
+            put("stand", "small", x / CELL, z / CELL, 90.0)
+    for z in (-48.0, -24.0, 0.0, 24.0, 48.0):
+        for x in (88.0, 108.0):
+            put("stand", "pad", x / CELL, z / CELL, -90.0)
+    site.keep((RUNWAY_X - 66.0) / 2, 0, 76, 270)
+    site.keep(98, 0, 44, 116)
+
+
+def settlement(seed, corners, radius, names, flies=False):
     site = Site(seed)
     rng = site.rng
     side = rng.choice((-1, 1))
@@ -138,6 +159,9 @@ def settlement(seed, corners, radius, names):
     # Ground that must stay open.
     for x, z, w, d in ((*blue, 36, 24), (*red, 34, 14), (*outer, 16, 16), (*yard, 14, 14)):
         site.keep(x, z, w, d)
+
+    if flies:
+        airfield(site)
 
     # Roads: in from the attacker's side, past the outpost, through the gates and out behind.
     site.road((0, 144), (0, 96), (outer[0] * 0.4, 70), (0, 42), (0, 12), (yard[0], -6))
@@ -203,7 +227,8 @@ def settlement(seed, corners, radius, names):
         site.module("low_wall", outer[0] + dx, outer[1] + dz, t)
 
     # Flanking yards of stores, and the two spawn shelters.
-    for x, z in ((-92, 8), (92, -6), (-side * 62, 82)):
+    yards = ((-side * 40, 88),) if flies else ((-92, 8), (92, -6), (-side * 62, 82))
+    for x, z in yards:
         site.building(x, z, 3, 3, doors="nsew", tall=True)
         site.scatter(x - 22, z - 22, x + 22, z + 22, 7, ("container", "container", "stack", "crates"))
     for x, z, door in ((blue[0], blue[1] - 15, 1), (red[0], red[1] + 9, -1)):
@@ -219,7 +244,7 @@ def settlement(seed, corners, radius, names):
     # Ridges: a broken one before the gates, and walls of rock down both sides.
     for x0, x1 in ((-104, -54), (-40, -13), (13, 40), (54, 104)):
         site.ridge((x0, 38 + rng.uniform(-6, 6)), (x1, 40 + rng.uniform(-6, 6)), 9)
-    for x in (-124, 124):
+    for x in (124,) if flies else (-124, 124):
         site.ridge((x, -130), (x + rng.uniform(-8, 8), -70), 16)
         site.ridge((x, -20 if x > 0 else 40), (x - math.copysign(6, x), 130), 16)
     site.ridge((-110, -124), (-48, -110), 12)
@@ -247,7 +272,7 @@ def settlement(seed, corners, radius, names):
 
 
 for file, values in SITES.items():
-    text = settlement(*values)
+    text = settlement(*values, flies=file in ("airfield", "landing"))
     with open(os.path.join(OUT, file + ".layout"), "w", encoding="utf-8", newline="\n") as out:
         out.write("# Written by tools/make_settlements.py; edit that.\n" + text)
     print(file, text.count("\n"), "lines")
