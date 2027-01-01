@@ -1,4 +1,5 @@
 shader_type spatial;
+global uniform float rain_wetness;
 // The land, painted from what shapes it. COLOR is the biome tint, UV is (wetness, rock hardness),
 // UV2 is (rain, hollowness). `marks` holds distances to side tracks (R, up to 8 m) and to main
 // roads (G, up to 16 m) across one chunk.
@@ -114,7 +115,14 @@ void fragment() {
 	float soaked = smoothstep(0.55, 1.0, wet);
 	ALBEDO = albedo * mix(1.0, 0.55, soaked);
 	ROUGHNESS = mix(mix(0.96, 0.8, rut * bed), 0.22, soaked);
+	float rain_amount = clamp(rain_wetness, 0.0, 1.0);
+	float upward = smoothstep(0.65, 0.92, normalize(up).y);
+	float puddle = clamp(max(hollow, rut * bed), 0.0, 1.0) * upward;
+	float porous = clamp(share.x + share.y + share.z, 0.0, 1.0);
+	ALBEDO *= 1.0 - 0.4 * rain_amount * porous;
+	ROUGHNESS = mix(ROUGHNESS, mix(0.26, 0.08, puddle), rain_amount * upward);
 	SPECULAR = 0.2 + soaked * 0.3;
+	SPECULAR = mix(SPECULAR, 0.5, rain_amount * upward);
 
 	vec2 tilt = grass_tilt * share.x + soil_tilt * share.y + gravel_tilt * share.z;
 	vec2 rock_x = texture(rock_nor, vec2(at.z, bent) / 3.6).xy * 2.0 - 1.0;

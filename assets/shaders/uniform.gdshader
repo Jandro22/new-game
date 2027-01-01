@@ -1,4 +1,5 @@
 shader_type spatial;
+global uniform float rain_wetness;
 render_mode cull_disabled;
 // Everything a soldier wears. The mesh says what each part is made of; see tools/soldiers/cloth.py.
 #include "res://assets/shaders/cloth.gdshaderinc"
@@ -15,10 +16,12 @@ const float ROUGH[5] = {0.88, 0.90, 0.93, 0.50, 0.55};
 
 varying flat int kind;
 varying flat int part;
+varying float rain_facing;
 
 void vertex() {
 	kind = clamp(int(COLOR.g * 16.0 + 0.5), 0, 4);
 	part = clamp(int(COLOR.b * 16.0 + 0.5), 0, 11);
+	rain_facing = smoothstep(0.65, 0.92, normalize(MODEL_NORMAL_MATRIX * NORMAL).y);
 }
 
 void fragment() {
@@ -59,7 +62,11 @@ void fragment() {
 	ALBEDO = c;
 	METALLIC = max(metal * 0.8, bare * (kind == 4 ? 0.8 : 0.0)) * (1.0 - dust);
 	ROUGHNESS = clamp((metal > 0.5 ? 0.42 : ROUGH[kind]) + (g1.b - 0.5) * 0.18 + dust * 0.4, 0.2, 1.0);
+	float wet = clamp(rain_wetness, 0.0, 1.0);
+	ALBEDO *= 1.0 - wet * mix(0.12, 0.4, soft);
+	ROUGHNESS = mix(ROUGHNESS, mix(0.24, 0.16, 1.0 - soft), wet * rain_facing * 0.75);
 	SPECULAR = mix(0.5, 0.25, soft);
+	SPECULAR = mix(SPECULAR, 0.5, wet * rain_facing * 0.6);
 	AO = hidden;
 	AO_LIGHT_AFFECT = 0.15;
 	vec3 n = NORMAL;

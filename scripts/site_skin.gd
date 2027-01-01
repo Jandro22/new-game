@@ -4,25 +4,28 @@ extends RefCounted
 
 ## By module: picture, metres across and tint.
 const LOOKS: Dictionary[String, Array] = {
-	"rampart": ["grey_plaster", 3.0, Color(0.52, 0.56, 0.6)],
-	"rampart_block": ["grey_plaster", 3.0, Color(0.52, 0.56, 0.6)],
-	"watchtower": ["grey_plaster", 3.0, Color(0.4, 0.44, 0.5)],
-	"spire": ["grey_plaster", 3.0, Color(0.62, 0.66, 0.72)],
+	"rampart": ["grey_plaster", 3.0, Color(0.97, 0.99, 1.0)],
+	"rampart_block": ["grey_plaster", 3.0, Color(0.97, 0.99, 1.0)],
+	"watchtower": ["grey_plaster", 3.0, Color(0.93, 0.95, 1.0)],
+	"spire": ["grey_plaster", 3.0, Color.WHITE],
 	"roof": ["made_tin", 2.0, Color(0.42, 0.46, 0.5)],
 	"mast": ["made_paint", 1.2, Color(0.55, 0.18, 0.12)],
-	"rock": ["rock_face_03", 5.0, Color(1.25, 1.15, 1.05)],
-	"crag": ["rock_face_03", 5.0, Color(1.1, 1.0, 0.95)],
-	"boulder": ["rock_face_03", 2.5, Color(1.3, 1.2, 1.1)],
+	"rock": ["rock_face_03", 5.0, Color(1.0, 0.95, 0.9)],
+	"crag": ["rock_face_03", 5.0, Color(0.92, 0.88, 0.85)],
+	"boulder": ["rock_face_03", 2.5, Color.WHITE],
 }
 const ROCKS: Array[String] = ["rock", "crag", "boulder"]
 const ROAD_WIDTH: float = 7.0
+static var _road_material: ShaderMaterial
+static var _road_core_material: ShaderMaterial
+static var _paint_material: ShaderMaterial
 
 
 static func apply(module: String, body: StaticBody3D, size: Vector3) -> void:
 	if not LOOKS.has(module):
 		return
 	var look: Array = LOOKS[module]
-	var material: Material = Surfaces.make(look[0], look[1], look[2])
+	var material: Material = Surfaces.structure(look[0], look[1], look[2], module not in ROCKS)
 	var visual: MeshInstance3D = body.get_child(0) as MeshInstance3D
 	if module in ROCKS:
 		visual.mesh = _crag(size, hash(body.name))
@@ -34,10 +37,8 @@ static func apply(module: String, body: StaticBody3D, size: Vector3) -> void:
 
 
 static func _trim(body: Node3D, size: Vector3, height: float, material: Material) -> void:
-	var mesh := BoxMesh.new()
-	mesh.size = size
 	var visual := MeshInstance3D.new()
-	visual.mesh = mesh
+	visual.mesh = ChamferBox.mesh(size)
 	visual.material_override = material
 	visual.position.y = height
 	body.add_child(visual)
@@ -84,7 +85,7 @@ static func _crag(size: Vector3, seed_value: int) -> ArrayMesh:
 
 ## A flat strip of gravel. It is only looked at: the ground under it does the work.
 static func road(
-	parent: Node3D, from: Vector3, to: Vector3, width: float = ROAD_WIDTH, tone := 1.6
+	parent: Node3D, from: Vector3, to: Vector3, width: float = ROAD_WIDTH, tone := 1.0
 ) -> void:
 	var length: float = from.distance_to(to)
 	if length < 0.5:
@@ -93,16 +94,39 @@ static func road(
 	mesh.size = Vector2(width, length + width * 0.5)
 	var visual := MeshInstance3D.new()
 	visual.mesh = mesh
-	visual.material_override = Surfaces.make(
-		"gravel_stones", 2.5, Color(tone, tone * 0.94, tone * 0.85)
-	)
+	if _road_material == null:
+		_road_material = ShaderMaterial.new()
+		_road_material.shader = load("res://assets/shaders/site_road.gdshader")
+		_road_material.set_shader_parameter(
+			"gravel", load(Surfaces.MAPS % ["gravel_stones", "col"])
+		)
+	if _road_core_material == null:
+		_road_core_material = ShaderMaterial.new()
+		_road_core_material.shader = load("res://assets/shaders/site_road_core.gdshader")
+		_road_core_material.set_shader_parameter(
+			"gravel", load(Surfaces.MAPS % ["gravel_stones", "col"])
+		)
+	var core_mesh := PlaneMesh.new()
+	core_mesh.size = Vector2(maxf(width - 1.2, 0.01), maxf(length + width * 0.5 - 1.2, 0.01))
+	var core := MeshInstance3D.new()
+	core.mesh = core_mesh
+	core.material_override = _road_core_material
+	parent.add_child(core)
+	core.set_instance_shader_parameter(&"road_width", width)
+	core.set_instance_shader_parameter(&"road_tone", clampf(tone, 0.0, 1.0))
+	visual.material_override = _road_material
 	parent.add_child(visual)
+	visual.set_instance_shader_parameter(&"road_width", width)
+	visual.set_instance_shader_parameter(&"road_length", length + width * 0.5)
+	visual.set_instance_shader_parameter(&"road_tone", clampf(tone, 0.0, 1.0))
 	var along: Vector3 = (to - from) / length
 	# Alternate heights keep crossing strips from flickering.
 	var lift: float = 0.05 + fmod(absf(from.x + to.z), 7.0) * 0.002
 	visual.transform = Transform3D(
 		Basis(Vector3.UP, atan2(along.x, along.z)), (from + to) * 0.5 + Vector3.UP * lift
 	)
+	core.transform = visual.transform
+	visual.position.y += 0.005
 
 
 ## A wide dark strip with a broken centre line.
@@ -110,14 +134,16 @@ static func runway(parent: Node3D, from: Vector3, to: Vector3) -> void:
 	road(parent, from, to, 22.0, 0.7)
 	var length: float = from.distance_to(to)
 	var along: Vector3 = (to - from) / length
-	var paint := StandardMaterial3D.new()
-	paint.albedo_color = Color(0.8, 0.8, 0.74)
+	if _paint_material == null:
+		_paint_material = ShaderMaterial.new()
+		_paint_material.shader = load("res://assets/shaders/runway_paint.gdshader")
+		_paint_material.render_priority = 1
 	for i: int in int(length / 16.0):
 		var mesh := PlaneMesh.new()
 		mesh.size = Vector2(0.6, 8.0)
 		var dash := MeshInstance3D.new()
 		dash.mesh = mesh
-		dash.material_override = paint
+		dash.material_override = _paint_material
 		parent.add_child(dash)
 		dash.transform = Transform3D(
 			Basis(Vector3.UP, atan2(along.x, along.z)),

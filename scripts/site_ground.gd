@@ -109,10 +109,15 @@ static func _shape(tile: StaticBody3D) -> void:
 				start = column
 			level = here
 	visual.mesh = _mesh(area, top, craters, columns, rows)
-	var earth: BaseMaterial3D = (tile.get_meta(&"paint") as BaseMaterial3D).duplicate()
-	earth.vertex_color_use_as_albedo = true
-	# The vertex colour multiplies the floor's own tint.
-	visual.material_override = earth
+	var paint: Material = tile.get_meta(&"paint") as Material
+	if paint is ShaderMaterial:
+		var earth: ShaderMaterial = paint.duplicate() as ShaderMaterial
+		earth.set_shader_parameter("vertex_dirt", true)
+		visual.material_override = earth
+	elif paint is BaseMaterial3D:
+		var earth: BaseMaterial3D = paint.duplicate() as BaseMaterial3D
+		earth.vertex_color_use_as_albedo = true
+		visual.material_override = earth
 
 
 static func _box(tile: StaticBody3D, area: Rect2, top: float) -> void:

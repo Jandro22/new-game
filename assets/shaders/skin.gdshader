@@ -1,4 +1,5 @@
 shader_type spatial;
+global uniform float rain_wetness;
 // Faces and hands: one photographed skin, with pores, stubble, sun and dirt that differ from man to man.
 #include "res://assets/shaders/cloth.gdshaderinc"
 
@@ -8,6 +9,12 @@ uniform sampler2D grime : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D print_map : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform vec3 hair : source_color = vec3(0.19, 0.15, 0.12);
 instance uniform vec4 man = vec4(0.0, 0.5, 0.0, 1.0);	// number, stubble, face paint, tan
+
+varying float rain_facing;
+
+void vertex() {
+	rain_facing = smoothstep(0.65, 0.92, normalize(MODEL_NORMAL_MATRIX * NORMAL).y);
+}
 
 void fragment() {
 	vec2 own = UV + vec2(0.37, 0.61) * man.x;
@@ -25,6 +32,7 @@ void fragment() {
 	ALBEDO = c * (0.25 + 0.75 * COLOR.r);
 	AO = COLOR.r;
 	ROUGHNESS = clamp(0.68 + g2.r * 0.16 - dt.r * 0.18 - 0.10 + paint * 0.15, 0.3, 1.0);
+	ROUGHNESS = mix(ROUGHNESS, 0.25, clamp(rain_wetness, 0.0, 1.0) * rain_facing * 0.6);
 	SPECULAR = 0.4;
 	BACKLIGHT = c * vec3(0.10, 0.045, 0.03);	// Light through ears and fingers. More than this turns a whole hand pink against the sun.
 	float e = float(textureSize(detail, 0).x);

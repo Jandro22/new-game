@@ -228,13 +228,11 @@ func _plumes_step() -> void:
 
 func _plume() -> Node3D:
 	var plume := Node3D.new()
-	var picture: GradientTexture2D = WeatherFx._blob()
 	for i: int in 7:
 		var size: float = 40.0 + i * 18.0
-		var quad: QuadMesh = WeatherFx._sheet(
-			Vector2.ONE * size, Color(0.09, 0.09, 0.09, 0.75 - i * 0.08), picture, true
+		var quad: QuadMesh = WeatherFx._cloud_sheet(
+			Vector2.ONE * size, Color(0.09, 0.09, 0.09, 0.75 - i * 0.08)
 		)
-		(quad.material as StandardMaterial3D).billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 		var puff := MeshInstance3D.new()
 		puff.mesh = quad
 		puff.position = Vector3(i * i * 2.0, 20.0 + i * 34.0, 0.0)

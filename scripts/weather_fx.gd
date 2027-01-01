@@ -9,6 +9,7 @@ const BOX: float = 18.0
 const EARTH: Color = Color(0.42, 0.33, 0.23, 0.75)
 const ROAD_DUST: Color = Color(0.62, 0.52, 0.38, 0.35)
 const SMOKE: Color = Color(0.07, 0.07, 0.07, 0.75)
+static var _cloud_materials: Dictionary[Color, ShaderMaterial] = {}
 
 var _air: Atmosphere
 var _rain: GPUParticles3D
@@ -77,7 +78,7 @@ func puff(at: Vector3, size: float, color: Color = EARTH, rise: float = 5.0) -> 
 	motion.scale_max = 1.4
 	motion.color_ramp = _fade()
 	cloud.process_material = motion
-	cloud.draw_pass_1 = _sheet(Vector2.ONE * size, color, _soft, true)
+	cloud.draw_pass_1 = _cloud_sheet(Vector2.ONE * size, color)
 	cloud.amount = 28
 	cloud.lifetime = 2.6
 	cloud.one_shot = true
@@ -120,7 +121,9 @@ func _falling(
 	motion.gravity = Vector3.ZERO
 	motion.spread = 1.0
 	particles.process_material = motion
-	particles.draw_pass_1 = _sheet(size, color, picture, picture != null)
+	particles.draw_pass_1 = (
+		_cloud_sheet(size, color) if picture != null else _sheet(size, color, picture, false)
+	)
 	particles.amount = count
 	particles.lifetime = life
 	particles.preprocess = life
@@ -154,6 +157,18 @@ static func _sheet(size: Vector2, color: Color, picture: Texture2D, round_on: bo
 	material.particles_anim_v_frames = 1
 	material.billboard_keep_scale = true
 	quad.material = material
+	return quad
+
+
+static func _cloud_sheet(size: Vector2, color: Color) -> QuadMesh:
+	var quad := QuadMesh.new()
+	quad.size = size
+	if not _cloud_materials.has(color):
+		var material := ShaderMaterial.new()
+		material.shader = load("res://assets/shaders/smoke.gdshader")
+		material.set_shader_parameter("tint", color)
+		_cloud_materials[color] = material
+	quad.material = _cloud_materials[color]
 	return quad
 
 

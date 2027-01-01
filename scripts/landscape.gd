@@ -320,7 +320,7 @@ func _build_chunk(key: Vector2i, level: int, age: int, craters: PackedVector3Arr
 	_finish(result)
 
 
-## For the scatter: [position, flatness, hardness, rain, distance from anything to keep clear].
+## For scatter: position, flatness, hardness, rain, clearance and the local ground colour.
 func _probe(
 	at: Vector2, patch: RoadNet.Patch, heights: PackedFloat32Array, cells: int, fields: Callable
 ) -> Array:
@@ -346,7 +346,7 @@ func _probe(
 			clear = 0.0
 	if high < 1.2 or field.x > 0.9:
 		clear = 0.0
-	return [Vector3(at.x, high, at.y), flat, field.y, field.z, clear]
+	return [Vector3(at.x, high, at.y), flat, field.y, field.z, clear, _color(high, flat)]
 
 
 ## Red holds the distance to side tracks, green to roads, as far as 8 m and 16 m.

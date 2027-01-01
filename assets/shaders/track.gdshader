@@ -1,4 +1,5 @@
 shader_type spatial;
+global uniform float rain_wetness;
 // A dirt track laid on flat ground: two ruts, grass left on the crown, ragged soft edges.
 render_mode depth_draw_never;
 
@@ -19,4 +20,7 @@ void fragment() {
 	ALBEDO = soil * mix(1.15, 0.8, rut);
 	ALPHA = (1.0 - smoothstep(1.1, 1.75, across + (ragged - 0.2) * 1.6)) * (1.0 - crown * 0.8);
 	ROUGHNESS = mix(0.96, 0.8, rut);
+	float rain_amount = clamp(rain_wetness, 0.0, 1.0);
+	ALBEDO *= 1.0 - 0.4 * rain_amount;
+	ROUGHNESS = mix(ROUGHNESS, mix(0.3, 0.09, rut), rain_amount);
 }

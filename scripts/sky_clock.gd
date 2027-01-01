@@ -30,6 +30,8 @@ func update(
 	_wait = PERIOD
 	var air: Atmosphere = projectiles.atmosphere
 	air.set_conditions(war._rng.seed, START_HOUR + war.now / 3600.0, altitude, wetness)
+	RenderingServer.global_shader_parameter_set(&"rain_wetness", clampf(air.rain, 0.0, 1.0))
+	RenderingServer.global_shader_parameter_set(&"wind_vec", air.wind)
 	_light(root, air)
 	var fights: PackedVector3Array = []
 	for operation: Battle in war.operations.values():
@@ -39,6 +41,11 @@ func update(
 		if offset.length() > 250.0 and offset.length() < HEARING:
 			fights.append(Vector3(offset.x, 0.0, offset.y))
 	projectiles.audio.distant_fights = fights
+
+
+static func reset_weather() -> void:
+	RenderingServer.global_shader_parameter_set(&"rain_wetness", 0.0)
+	RenderingServer.global_shader_parameter_set(&"wind_vec", Vector3.ZERO)
 
 
 static func _light(root: Node, air: Atmosphere) -> void:

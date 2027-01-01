@@ -28,6 +28,8 @@ func _init(existing_player: Player = null, existing_projectiles: ProjectileWorld
 
 
 func _ready() -> void:
+	if not get_parent() is CampaignWorld:
+		SkyClock.reset_weather()
 	_build_environment()
 	projectiles.name = "Projectiles"
 	add_child(projectiles)
@@ -60,6 +62,9 @@ func _build_environment() -> void:
 	environment.tonemap_exposure = 1.0
 	environment.ambient_light_energy = 0.42
 	environment.ssao_enabled = true
+	environment.ssr_enabled = RenderingServer.get_current_rendering_method() == "forward_plus"
+	# Wide enough to darken where walls meet.
+	environment.ssao_radius = 1.6
 	environment.glow_enabled = true
 	environment.glow_intensity = 0.35
 	environment.fog_enabled = true
@@ -110,7 +115,7 @@ func _build_ground(size: Vector2, centre: Vector3 = Vector3.ZERO) -> void:
 	var paving: Material = material
 	# The test range keeps its metre grid for judging distances.
 	if not self is TestRange:
-		paving = Surfaces.make("sandy_gravel_02", 3.0, Color(0.72, 0.76, 0.8))
+		paving = Surfaces.structure("sandy_gravel_02", 3.0, Color(0.72, 0.76, 0.8), false)
 	(ground.get_child(0) as MeshInstance3D).material_override = paving
 
 
@@ -157,8 +162,13 @@ func _build_layout(layout: Layout, kit: Kit, cover: CoverField) -> void:
 					piece.yaw if piece.segment else NAN
 				)
 				slope.set_meta(&"material", piece.material)
-				var face: Mesh = (slope.get_child(0) as MeshInstance3D).mesh
-				(face as BoxMesh).material = Surfaces.block(piece.material, 2.0)
+				var run := Vector2(piece.size.z, piece.size.y).length()
+				_dress(
+					slope,
+					Vector3(piece.size.x, 0.4, run),
+					false,
+					Surfaces.block(piece.material, 2.0)
+				)
 				continue
 			var body := _cover(node_name, piece.size, piece.at, piece.material)
 			body.rotation.y = piece.yaw
@@ -176,9 +186,16 @@ func _cover(node_name: String, size: Vector3, at: Vector3, material: StringName)
 	}
 	var body: StaticBody3D = _block(node_name, size, at, colors[material])
 	body.set_meta(&"material", material)
-	var mesh: Mesh = (body.get_child(0) as MeshInstance3D).mesh
-	(mesh as BoxMesh).material = Surfaces.block(material, size.y)
+	# Layouts stand on a floor at zero, and only what reaches it takes on the ground's damp.
+	var grounded: bool = at.y - size.y * 0.5 < 0.6
+	_dress(body, size, grounded, Surfaces.block(material, size.y))
 	return body
+
+
+static func _dress(body: Node3D, size: Vector3, grounded: bool, material: Material) -> void:
+	var visual := body.get_child(0) as MeshInstance3D
+	visual.mesh = ChamferBox.mesh(size, grounded)
+	visual.material_override = material
 
 
 func _block(

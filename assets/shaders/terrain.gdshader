@@ -1,4 +1,5 @@
 shader_type spatial;
+global uniform float rain_wetness;
 // The land keeps its biome colours; photographs supply the grain and relief.
 render_mode cull_disabled;
 
@@ -30,4 +31,10 @@ void fragment() {
 	NORMAL = normalize((VIEW_MATRIX * vec4(normal, 0.0)).xyz);
 	ROUGHNESS = 0.95;
 	SPECULAR = 0.2;
+	float rain_amount = clamp(rain_wetness, 0.0, 1.0);
+	float upward = smoothstep(0.65, 0.92, normalize(up).y);
+	float puddle = clamp(UV2.y, 0.0, 1.0) * upward;
+	ALBEDO *= 1.0 - 0.4 * rain_amount * (1.0 - steep * 0.4);
+	ROUGHNESS = mix(ROUGHNESS, mix(0.28, 0.1, puddle), rain_amount * upward);
+	SPECULAR = mix(SPECULAR, 0.5, rain_amount * upward);
 }

@@ -285,19 +285,37 @@ func _flak(delta: float) -> void:
 
 ## A ball of fire or smoke that swells and fades.
 func _puff(at: Vector3, radius: float, color: Color, seconds: float) -> void:
-	var mesh := SphereMesh.new()
-	mesh.radius = radius * 0.5
-	mesh.height = radius
-	var material := StandardMaterial3D.new()
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	material.albedo_color = Color(color, 0.8)
 	var puff := MeshInstance3D.new()
-	puff.mesh = mesh
-	puff.material_override = material
+	var smoky: bool = maxf(color.r, maxf(color.g, color.b)) < 0.3
+	var smoke_material: ShaderMaterial
+	var fire_material: StandardMaterial3D
+	if smoky:
+		var cloud: QuadMesh = WeatherFx._cloud_sheet(Vector2.ONE * radius, Color(color, 0.8))
+		puff.mesh = cloud
+		smoke_material = (cloud.material as ShaderMaterial).duplicate()
+		puff.material_override = smoke_material
+	else:
+		var mesh := SphereMesh.new()
+		mesh.radius = radius * 0.5
+		mesh.height = radius
+		puff.mesh = mesh
+		fire_material = StandardMaterial3D.new()
+		fire_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		fire_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		fire_material.albedo_color = Color(color, 0.8)
+		puff.material_override = fire_material
 	puff.position = at
 	add_child(puff)
 	var fade: Tween = puff.create_tween().set_parallel()
 	fade.tween_property(puff, "scale", Vector3.ONE * 2.2, seconds)
-	fade.tween_property(material, "albedo_color:a", 0.0, seconds)
+	if smoky:
+		fade.tween_method(
+			func(alpha: float) -> void:
+				smoke_material.set_shader_parameter("tint", Color(color, alpha)),
+			0.8,
+			0.0,
+			seconds
+		)
+	else:
+		fade.tween_property(fire_material, "albedo_color:a", 0.0, seconds)
 	fade.chain().tween_callback(puff.queue_free)

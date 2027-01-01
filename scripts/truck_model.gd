@@ -52,7 +52,7 @@ static func _paint(part: MeshInstance3D) -> void:
 			"rubber":
 				material = Surfaces.make("made_rubber", 0.6, Color.WHITE, true)
 			"wood":
-				material = Surfaces.make("green_rough_planks", 1.1, Color(1.2, 1.0, 0.8), true)
+				material = Surfaces.make("green_rough_planks", 1.1, Color(1.0, 0.85, 0.68), true)
 			"steel", "dark":
 				material = Surfaces.make("made_paint", 1.0, Color(0.09, 0.095, 0.085), true)
 		if named == "glass":

@@ -1,4 +1,5 @@
 shader_type spatial;
+global uniform float rain_wetness;
 render_mode cull_disabled;
 // Weapons in the surfaces of real ones: every layer is cut from a photograph (tools/soldiers/gun_photos.py, art/weapons/photos).
 // UV = metres (along the barrel first), UV2.x = which material, colour alpha = edges rubbed bare. See tools/soldiers/moves.py.
@@ -11,6 +12,12 @@ const float SIZE[11]  = {0.045, 0.050, 0.060, 0.075, 0.050, 0.060, 0.060, 0.045,
 const float ROUGH[11] = {0.44, 0.55, 0.56, 0.48, 0.95, 0.62, 0.86, 0.80, 0.60, 0.30, 0.34};
 const float METAL[11] = {0.75, 0.45, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.95, 0.95};
 const int BARE = 10;
+
+varying float rain_facing;
+
+void vertex() {
+	rain_facing = smoothstep(0.65, 0.92, normalize(MODEL_NORMAL_MATRIX * NORMAL).y);
+}
 
 void fragment() {
 	int k = clamp(int(UV2.x * 16.0), 0, 9);
@@ -37,6 +44,10 @@ void fragment() {
 	AO = COLOR.r;
 	METALLIC = metal;
 	ROUGHNESS = clamp(rough, 0.22, 1.0);
+	float wet = clamp(rain_wetness, 0.0, 1.0);
+	float porous = (k == 3 || k == 4) ? 1.0 : 0.25;
+	ALBEDO *= 1.0 - wet * 0.4 * porous;
+	ROUGHNESS = mix(ROUGHNESS, 0.16, wet * rain_facing * 0.65);
 	// The model carries no directions for the picture: they come from how it runs over the surface. Gone before it could glitter.
 	vec3 px = dFdx(VERTEX), py = dFdy(VERTEX);
 	vec2 ux = dFdx(UV), uy = dFdy(UV);

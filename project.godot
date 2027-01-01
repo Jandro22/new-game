@@ -31,3 +31,18 @@ enabled=PackedStringArray("res://addons/gdUnit4/plugin.cfg", "res://addons/godot
 
 common/physics_interpolation=true
 3d/physics_engine="Jolt Physics"
+
+[rendering]
+
+environment/screen_space_reflection/half_size=true
+
+[shader_globals]
+
+rain_wetness={
+"type": "float",
+"value": 0.0
+}
+wind_vec={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
