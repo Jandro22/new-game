@@ -16,11 +16,11 @@ A singleplayer RTS/FPS: a huge war with the feel of an MMOFPS such as PlanetSide
 
 ### Persistent world
 
-The campaign starts in one `CampaignWorld`. The truck, player and depot share a coordinate system and the war clock. The depot sits at its supply-network position. The truck stages outside the west berm, where passengers dismount after it stops. West and east openings connect the depot to the surrounding terrain. Road travel and combat use the same scene. `scenes/test_range.tscn` is a standalone developer scene.
+The campaign starts in one `CampaignWorld`. The player, truck, three landing zones and 24 bases share a coordinate system and the war clock. Sites have layouts for landings, depots, urban blocks, hill forts and airfields. Their geometry streams in near the player. The depot truck stages outside the west berm, where passengers dismount after it stops. West and east openings connect the depot to the surrounding terrain. `scenes/test_range.tscn` is a standalone developer scene.
 
-The war assigns soldier IDs at enlistment. Garrisons and convoys hold references to those records. The live depot uses the same health, weapons and ammunition as the ledger and draws on base stocks as it uses supplies. The depot switches to aggregate combat outside the player's local range. Other strategic contacts currently use the road network and squad attrition model.
+The war assigns soldier IDs at enlistment. Garrisons and convoys hold references to those records. Blue, Red and Black launch attacks from supplied bases based on routes, transport availability, doctrine and intelligence. Each operation commits troops and a vehicle for travel, combat and return. Ground, river and coastal routes are available to assaults, and aircraft continue to supply friendly airfields. The player can approach an existing attack or defence at any site. Local combat uses the same rosters, health and ammunition as the strategic fight. Departing returns the battle to aggregate combat. Capture changes the supply network.
 
-F5 saves and F9 loads the campaign. The save contains the war, event queue, soldiers, convoy cargo and routes, player, truck, and active depot engagement. Scene presentation is rebuilt from that world state.
+F2 opens the campaign map. It shows owners, convoys, operations and base supplies, and can plan a new truck route from near a site. F5 saves and F9 loads the campaign. The save contains the event queue, operations, soldiers, convoy cargo and routes, player and truck. Scene presentation is rebuilt from that world state. The new schema uses `world-v2.save`, leaving the earlier depot-only save file in place.
 
 ### Battle scale and simulation
 
@@ -98,8 +98,7 @@ under a second.
 | Bases taken | 9 | 5 | 10 |
 | Could sustain to the middle, t/h | 187 | 155 | 205 |
 
-Red is slower to start but carries 83% of what Blue can, and no five losses found cut it off. Nobody attacks
-anybody yet: factions only take empty bases, and the front then stands still.
+In that logistics-only run, Red was slower to start but carried 83% of what Blue could. This audit predates attacks on held bases.
 
 ## Roads on the ground
 `road_shape.gd` turns each 2 km link into a real road when someone comes near. A search over position, heading and
@@ -110,10 +109,9 @@ threads around the truck.
 ## The truck
 `truck.gd`: 10 t, six driven wheels, each a spring and damper with a Pacejka tyre, a diesel torque curve, five gears,
 brakes and air drag. A driver follows the road, or you take the wheel. Twelve can ride and shoot from the back.
-F1 reaches it, or open `scenes/road_trip.tscn`.
+The truck is part of the campaign world. `scenes/road_trip.tscn` remains available for development.
 
-Not built yet: riding boats, ships and planes, other soldiers in the truck, ambushes, per-soldier records, attacks
-on held bases, sediment, base layouts at the end of the road.
+Riding boats, ships and planes, ambushes and sediment remain open.
 
 ## War depth (proposed, not decided)
 Strategy should come from conservation, geography, travel time and imperfect information rather than scripted

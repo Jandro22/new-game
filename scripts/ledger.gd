@@ -17,6 +17,7 @@ class Entry:
 	var nerve: Nerve = Nerve.new()
 	var bleeding: float = 0.0
 	var has_pose: bool = false
+	var pose_site: int = -1
 	var position: Vector3
 	var facing: float
 	var tactics: Dictionary = {}

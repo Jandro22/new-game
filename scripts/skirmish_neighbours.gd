@@ -14,7 +14,7 @@ func _init() -> void:
 		_grid = ClassDB.instantiate(&"BotNeighbourGrid") as RefCounted
 
 
-func begin_tick(bots: Array[Bot], player: Player) -> void:
+func begin_tick(bots: Array[Bot], player: Player, player_team: int) -> void:
 	if _grid == null:
 		return
 	var count: int = bots.size()
@@ -36,7 +36,7 @@ func begin_tick(bots: Array[Bot], player: Player) -> void:
 	positions[count] = player.position
 	_chests[count] = player.chest_marker.global_position
 	_heads[count] = player.head_marker.global_position
-	teams[count] = Skirmish.BLUE if player.is_alive() else -1
+	teams[count] = (player_team if player_team >= 0 else 2) if player.is_alive() else -1
 	_positions = positions
 	_grid.call(&"rebuild", positions, _chests, teams)
 	_active = true
@@ -67,7 +67,7 @@ func _target_part(slot: int, bots: Array[Bot], player: Player, head: bool) -> No
 
 
 func visible_enemy(
-	watcher: Soldier, bots: Array[Bot], player: Player, clear_line: Callable
+	watcher: Soldier, bots: Array[Bot], player: Player, clear_line: Callable, player_team: int
 ) -> Node3D:
 	var eye: Vector3 = watcher.position + Vector3.UP * Bot.STAND_EYE
 	if _active:
@@ -85,7 +85,7 @@ func visible_enemy(
 		var other: Soldier = bot.soldier
 		if other.team != watcher.team and other.is_fit() and not bot.nerve.surrendered:
 			candidates.append([other.part("Chest"), other.part("Head")])
-	if watcher.team != Skirmish.BLUE and player.is_alive():
+	if watcher.team != player_team and player.is_alive():
 		candidates.append([player.chest_marker, player.head_marker])
 	for points: Array in candidates:
 		var distance: float = eye.distance_to((points[0] as Node3D).global_position)
@@ -99,10 +99,12 @@ func visible_enemy(
 	return seen
 
 
-func heart(soldier: Soldier, bots: Array[Bot], player: Player, radius: float) -> float:
+func heart(
+	soldier: Soldier, bots: Array[Bot], player: Player, radius: float, player_team: int
+) -> float:
 	var lift: float = 0.0
 	if (
-		soldier.team == Skirmish.BLUE
+		soldier.team == player_team
 		and player.is_alive()
 		and player.position.distance_to(soldier.position) < radius
 	):

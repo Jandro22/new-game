@@ -4,19 +4,20 @@ extends RoadTrip
 
 const LOCAL_RANGE: float = 160.0
 const LEAVE_RANGE: float = 225.0
-const REMOTE_STEP: float = 60.0
-const STANDOFF: float = 78.0
+const SITE_RANGE: float = 700.0
 const EXIT_SPEED: float = 0.65
 const PARK_SETTLE: float = 0.35
-const SAVE_PATH: String = "user://world.save"
+const SAVE_PATH: String = "user://world-v2.save"
 
 var depot: CampaignDepot
 var depot_node: int
 var encounter: Battle
+var sites: CampaignSites
+var site_node: int = -1
+var _site_sign: Label3D
+var _map: CampaignMap
 var _depot_at: Vector2
 var _datum: float
-var _next_remote: float
-var _finished: bool = false
 var _parking: bool = false
 var _parked_for: float = 0.0
 var _dismounted: bool = false
@@ -33,13 +34,22 @@ func _build() -> void:
 	depot_node = _choose_depot()
 	target_override = depot_node
 	_depot_at = war.net.nodes[depot_node].at
-	_datum = continent.land.height(_depot_at)
+	sites = CampaignSites.new(continent, war.net)
+	_datum = sites.pads[depot_node].z
 	shared_war = true
 	war.attacks_enabled = true
+	war.use_intel = true
+	for faction: int in Theatre.FACTIONS:
+		Battle.plan_front(war, faction)
 	player.weapon.spares = 6
 	player.no_respawn = true
 	super()
-	_build_depot()
+	_show_site(depot_node)
+	_map = CampaignMap.new()
+	_map.war = war
+	_map.destination_requested.connect(_route_to)
+	add_child(_map)
+	war.captured.connect(_on_site_captured)
 
 
 func _choose_depot() -> int:
@@ -55,29 +65,57 @@ func _choose_depot() -> int:
 	return _pick_target()
 
 
-func _build_depot() -> void:
+func _show_site(node: int) -> void:
+	if node == site_node:
+		return
+	if depot != null:
+		depot.set_physics_process(false)
+		if projectiles.passed.is_connected(depot._on_passed):
+			projectiles.passed.disconnect(depot._on_passed)
+		remove_child(depot)
+		depot.queue_free()
+	site_node = node
 	depot = CampaignDepot.new(player, projectiles)
-	depot.name = "Depot"
-	depot.layout_path = Skirmish.DEPOT_LAYOUT
+	depot.name = "Site%d" % node
+	depot.layout_path = CampaignSites.LAYOUTS[war.net.types[node] + 1]
+	depot.site_offset = sites.centre(node, _depot_at, _datum)
 	depot.squad_size = 16
-	depot.rng_seed = 7
+	depot.rng_seed = 7 + node
 	depot.campaign_war = war
 	depot.battle_finished.connect(_finish_encounter)
 	add_child(depot)
+	_site_sign = Label3D.new()
+	_site_sign.position = depot.site_offset + Vector3(0, 6, 0)
+	_site_sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_site_sign.pixel_size = 0.09
+	_site_sign.font_size = 32
+	depot.add_child(_site_sign)
+	_update_site_sign()
+
+
+func _update_site_sign() -> void:
+	var faction: int = war.bases[site_node].faction
+	var holder: String = Theatre.NAMES[faction] if faction >= 0 else "Neutral"
+	_site_sign.text = "%s  |  %s" % [war.net.name_of(site_node).capitalize(), holder]
+	if encounter != null:
+		_site_sign.text += "  |  Under attack"
 
 
 func _set_land_origin(_stretch_index: int) -> void:
 	landscape.origin = _depot_at
 	landscape.position.y = -_datum
-	landscape.foundation = _depot_at
-	landscape.foundation_height = _datum - 0.1
+	landscape.site_pads = sites.pads
 	var last_leg: PackedVector3Array = landscape.roads.line(
 		passage.chain.slice(passage.chain.size() - 2), landscape.origin
 	)
 	var end: Vector3 = last_leg[-1]
-	if Vector2(end.x, end.z).length() > STANDOFF:
+	if (
+		passage.target == depot_node
+		and Vector2(end.x, end.z).length() > sites.pads[depot_node].w - 2.0
+	):
 		landscape.approach_start = _depot_at + Vector2(end.x, end.z)
 		landscape.approach_height = end.y
+		landscape.approach_end = Vector3(_depot_at.x, _datum - 0.1, _depot_at.y)
 
 
 func _draw_line(stretch: int) -> void:
@@ -92,15 +130,19 @@ func _draw_line(stretch: int) -> void:
 
 func _extend_approach(line: PackedVector3Array) -> void:
 	var end: Vector3 = line[-1]
-	var from: Vector2 = Vector2(end.x, end.z)
-	if from.length() <= STANDOFF:
+	var centre: Vector3 = sites.centre(passage.target, _depot_at, _datum)
+	var from: Vector2 = Vector2(end.x - centre.x, end.z - centre.z)
+	var standoff: float = sites.pads[passage.target].w - 2.0
+	if from.length() <= standoff:
 		return
-	var gate: Vector2 = from.normalized() * STANDOFF
+	var gate: Vector2 = from.normalized() * standoff
 	var steps: int = ceili(from.distance_to(gate) / RoadShape.SPACING)
 	for i: int in range(1, steps + 1):
 		var at: Vector2 = from.lerp(gate, float(i) / steps)
-		var height: float = lerpf(end.y, -0.1, from.distance_to(at) / (from.length() * 0.72))
-		line.append(Vector3(at.x, height, at.y))
+		var height: float = lerpf(
+			end.y, centre.y - 0.1, from.distance_to(at) / (from.length() * 0.72)
+		)
+		line.append(Vector3(centre.x + at.x, height, centre.z + at.y))
 	_ends[-1] = line.size() - 1
 
 
@@ -142,7 +184,7 @@ func _physics_process(delta: float) -> void:
 			_parking = false
 			_parked_for = 0.0
 			_steer_by_hand()
-		elif not _dismounted:
+		elif not _dismounted and (seat >= 0 or _parking):
 			_drive_to_staging(delta)
 		else:
 			truck.throttle = 0.0
@@ -210,66 +252,97 @@ func _try_dismount() -> bool:
 	return false
 
 
+func _sleep(seconds: float) -> void:
+	if encounter != null:
+		if _combat_in_flight():
+			hud.say("Wait until the shooting lets up before sleeping.", 4.0)
+			return
+		_release_encounter(true)
+	await super(seconds)
+
+
 func _update_encounter() -> void:
 	var at: Vector2 = Vector2(player.position.x, player.position.z)
-	if encounter == null and not _finished and at.length() < LOCAL_RANGE:
-		var defender: War.Base = war.bases[depot_node]
-		if defender.faction > 0 and defender.ledger != null and defender.ledger.fit_count() > 0:
-			_start_encounter()
-	if encounter == null:
+	var globe: Vector2 = _depot_at + at
+	if encounter != null:
+		var centre: Vector3 = depot.site_offset
+		var distance: float = at.distance_to(Vector2(centre.x, centre.z))
+		if encounter.phase != Battle.Phase.FIGHT:
+			_release_encounter(false)
+		else:
+			depot.campaign_draining = distance > LEAVE_RANGE
+			depot.mortars_enabled = not depot.campaign_draining
+			if distance <= LEAVE_RANGE or _combat_in_flight():
+				return
+			_release_encounter(true)
+	var node: int = sites.nearest(globe, SITE_RANGE)
+	if node < 0:
 		return
-	depot.campaign_draining = at.length() > LEAVE_RANGE
-	depot.mortars_enabled = not depot.campaign_draining
-	if (
-		depot._campaign_live
-		and at.length() > LEAVE_RANGE
-		and not projectiles._live.any(
+	_show_site(node)
+	var pad: Vector4 = sites.pads[node]
+	if globe.distance_to(Vector2(pad.x, pad.y)) <= LOCAL_RANGE:
+		for operation: Battle in war.operations.values():
+			if operation.node == node and operation.phase == Battle.Phase.FIGHT:
+				_focus_encounter(operation)
+				break
+	_update_site_sign()
+
+
+func _combat_in_flight() -> bool:
+	return (
+		not depot._incoming_shells.is_empty()
+		or projectiles._live.any(
 			func(bullet: ProjectileWorld.Projectile) -> bool: return bullet.side >= 0
 		)
-		and depot._incoming_shells.is_empty()
-	):
-		depot.focus_campaign(false)
-		_next_remote = war.now + REMOTE_STEP
-	elif not depot._campaign_live and at.length() < LOCAL_RANGE:
-		depot.focus_campaign(true)
-	if not depot._campaign_live and war.now >= _next_remote:
-		_next_remote = war.now + REMOTE_STEP
-		if war.resolve_contact(encounter.from_node, encounter.node):
-			_end_encounter()
+	)
 
 
-func _start_encounter() -> void:
-	encounter = Battle.new()
-	encounter.node = depot_node
-	encounter.from_node = 0
-	encounter.attacker = war.bases[0].faction
-	encounter.defender = war.bases[depot_node].faction
-	encounter.attacker_ledger = war.bases[0].ledger
-	encounter.defender_ledger = war.bases[depot_node].ledger
-	war.local_engagement = Vector2i(0, depot_node)
-	depot.battle = encounter
+func _focus_encounter(operation: Battle) -> void:
+	encounter = operation
+	war.local_engagement = Vector2i(operation.from_node, operation.node)
+	depot.battle = operation
+	depot.player_team = (
+		Skirmish.BLUE
+		if operation.attacker == 0
+		else (Skirmish.RED if operation.defender == 0 else -1)
+	)
+	depot.result = ""
+	depot._battle_committed = false
+	depot.campaign_draining = false
+	depot.mortars_enabled = true
+	depot.restore_encounter(operation.runtime)
+	depot.focus_campaign(true)
+	if operation.runtime.has("orders"):
+		var previous: SquadOrders = operation.runtime["orders"]
+		depot.orders.restore_progress(previous)
+	_update_site_sign()
 
 
 func _finish_encounter(attacker_won: bool, _summary: String) -> void:
-	if attacker_won:
-		war.capture(depot_node, encounter.attacker, encounter.from_node)
-	war.sync_troops_stock(encounter.from_node)
-	war.sync_troops_stock(depot_node)
-	_end_encounter.call_deferred()
-
-
-func _end_encounter() -> void:
 	if encounter == null:
 		return
+	encounter.finish(war, attacker_won)
+	_release_encounter.call_deferred(false)
+
+
+func _release_encounter(remember: bool) -> void:
+	if encounter == null:
+		return
+	if remember:
+		encounter.runtime = depot.encounter_state()
 	depot.focus_campaign(false)
-	encounter = null
 	depot.battle = null
-	_finished = true
+	depot.clear_shells()
+	encounter = null
 	war.local_engagement = Vector2i(-1, -1)
+	_update_site_sign()
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_F2:
+			_map.toggle()
+			return
 		if event.keycode == KEY_F5:
 			hud.say("World saved." if save_game() == OK else "Could not save world.", 3.0)
 			return
@@ -279,10 +352,34 @@ func _unhandled_input(event: InputEvent) -> void:
 	super(event)
 
 
+func _on_site_captured(_node: int, _faction: int) -> void:
+	_map.refresh()
+
+
+func _route_to(node: int) -> void:
+	var at: Vector2 = _depot_at + Vector2(truck.position.x, truck.position.z)
+	var source: int = sites.nearest(at, 220.0)
+	if source < 0:
+		hud.say("Bring the truck near a base to start a new route.", 4.0)
+		return
+	var planned: Passage = Passage.plan(war, continent, 0, source, node)
+	if planned == null or planned.chain.size() < 2:
+		hud.say("No open truck route from here to that site.", 4.0)
+		return
+	planned.progress = 0.0
+	passage = planned
+	_parking = false
+	_parked_for = 0.0
+	_dismounted = false
+	_draw_line(0)
+	hud.say("Route set for %s." % war.net.name_of(node), 4.0)
+
+
 func save_game(path_name: String = SAVE_PATH) -> Error:
 	if _asleep:
 		return ERR_BUSY
-	var live: bool = depot._campaign_live
+	if encounter != null:
+		encounter.runtime = depot.encounter_state()
 	for bot: Bot in depot.bots:
 		depot.remember_bot(bot)
 	var bullets: Array[Dictionary] = []
@@ -315,12 +412,11 @@ func save_game(path_name: String = SAVE_PATH) -> Error:
 			{
 				"war": war,
 				"depot": depot_node,
-				"contact": encounter != null,
-				"live": live,
-				"finished": _finished,
-				"remote": _next_remote,
+				"site": site_node,
+				"contact": encounter.id if encounter != null else -1,
 				"progress": passage.progress,
 				"owner": passage.start_owner,
+				"target": passage.target,
 				"chain": passage.chain,
 				"times": passage.times,
 				"seat": seat,
@@ -385,11 +481,14 @@ func load_game(path_name: String = SAVE_PATH) -> Error:
 	var restored: War = state["war"]
 	restored.net = war.net
 	war = restored
+	_map.war = war
+	war.captured.connect(_on_site_captured)
 	depot.campaign_war = war
 	passage.war = war
 	passage.chain = state["chain"]
 	passage.times = state["times"]
 	passage.start_owner = state["owner"]
+	passage.target = state["target"]
 	passage.progress = state["progress"]
 	_draw_line(int(passage.place().x))
 	truck.transform = state["truck"]
@@ -422,12 +521,10 @@ func load_game(path_name: String = SAVE_PATH) -> Error:
 	depot.battle = null
 	depot.result = ""
 	depot._battle_committed = false
-	_finished = state["finished"]
-	_next_remote = state["remote"]
-	if state["contact"]:
-		_start_encounter()
-		if state["live"]:
-			depot.focus_campaign(true)
+	_show_site(state["site"])
+	var operation: Battle = war.operations.get(state["contact"])
+	if operation != null:
+		_focus_encounter(operation)
 	depot.orders = state["orders"]
 	depot.rng = state["rng"]
 	depot.elapsed_time = state["elapsed"]

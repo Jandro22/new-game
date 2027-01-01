@@ -23,6 +23,15 @@ var errors: Array[String] = []
 var routes: Dictionary[String, Array] = {}
 
 
+func translate(offset: Vector3) -> void:
+	for i: int in spawns.size():
+		spawns[i] += offset
+	for placement: Placement in placements:
+		placement.at += offset
+	for objective: Objective in objectives:
+		objective.at += offset
+
+
 class Placement:
 	extends RefCounted
 	var module: String

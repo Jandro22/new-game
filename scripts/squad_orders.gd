@@ -31,10 +31,25 @@ class FireTeam:
 	var contacts: Array[Dictionary] = []
 
 
+var route_offset: Vector3
 var teams: Array[FireTeam] = []
 var _member_team: Dictionary[int, FireTeam] = {}
 var _member_slot: Dictionary[int, int] = {}
 var _now: float = 0.0
+
+
+func restore_progress(previous: SquadOrders) -> void:
+	_now = previous._now
+	for team: FireTeam in teams:
+		var old: FireTeam = previous.team_of(team.leader_id)
+		if old != null and old.member_ids == team.member_ids:
+			team.role = old.role
+			team.objective = old.objective
+			team.waypoints = old.waypoints.duplicate()
+			team.wp_index = old.wp_index
+			team.bound_phase = old.bound_phase
+			team.bound_timer = old.bound_timer
+			team.contacts = old.contacts.duplicate(true)
 
 
 ## Forms fire teams of 4 for `faction`, assigning distinct route lanes from `layout_routes`.
@@ -213,7 +228,7 @@ func _collect_lanes(
 			var turns: Array = lane as Array
 			var pts: Array[Vector3] = []
 			for i: int in range(0, turns.size() - 1, 2):
-				pts.append(Vector3(float(turns[i]), 0.0, float(turns[i + 1])))
+				pts.append(route_offset + Vector3(float(turns[i]), 0.0, float(turns[i + 1])))
 			if not pts.is_empty():
 				found.append({"objective": obj_name, "points": pts})
 	if found.is_empty():

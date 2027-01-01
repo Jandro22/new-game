@@ -4,6 +4,8 @@ extends RefCounted
 ## Both sides draw ammunition and mortar bombs from their own base SUPPLIES stock;
 ## unused stock is returned when the battle finishes.
 
+enum Phase { APPROACH, FIGHT, RETURN }
+
 var node: int = -1
 var from_node: int = -1
 var attacker: int = 0
@@ -15,6 +17,12 @@ var defender_ammo_mags: int = 24
 var attacker_mortar_bombs: int = 4
 var defender_mortar_bombs: int = 4
 var convoy_coming: bool = false
+var id: int = -1
+var phase: Phase = Phase.APPROACH
+var vehicle: War.Vehicle
+var trip: SupplyNet.Trip
+var arrives: float
+var runtime: Dictionary = {}
 
 
 static func from_war(war: War, from_node: int, target_node: int) -> Battle:
@@ -65,53 +73,215 @@ static func apply_to_war(
 	war.sync_troops_stock(battle.node)
 
 
-static func advance_approach(war: War, source: int, trip: SupplyNet.Trip) -> void:
-	var pair: Vector2i = Vector2i(source, trip.to)
-	if not war.approaches.has(pair):
-		war.approaches[pair] = war.now + trip.seconds()
-		return
-	if war.now >= war.approaches[pair] and resolve_contact(war, source, trip.to):
-		war.approaches.erase(pair)
-
-
 static func resolve_contact(war: War, node: int, enemy_node: int) -> bool:
 	var base: War.Base = war.bases[node]
 	var enemy: War.Base = war.bases[enemy_node]
 	if base.ledger == null or enemy.ledger == null or base.faction == enemy.faction:
 		return true
-	var faction: int = base.faction
-	var fa: Faction.Profile = Faction.profile(faction as Faction.Id)
-	var fb: Faction.Profile = Faction.profile(enemy.faction as Faction.Id)
-	var frontage: int = 8 if war.net.types[enemy_node] == Theatre.Type.FORT else 14
+	var outcome: Vector2i = _attrition(war, base.ledger, enemy.ledger, node, enemy_node)
+	if outcome.y > outcome.x:
+		war.capture(enemy_node, base.faction, node)
+	elif outcome.x:
+		base.ledger.recover_morale(2.0)
+	war.sync_troops_stock(node)
+	war.sync_troops_stock(enemy_node)
+	return outcome != Vector2i.ZERO
+
+
+static func _config(attacker: int, defender: int, site_type: int) -> Attrition.Config:
+	var fa: Faction.Profile = Faction.profile(attacker as Faction.Id)
+	var fb: Faction.Profile = Faction.profile(defender as Faction.Id)
+	var frontage: int = 8 if site_type == Theatre.Type.FORT else 14
 	var cfg: Attrition.Config = Attrition.Config.new()
 	cfg.frontage_a = frontage
 	cfg.frontage_b = frontage
 	cfg.exposure_a = 0.42
-	cfg.exposure_b = 0.26 if war.net.types[enemy_node] == Theatre.Type.FORT else 0.36
+	cfg.exposure_b = 0.26 if site_type == Theatre.Type.FORT else 0.36
 	cfg.break_loss_a = fa.break_loss_pct
 	cfg.break_loss_b = fb.break_loss_pct
 	cfg.fire_discipline_a = fa.fire_discipline
 	cfg.fire_discipline_b = fb.fire_discipline
-	var step: Attrition.StepResult = Attrition.step_hour(base.ledger, enemy.ledger, cfg, war._rng)
-	base.ledger.step_casualties(2.0, war._rng)
-	enemy.ledger.step_casualties(2.0, war._rng)
-	if base.stock[War.Good.SUPPLIES] > 1.0:
-		var given: int = base.ledger.resupply_mags(int(minf(base.stock[War.Good.SUPPLIES], 20.0)))
-		base.stock[War.Good.SUPPLIES] = maxf(
-			base.stock[War.Good.SUPPLIES] - float(given) * 0.05, 0.0
+	return cfg
+
+
+static func _attrition(war: War, a: Ledger, b: Ledger, source: int, target: int) -> Vector2i:
+	var base: War.Base = war.bases[source]
+	var enemy: War.Base = war.bases[target]
+	var cfg: Attrition.Config = _config(base.faction, enemy.faction, war.net.types[target])
+	if a.fit_count() == 0 or b.fit_count() == 0:
+		return Vector2i(int(a.fit_count() == 0), int(b.fit_count() == 0))
+	if base.stock[War.Good.SUPPLIES] <= 0.05:
+		cfg.fire_discipline_a *= 0.7
+		cfg.break_loss_a *= 0.75
+	if enemy.stock[War.Good.SUPPLIES] <= 0.05:
+		cfg.fire_discipline_b *= 0.7
+		cfg.break_loss_b *= 0.75
+	for side: int in 2:
+		var stock: War.Base = base if side == 0 else enemy
+		var roster: Ledger = a if side == 0 else b
+		var given: int = roster.resupply_mags(
+			int(minf(stock.stock[War.Good.SUPPLIES] / 0.05, 20.0))
 		)
-	if enemy.stock[War.Good.SUPPLIES] > 1.0:
-		var def_given: int = enemy.ledger.resupply_mags(
-			int(minf(enemy.stock[War.Good.SUPPLIES], 20.0))
-		)
-		enemy.stock[War.Good.SUPPLIES] = maxf(
-			enemy.stock[War.Good.SUPPLIES] - float(def_given) * 0.05, 0.0
-		)
+		stock.stock[War.Good.SUPPLIES] = maxf(stock.stock[War.Good.SUPPLIES] - given * 0.05, 0.0)
+	var step: Attrition.StepResult = Attrition.step_hour(a, b, cfg, war._rng)
+	a.step_casualties(1.0, war._rng)
+	b.step_casualties(1.0, war._rng)
 	war.battles += 1
-	if step.broken_b and not step.broken_a:
-		war.capture(enemy_node, faction, node)
-	elif step.broken_a:
-		base.ledger.recover_morale(2.0)
-	war.sync_troops_stock(node)
-	war.sync_troops_stock(enemy_node)
-	return step.broken_a or step.broken_b
+	return Vector2i(int(step.broken_a), int(step.broken_b))
+
+
+## Launch at most one assault per faction review. A real transport and roster remain committed.
+static func plan_front(war: War, faction: int) -> void:
+	var reserved: Dictionary[int, bool] = {}
+	for operation: Battle in war.operations.values():
+		reserved[operation.from_node] = true
+		if operation.phase != Phase.RETURN:
+			reserved[operation.node] = true
+	var best: SupplyNet.Trip
+	var carrier: War.Vehicle
+	var best_score: float = INF
+	var doctrine: Faction.Profile = Faction.profile(faction as Faction.Id)
+	var available: Dictionary[Vector2i, War.Vehicle] = {}
+	for transport: War.Vehicle in war.vehicles:
+		if transport.faction == faction and transport.state == War.State.IDLE:
+			available[Vector2i(transport.at, transport.mode)] = transport
+	for source: int in war.bases.size():
+		var base: War.Base = war.bases[source]
+		if base.faction != faction or reserved.has(source) or base.ledger == null:
+			continue
+		var fit: int = base.ledger.fit_count()
+		if fit < 12 or base.stock[War.Good.SUPPLIES] < 1.0:
+			continue
+		for mode: int in [Journey.Ride.TRUCK, Journey.Ride.BOAT, Journey.Ride.SHIP]:
+			var transport: War.Vehicle = available.get(Vector2i(source, mode))
+			if transport == null:
+				continue
+			for route: SupplyNet.Trip in war.net.trips[mode][source]:
+				var target: int = route.to
+				var enemy: War.Base = war.bases[target]
+				if (
+					reserved.has(target)
+					or not war._is_enemy(target, faction)
+					or enemy.ledger == null
+				):
+					continue
+				if war.mutations.is_edge_closed(source, target):
+					continue
+				var strength: int = enemy.ledger.fit_count()
+				if war.use_intel:
+					war.intel[faction].observe(
+						target, enemy.faction, strength, war.now, doctrine.recon_skill, war._rng
+					)
+					var report: Intel.Report = war.intel[faction].get_report(target, war.now)
+					if report != null:
+						strength = report.estimated_strength
+				var fuel: float = 2.0 * War._fuel([route], mode)
+				if fuel > base.stock[War.Good.FUEL]:
+					continue
+				var score: float = (route.seconds() + War.HOUR) * (1.0 + float(strength) / fit)
+				if score < best_score:
+					best_score = score
+					best = route
+					carrier = transport
+	if best != null:
+		launch(war, best, carrier)
+
+
+static func launch(war: War, route: SupplyNet.Trip, carrier: War.Vehicle) -> Battle:
+	var base: War.Base = war.bases[route.from]
+	var enemy: War.Base = war.bases[route.to]
+	var operation: Battle = Battle.new()
+	operation.id = war.next_operation
+	war.next_operation += 1
+	operation.from_node = route.from
+	operation.node = route.to
+	operation.attacker = base.faction
+	operation.defender = enemy.faction
+	operation.attacker_ledger = Ledger.new()
+	operation.defender_ledger = enemy.ledger
+	base.ledger.transfer_fit_to(operation.attacker_ledger, mini(48, base.ledger.fit_count() >> 1))
+	operation.vehicle = carrier
+	operation.trip = route
+	operation.arrives = war.now + route.seconds()
+	carrier.state = War.State.ASSAULT
+	carrier.source = route.from
+	carrier.target = route.to
+	carrier.left = war.now
+	carrier.route = [route]
+	carrier.roster = operation.attacker_ledger
+	var fuel: float = 2.0 * War._fuel([route], carrier.mode)
+	base.stock[War.Good.FUEL] = maxf(0.0, base.stock[War.Good.FUEL] - fuel)
+	war.burnt[carrier.faction] += fuel
+	war.sync_troops_stock(route.from)
+	war.operations[operation.id] = operation
+	war._schedule(operation.arrives, War.Event.FRONT, operation.id)
+	return operation
+
+
+static func step_operation(war: War, id: int) -> void:
+	var operation: Battle = war.operations.get(id)
+	if operation == null:
+		return
+	if operation.phase == Phase.RETURN:
+		if war.now >= operation.arrives:
+			operation._complete_return(war)
+		return
+	if (
+		war.bases[operation.from_node].faction != operation.attacker
+		or war.bases[operation.node].faction != operation.defender
+		or war.mutations.is_edge_closed(operation.from_node, operation.node)
+	):
+		operation.finish(war, false)
+		return
+	if operation.phase == Phase.APPROACH:
+		operation.phase = Phase.FIGHT
+		operation.vehicle.at = operation.node
+		operation.vehicle.route.clear()
+	elif war.local_engagement.y != operation.node:
+		var result: Vector2i = _attrition(
+			war,
+			operation.attacker_ledger,
+			operation.defender_ledger,
+			operation.from_node,
+			operation.node
+		)
+		war.sync_troops_stock(operation.node)
+		if result != Vector2i.ZERO:
+			operation.finish(war, result.y > result.x)
+			return
+	war._schedule(war.now + War.HOUR, War.Event.FRONT, id)
+
+
+func finish(war: War, attacker_won: bool) -> void:
+	if phase == Phase.RETURN:
+		return
+	if attacker_won and war.bases[node].faction == defender:
+		war.capture(node, attacker)
+		war.bases[node].ledger.entries.append_array(attacker_ledger.entries)
+		attacker_ledger.entries.clear()
+		war.sync_troops_stock(node)
+	elif not attacker_won:
+		for entry: Ledger.Entry in attacker_ledger.entries:
+			if entry.is_alive() and entry.nerve.surrendered:
+				entry.health_state = Ledger.HealthState.CAPTURED
+	phase = Phase.RETURN
+	vehicle.left = war.now
+	vehicle.route = [trip.back(trip.seconds())]
+	arrives = war.now + trip.seconds()
+	if war.local_engagement.y == node:
+		war.local_engagement = Vector2i(-1, -1)
+	war._schedule(arrives, War.Event.FRONT, id)
+
+
+func _complete_return(war: War) -> void:
+	var base: War.Base = war.bases[from_node]
+	if base.faction == attacker:
+		base.ledger.entries.append_array(attacker_ledger.entries)
+		attacker_ledger.entries.clear()
+		vehicle.at = from_node
+		vehicle.target = -1
+		war._rest(vehicle)
+		war.sync_troops_stock(from_node)
+	else:
+		war._lose(vehicle)
+	war.operations.erase(id)

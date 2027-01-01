@@ -27,6 +27,7 @@ func remember_bot(bot: Bot) -> void:
 	entry.position = bot.soldier.position
 	entry.facing = bot.soldier.rotation.y
 	entry.has_pose = true
+	entry.pose_site = battle.node
 	entry.tactics = {
 		"state": bot.state,
 		"_path": bot._path,
@@ -43,3 +44,44 @@ func remember_bot(bot: Bot) -> void:
 		"_fired": bot._fired,
 		"_peeks": bot._peeks,
 	}
+
+
+func encounter_state() -> Dictionary:
+	return {
+		"rng": rng,
+		"orders": orders,
+		"elapsed": elapsed_time,
+		"owners": objective_owner.duplicate(),
+		"progress": objective_progress.duplicate(),
+		"withdrawn": _withdrawn.duplicate(),
+		"cooldowns": _mortar_cooldown.duplicate(),
+		"claims": cover._claims.duplicate(),
+	}
+
+
+func restore_encounter(state: Dictionary) -> void:
+	if state.is_empty():
+		elapsed_time = 0.0
+		_withdrawn = [0.0, 0.0]
+		_mortar_cooldown = [14.0, 14.0]
+		cover._claims.clear()
+		objective_owner.fill(defender_team)
+		objective_progress.fill(0.0)
+	else:
+		rng = state["rng"]
+		elapsed_time = state["elapsed"]
+		objective_owner.assign(state["owners"])
+		objective_progress.assign(state["progress"])
+		_withdrawn.assign(state["withdrawn"])
+		_mortar_cooldown.assign(state["cooldowns"])
+		cover._claims.assign(state["claims"])
+	for i: int in objective_owner.size():
+		_update_objective_marker(i)
+
+
+func clear_shells() -> void:
+	for shell: Dictionary in _incoming_shells:
+		var mesh: Node = shell.get("mesh")
+		if is_instance_valid(mesh):
+			mesh.queue_free()
+	_incoming_shells.clear()

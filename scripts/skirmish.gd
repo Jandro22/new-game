@@ -31,7 +31,6 @@ const HEARTENING_RANGE: float = 12.0
 const MORTAR_RANGE: float = 420.0
 const MORTAR_CEP: float = 10.0
 const MORTAR_BOMBS: int = 4
-## The physics layer of walls, crates and the player.
 const WALL_LAYER: int = 1
 var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 ## Set before adding to the tree to repeat a fight; 0 picks a new one each time.
@@ -46,15 +45,10 @@ var objective_owner: Array[int] = []
 var objective_progress: Array[float] = []
 var defender_team: int = -1
 var orders: SquadOrders = SquadOrders.new()
-## How many cover points the layout offered, before unreachable ones were dropped.
 var cover_offered: int = 0
-## True once navigation is up and the cover points have been checked.
 var cover_checked: bool = false
-## Magazines left at each side's spawn.
 var store: Array[int] = [STORE, STORE]
-## What ended the fight, or empty while it goes on.
 var result: String = ""
-## Stage 4 empirical metrics measured directly from the live firefight.
 var shots_fired: Array[int] = [0, 0]
 var casualties_count: Array[int] = [0, 0]
 var rifle_casualties: Array[int] = [0, 0]
@@ -65,15 +59,14 @@ var pinned_time: Array[float] = [0.0, 0.0]
 var active_time: Array[float] = [0.0, 0.0]
 var quiet_time: float = 0.0
 var elapsed_time: float = 0.0
-## Configurable squad size per side so larger fights can run low on ammunition.
 var squad_size: int = SQUAD_SIZE
 
-## Set false only when a caller explicitly wants a rifle-only skirmish.
 var mortars_enabled: bool = true
 var mortar_bombs: Array[int] = [MORTAR_BOMBS, MORTAR_BOMBS]
-## Optional Battle and continent terrain context so the depot sits in the real world mesh.
 var battle: Battle = null
 var campaign_war: War
+var site_offset: Vector3
+var player_team: int = BLUE
 var campaign_draining: bool = false
 var _incoming_shells: Array[Dictionary] = []
 var _last_hit_by_mortar: Dictionary[int, bool] = {}
@@ -120,6 +113,7 @@ func _build() -> void:
 	var layout: Layout = Layout.load_file(layout_path, kit)
 	for problem: String in layout.errors:
 		push_error("%s %s" % [layout_path, problem])
+	layout.translate(site_offset)
 	_spawns = layout.spawns
 	defender_team = layout.defender
 	objectives = layout.objectives
@@ -129,7 +123,7 @@ func _build() -> void:
 	for _obj: Layout.Objective in objectives:
 		objective_owner.append(defender_team if defender_team >= 0 else RED)
 		objective_progress.append(0.0)
-	_build_ground(layout.ground)
+	_build_ground(layout.ground, site_offset)
 	_build_layout(layout, kit, cover)
 	cover_offered = cover.points.size()
 	_bake()
@@ -156,7 +150,7 @@ func _physics_process(delta: float) -> void:
 	if not cover_checked and _navigation_ready():
 		cover_checked = true
 		cover.prune(reachable)
-	_neighbours.begin_tick(bots, player)
+	_neighbours.begin_tick(bots, player, player_team)
 	_shots_this_tick = 0
 	for bot: Bot in bots:
 		if not campaign_draining:
@@ -302,7 +296,7 @@ func clear_line(from: Vector3, to: Vector3) -> bool:
 
 ## The nearest enemy the soldier can see from standing height: a body part or the player.
 func visible_enemy(watcher: Soldier) -> Node3D:
-	return _neighbours.visible_enemy(watcher, bots, player, clear_line)
+	return _neighbours.visible_enemy(watcher, bots, player, clear_line, player_team)
 
 
 func friend_in_the_way(shooter: Soldier, from: Vector3, to: Vector3) -> bool:
@@ -313,20 +307,20 @@ func friend_in_the_way(shooter: Soldier, from: Vector3, to: Vector3) -> bool:
 		return false
 	var hit: Object = result["collider"]
 	if hit == player:
-		return shooter.team == BLUE
+		return shooter.team == player_team
 	var part: SoldierPart = hit as SoldierPart
 	return part != null and (part.get_parent() as Soldier).team == shooter.team
 
 
 ## The nerve a soldier borrows from a steady fighter or the player close by.
 func heart(soldier: Soldier) -> float:
-	return _neighbours.heart(soldier, bots, player, HEARTENING_RANGE)
+	return _neighbours.heart(soldier, bots, player, HEARTENING_RANGE, player_team)
 
 
 ## Rounds passing close frighten the other side.
 func _on_passed(from: Vector3, to: Vector3, energy: float, shooter: RID, side: int) -> void:
-	var team: int = BLUE if side == -1 and shooter == player.get_rid() else side
-	if team != BLUE and player.is_alive():
+	var team: int = player_team if side == -1 and shooter == player.get_rid() else side
+	if team != player_team and player.is_alive():
 		var p_head: Vector3 = player.head_marker.global_position
 		var p_closest: Vector3 = Geometry3D.get_closest_point_to_segment(p_head, from, to)
 		if not p_closest.is_equal_approx(from):
@@ -634,6 +628,7 @@ func _form_squads() -> void:
 	_att_wave_queue.clear()
 	_def_wave_queue.clear()
 	orders = SquadOrders.new()
+	orders.route_offset = site_offset
 	var blue_ids: Array[int] = []
 	var red_ids: Array[int] = []
 	var att_entries: Array[Ledger.Entry] = []
@@ -667,7 +662,7 @@ func _form_squads() -> void:
 		for team: int in [BLUE, RED]:
 			var ledger: Ledger = battle.attacker_ledger if team == BLUE else battle.defender_ledger
 			for entry: Ledger.Entry in ledger.entries:
-				if entry.health_state == Ledger.HealthState.DOWN and entry.has_pose:
+				if entry.health_state == Ledger.HealthState.DOWN and entry.pose_site == battle.node:
 					_spawn(team, 0)
 					_apply_entry(bots[-1], entry)
 					bots[-1].counted = true
@@ -682,7 +677,7 @@ func _apply_entry(bot: Bot, entry: Ledger.Entry) -> void:
 		bot.nerve = entry.nerve
 		bot.nerve.temper = entry.temper
 		bot.weapon = entry.weapon
-		if entry.has_pose:
+		if entry.has_pose and entry.pose_site == battle.node:
 			bot.soldier.position = entry.position
 			bot.soldier.rotation.y = entry.facing
 			for key: String in entry.tactics:
@@ -747,7 +742,7 @@ func order_goal_for(soldier: Soldier) -> Vector3:
 
 ## How many of a side can still fight, the player included.
 func _fit(team: int) -> int:
-	var count: int = int(team == BLUE and player.is_alive())
+	var count: int = int(team == player_team and player.is_alive())
 	for bot: Bot in bots:
 		count += int(
 			bot.soldier.team == team and bot.soldier.is_fit() and not bot.nerve.surrendered
@@ -785,19 +780,19 @@ func _draw(team: int, wanted: int, mortar: bool = false) -> int:
 ## The player tops up at the store, and takes magazines off the fallen by walking over them.
 func _supply_player() -> void:
 	var weapon: Weapon = player.weapon
-	if not player.is_alive() or weapon.spares < 0 or weapon.spares >= MAGAZINES:
+	if player_team < 0 or not player.is_alive() or weapon.spares < 0 or weapon.spares >= MAGAZINES:
 		return
 	for bot: Bot in bots:
 		if (
 			not bot.soldier.is_fit()
-			and bot.soldier.team == BLUE
+			and bot.soldier.team == player_team
 			and player.position.distance_to(bot.soldier.position) < LOOT_RANGE
 		):
 			var taken: int = mini(bot.weapon.spares, MAGAZINES - weapon.spares)
 			bot.weapon.spares -= taken
 			weapon.spares += taken
-	if player.position.distance_to(_spawns[BLUE]) < STORE_RANGE:
-		weapon.spares += _draw(BLUE, MAGAZINES - weapon.spares)
+	if player.position.distance_to(_spawns[player_team]) < STORE_RANGE:
+		weapon.spares += _draw(player_team, MAGAZINES - weapon.spares)
 
 
 ## True when fit enemies occupy at least two different sides around the soldier (within 22 m).
@@ -815,7 +810,7 @@ func _beaten(team: int, delta: float) -> bool:
 			fit += 1
 			broken += int(bot.nerve.broken)
 			dry += int(bot.weapon.is_dry())
-	if team == BLUE and player.is_alive():
+	if team == player_team and player.is_alive():
 		fit += 1
 		dry += int(player.weapon.is_dry())
 	_withdrawn[team] = _withdrawn[team] + delta if fit > 0 and broken == fit else 0.0
@@ -836,10 +831,19 @@ func _step_objectives(delta: float) -> void:
 			break
 		var pos: Vector3 = objectives[i].at
 		var att_count: int = int(
-			attacker == BLUE and player.is_alive() and player.position.distance_to(pos) < 16.0
+			(
+				attacker == player_team
+				and player.is_alive()
+				and player.position.distance_to(pos) < 16.0
+			)
 		)
 		var def_count: int = int(
-			attacker != BLUE and player.is_alive() and player.position.distance_to(pos) < 16.0
+			(
+				attacker != player_team
+				and player_team >= 0
+				and player.is_alive()
+				and player.position.distance_to(pos) < 16.0
+			)
 		)
 		for bot: Bot in bots:
 			if (

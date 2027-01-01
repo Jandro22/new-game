@@ -9,8 +9,8 @@ signal captured(node: int, faction: int)
 signal vehicle_lost(vehicle: Vehicle)
 
 enum Good { TROOPS, SUPPLIES, FUEL, MATERIEL }
-enum State { IDLE, MOVING, WAITING, HANDLING, ABOARD, LOST }
-enum Event { REVIEW, ARRIVED, HANDLED, LOST }
+enum State { IDLE, MOVING, WAITING, HANDLING, ABOARD, LOST, ASSAULT }
+enum Event { REVIEW, ARRIVED, HANDLED, LOST, FRONT }
 
 const HOUR: float = 3600.0
 const DAY: float = 86400.0
@@ -116,7 +116,8 @@ class Vehicle:
 var soldiers: Dictionary[int, Ledger.Entry] = {}
 var next_soldier_id: int = 1
 var local_engagement: Vector2i = Vector2i(-1, -1)
-var approaches: Dictionary[Vector2i, float] = {}
+var operations: Dictionary[int, Battle] = {}
+var next_operation: int = 1
 var net: SupplyNet
 var now: float = 0.0
 var bases: Array[Base] = []
@@ -200,6 +201,9 @@ func advance(until: float) -> void:
 			_review(event[1])
 			_schedule(now + REVIEW_EVERY, Event.REVIEW, event[1])
 			continue
+		if event[0] == Event.FRONT:
+			Battle.step_operation(self, event[1])
+			continue
 		var vehicle: Vehicle = vehicles[event[1]]
 		if vehicle.plan != event[2] or vehicle.state == State.LOST:
 			continue
@@ -273,7 +277,7 @@ func capture(node: int, faction: int, from_node: int = -1, expedition_troops: in
 	for vehicle: Vehicle in vehicles:
 		if vehicle.faction == faction or vehicle.state == State.LOST:
 			continue
-		if vehicle.at == node and vehicle.state not in [State.MOVING, State.ABOARD]:
+		if vehicle.at == node and vehicle.state not in [State.MOVING, State.ABOARD, State.ASSAULT]:
 			_lose(vehicle)
 	for vehicle: Vehicle in vehicles:
 		if vehicle.state == State.MOVING and not _may_go_on(vehicle):
@@ -283,7 +287,7 @@ func capture(node: int, faction: int, from_node: int = -1, expedition_troops: in
 
 ## Where a vehicle is right now.
 func where(vehicle: Vehicle) -> Vector2:
-	if vehicle.state != State.MOVING:
+	if vehicle.state not in [State.MOVING, State.ASSAULT] or vehicle.route.is_empty():
 		return net.nodes[vehicle.at].at
 	var since: float = now - vehicle.left
 	for trip: SupplyNet.Trip in vehicle.route:
@@ -503,38 +507,7 @@ func _review(faction: int) -> void:
 	if expanding:
 		_expand(faction)
 	if attacks_enabled:
-		_resolve_attacks(faction)
-
-
-## Stage 5-9: Connects persistent ledgers, macro attrition, faction doctrine, and intel directly
-## into the strategic war loop.
-func _resolve_attacks(faction: int) -> void:
-	var fa: Faction.Profile = Faction.profile(faction as Faction.Id)
-	for node: int in bases.size():
-		var base: Base = bases[node]
-		if base.faction != faction or base.ledger == null or base.ledger.fit_count() < 6:
-			continue
-		for trip: SupplyNet.Trip in net.trips[Journey.Ride.TRUCK][node]:
-			var enemy_node: int = trip.to
-			if (
-				node in [local_engagement.x, local_engagement.y]
-				or enemy_node in [local_engagement.x, local_engagement.y]
-			):
-				continue
-			if not _is_enemy(enemy_node, faction) or mutations.is_edge_closed(node, enemy_node):
-				continue
-			var enemy: Base = bases[enemy_node]
-			if enemy.ledger == null:
-				continue
-			if use_intel:
-				intel[faction].observe(
-					enemy_node, enemy.faction, enemy.ledger.fit_count(), now, fa.recon_skill, _rng
-				)
-				var report: Intel.Report = intel[faction].get_report(enemy_node, now)
-				if report != null and report.estimated_strength > base.ledger.fit_count() * 2:
-					continue
-			Battle.advance_approach(self, node, trip)
-			break
+		Battle.plan_front(self, faction)
 
 
 ## Advances an encounter against the same garrisons the local fight uses.
@@ -980,7 +953,7 @@ func _take_aboard(craft: Vehicle, source: int) -> void:
 
 
 func _schedule(time: float, kind: Event, subject: int) -> void:
-	var plan: int = vehicles[subject].plan if kind != Event.REVIEW else 0
+	var plan: int = vehicles[subject].plan if kind not in [Event.REVIEW, Event.FRONT] else 0
 	_events.push(time, _details.size())
 	_details.append([kind, subject, plan])
 

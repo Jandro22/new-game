@@ -2,12 +2,13 @@ class_name WorldSave
 extends RefCounted
 ## Variant data only. Script types are chosen from an explicit schema, never from the file.
 
-const VERSION: int = 1
+const VERSION: int = 2
 
 var _types: Dictionary = {
 	"war": War,
 	"base": War.Base,
 	"vehicle": War.Vehicle,
+	"battle": Battle,
 	"trip": SupplyNet.Trip,
 	"ledger": Ledger,
 	"soldier": Ledger.Entry,

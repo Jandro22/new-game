@@ -18,12 +18,16 @@ func test_depot_and_truck_share_player_clock_and_roster() -> void:
 	assert_object(world.depot.player).is_same(player)
 	assert_object(world.depot.projectiles).is_same(world.projectiles)
 	assert_vector(world.landscape.origin).is_equal(war.net.nodes[world.depot_node].at)
+	assert_int(world.sites.pads.size()).is_equal(Theatre.BASES + Theatre.FACTIONS)
 	world._take_seat(0)
 	assert_object(player.seat).is_same(truck.seats()[0])
 	world.seat = -1
 	player.stand_up(Vector3(0, 1, 20))
 	world._update_encounter()
-	assert_object(world.encounter).is_not_null()
+	assert_object(world.encounter).is_null()
+	var operation: Battle = _launch_test_attack(world, world.depot_node)
+	world._update_encounter()
+	assert_object(world.encounter).is_same(operation)
 	var first: Bot = world.depot.bots[0]
 	var entry: Ledger.Entry = war.soldiers[first.soldier.soldier_id()]
 	assert_object(first.soldier.record).is_same(entry)
@@ -36,12 +40,12 @@ func test_depot_and_truck_share_player_clock_and_roster() -> void:
 	player.position = Vector3(0, 1, 400)
 	world._update_encounter()
 	assert_bool(world.depot._campaign_live).is_false()
-	assert_object(world.encounter).is_not_null()
+	assert_object(world.encounter).is_null()
+	assert_object(war.operations[operation.id]).is_same(operation)
 	assert_object(war.soldiers[entry.id]).is_same(entry)
 	var battles: int = war.battles
-	world._next_remote = war.now
-	world._update_encounter()
-	assert_int(war.battles).is_equal(battles + 1)
+	war.advance(war.now + War.HOUR)
+	assert_int(war.battles).is_greater(battles)
 	assert_object(world.player).is_same(player)
 	assert_object(world.truck).is_same(truck)
 
@@ -50,8 +54,18 @@ func test_save_load_restores_world_and_shared_soldier_references() -> void:
 	var world: CampaignWorld = auto_free(CampaignWorld.new())
 	add_child(world)
 	world.seat = -1
-	world.player.stand_up(Vector3(3, 1, 20))
+	var other_node: int = -1
+	for node: int in range(Theatre.FACTIONS, world.war.bases.size()):
+		if node != world.depot_node and world.war.net.types[node] == Theatre.Type.FORT:
+			other_node = node
+			break
+	var operation: Battle = _launch_test_attack(world, other_node)
+	var centre: Vector3 = world.sites.centre(other_node, world.landscape.origin, world._datum)
+	var foot: Vector3 = centre + Vector3(3, 1, 20)
+	world.player.stand_up(foot)
 	world._update_encounter()
+	assert_int(world.site_node).is_equal(other_node)
+	assert_object(world.encounter).is_same(operation)
 	var entry: Ledger.Entry = world.depot.bots[0].soldier.record
 	var id: int = entry.id
 	entry.weapon.ammo = 11
@@ -65,7 +79,7 @@ func test_save_load_restores_world_and_shared_soldier_references() -> void:
 	assert_bool(world.war._events._items == queue).is_true()
 	assert_int(world.war.soldiers[id].weapon.ammo).is_equal(11)
 	assert_object(world.war.soldiers[id]).is_same(world.depot.bots[0].soldier.record)
-	assert_vector(world.player.position).is_equal(Vector3(3, 1, 20))
+	assert_vector(world.player.position).is_equal(foot)
 	DirAccess.remove_absolute(SAVE_FILE)
 
 
@@ -96,3 +110,22 @@ func test_depot_has_two_walkable_perimeter_openings() -> void:
 		sweep.transform.origin += sweep.motion
 		sweep.motion = outside - inside
 		assert_float(space.cast_motion(sweep)[0]).is_equal(1.0)
+
+
+func _launch_test_attack(world: CampaignWorld, node: int) -> Battle:
+	var war: War = world.war
+	war.attacks_enabled = false
+	war.operations.clear()
+	var target: War.Base = war.bases[node]
+	target.faction = 1
+	target.ledger = Ledger.create(16, 8)
+	war.register_ledger(target.ledger)
+	var route: SupplyNet.Trip = SupplyNet.Trip.new()
+	route.from = 0
+	route.to = node
+	route.mode = Journey.Ride.TRUCK
+	route.times = [0.0, 1.0]
+	route.path = [war.net.nodes[0].at, war.net.nodes[node].at]
+	var operation: Battle = Battle.launch(war, route, war.vehicles[0])
+	war.advance(war.now + 1.0)
+	return operation
