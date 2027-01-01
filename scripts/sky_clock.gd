@@ -49,14 +49,24 @@ static func _light(root: Node, air: Atmosphere) -> void:
 	var day: float = air.daylight()
 	var arc: float = clampf((air.hour - 4.5) / 16.0, 0.0, 1.0)
 	sun.rotation_degrees = Vector3(-8.0 - sin(arc * PI) * 52.0, lerpf(-95.0, 95.0, arc), 0.0)
-	sun.light_energy = lerpf(0.06, 1.35, day)
+	# Rain hides the sun and fills the shadows from the whole sky; dust does so by half.
+	var overcast: float = maxf(clampf(air.rain / 0.3, 0.0, 1.0), air.dust * 0.5)
+	sun.light_energy = lerpf(0.06, lerpf(3.6, 1.0 - air.rain * 0.4, overcast), day)
 	sun.light_color = Color(0.55, 0.65, 0.9).lerp(Color(1.0, 0.93, 0.8), day)
-	# Cloud takes the edge off the sun.
-	sun.light_energy *= 1.0 - air.rain * 0.65
+	var bounce: DirectionalLight3D = root.get_node_or_null("Bounce") as DirectionalLight3D
+	if bounce != null:
+		bounce.light_energy = lerpf(0.02, 0.24, day) * (1.0 - overcast * 0.3)
 	var environment: Environment = world.environment
 	environment.background_energy_multiplier = lerpf(0.04, 1.0, day) * (1.0 - air.rain * 0.45)
 	environment.fog_light_color = Color(0.84, 0.80, 0.72).lerp(Color(0.55, 0.6, 0.66), air.rain)
 	environment.fog_light_color = environment.fog_light_color.lerp(Color(0.76, 0.6, 0.4), air.dust)
-	environment.ambient_light_energy = lerpf(0.18, 1.0, day)
+	environment.ambient_light_energy = lerpf(0.18, lerpf(0.42, 0.8, overcast), day)
+	var sky := environment.sky.sky_material as PhysicalSkyMaterial
+	if sky != null:
+		sky.turbidity = lerpf(lerpf(6.0, 24.0, air.rain), 18.0, air.dust)
+		sky.rayleigh_coefficient = lerpf(2.0, 0.6, overcast)
+		sky.mie_coefficient = lerpf(0.005, 0.03, maxf(overcast, air.dust))
+		var ground: Color = Color(0.22, 0.19, 0.13).lerp(Color(0.16, 0.17, 0.18), air.rain)
+		sky.ground_color = ground.lerp(Color(0.42, 0.3, 0.17), air.dust)
 	# Haze thickens as the weather closes in.
 	environment.fog_density = 0.00009 + maxf(400.0 - air.visibility, 0.0) * 0.000012 * day

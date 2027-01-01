@@ -15,8 +15,6 @@ void fragment() {
 }
 """
 
-const SKY: String = "res://assets/sky/kloppenheim_06_puresky_2k.hdr"
-
 var player: Player
 var projectiles: ProjectileWorld
 
@@ -52,17 +50,15 @@ func _build() -> void:
 
 func _build_environment() -> void:
 	var sky: Sky = Sky.new()
-	var panorama := PanoramaSkyMaterial.new()
-	panorama.panorama = load(SKY)
-	panorama.energy_multiplier = 0.75
-	sky.sky_material = panorama
+	# Drawn from the sun itself, so sky and reflections follow it round the day.
+	sky.sky_material = PhysicalSkyMaterial.new()
 	var environment: Environment = Environment.new()
 	environment.background_mode = Environment.BG_SKY
 	environment.sky = sky
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	environment.tonemap_exposure = 0.82
-	environment.tonemap_white = 2.0
+	environment.tonemap_mode = Environment.TONE_MAPPER_AGX
+	environment.tonemap_exposure = 1.0
+	environment.ambient_light_energy = 0.42
 	environment.ssao_enabled = true
 	environment.glow_enabled = true
 	environment.glow_intensity = 0.35
@@ -82,9 +78,25 @@ func _build_environment() -> void:
 	sun.rotation_degrees = Vector3(-48.0, -35.0, 0.0)
 	sun.shadow_enabled = true
 	sun.light_color = Color(1.0, 0.94, 0.84)
-	sun.light_energy = 1.05
-	sun.directional_shadow_max_distance = 120.0
+	sun.light_energy = 3.4
+	sun.light_angular_distance = 0.5
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	sun.directional_shadow_blend_splits = true
+	sun.directional_shadow_split_1 = 0.05
+	sun.directional_shadow_split_2 = 0.16
+	sun.directional_shadow_split_3 = 0.42
+	sun.directional_shadow_fade_start = 0.85
+	sun.directional_shadow_max_distance = 220.0
 	add_child(sun)
+	# Light thrown back up by the ground, in place of real global illumination.
+	var bounce: DirectionalLight3D = DirectionalLight3D.new()
+	bounce.name = "Bounce"
+	bounce.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+	bounce.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
+	bounce.light_specular = 0.0
+	bounce.light_color = Color(0.72, 0.62, 0.44)
+	bounce.light_energy = 0.24
+	add_child(bounce)
 
 
 func _build_ground(size: Vector2, centre: Vector3 = Vector3.ZERO) -> void:
