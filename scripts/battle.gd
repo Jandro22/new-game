@@ -102,6 +102,8 @@ static func _config(attacker: int, defender: int, site_type: int) -> Attrition.C
 	cfg.break_loss_b = fb.break_loss_pct
 	cfg.fire_discipline_a = fa.fire_discipline
 	cfg.fire_discipline_b = fb.fire_discipline
+	cfg.engagement_range_a = fa.engagement_range
+	cfg.engagement_range_b = fb.engagement_range
 	return cfg
 
 
@@ -150,7 +152,11 @@ static func plan_front(war: War, faction: int) -> void:
 		var base: War.Base = war.bases[source]
 		if base.faction != faction or reserved.has(source) or base.ledger == null:
 			continue
-		var fit: int = base.ledger.fit_count()
+		var fit: int = (
+			floori(base.stock[War.Good.TROOPS] / War.SOLDIER)
+			if war.is_landing(source)
+			else base.ledger.fit_count()
+		)
 		if fit < 12 or base.stock[War.Good.SUPPLIES] < 1.0:
 			continue
 		for mode: int in [Journey.Ride.TRUCK, Journey.Ride.BOAT, Journey.Ride.SHIP]:
@@ -200,7 +206,17 @@ static func launch(war: War, route: SupplyNet.Trip, carrier: War.Vehicle) -> Bat
 	operation.defender = enemy.faction
 	operation.attacker_ledger = Ledger.new()
 	operation.defender_ledger = enemy.ledger
-	base.ledger.transfer_fit_to(operation.attacker_ledger, mini(48, base.ledger.fit_count() >> 1))
+	if war.is_landing(route.from):
+		war._refill_landing(route.from)
+		var available: int = floori(base.stock[War.Good.TROOPS] / War.SOLDIER)
+		var count: int = mini(48, available >> 1)
+		operation.attacker_ledger = Ledger.create(count, war._rng.randi())
+		war.register_ledger(operation.attacker_ledger)
+		base.stock[War.Good.TROOPS] = maxf(0.0, base.stock[War.Good.TROOPS] - count * War.SOLDIER)
+	else:
+		base.ledger.transfer_fit_to(
+			operation.attacker_ledger, mini(48, base.ledger.fit_count() >> 1)
+		)
 	operation.vehicle = carrier
 	operation.trip = route
 	operation.arrives = war.now + route.seconds()

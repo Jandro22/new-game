@@ -21,6 +21,8 @@ class Config:
 	var break_loss_b: float = 0.30
 	var fire_discipline_a: float = 1.0
 	var fire_discipline_b: float = 1.0
+	var engagement_range_a: float = 1.0
+	var engagement_range_b: float = 1.0
 	var rounds_per_casualty: float = 120.0
 	var wounded_share: float = 0.65
 
@@ -68,8 +70,16 @@ static func step_hour(a: Ledger, b: Ledger, cfg: Config, rng: RandomNumberGenera
 
 	var rounds_a: float = float(res.mags_spent_a * 30)
 	var rounds_b: float = float(res.mags_spent_b * 30)
-	var expected_losses_b: float = (rounds_a / maxf(cfg.rounds_per_casualty, 1.0)) * cfg.exposure_b
-	var expected_losses_a: float = (rounds_b / maxf(cfg.rounds_per_casualty, 1.0)) * cfg.exposure_a
+	var expected_losses_b: float = (
+		(rounds_a / maxf(cfg.rounds_per_casualty, 1.0))
+		* cfg.exposure_b
+		/ maxf(cfg.engagement_range_a, 0.1)
+	)
+	var expected_losses_a: float = (
+		(rounds_b / maxf(cfg.rounds_per_casualty, 1.0))
+		* cfg.exposure_a
+		/ maxf(cfg.engagement_range_b, 0.1)
+	)
 
 	res.casualties_b = _apply_losses(b, expected_losses_b, cfg.wounded_share, rng)
 	res.casualties_a = _apply_losses(a, expected_losses_a, cfg.wounded_share, rng)

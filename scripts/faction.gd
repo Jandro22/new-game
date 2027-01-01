@@ -23,7 +23,22 @@ class Profile:
 	var recon_skill: float = 1.0
 	## Demolition / pack-trail effectiveness used by Stage 9 MapMutation.
 	var demolition_skill: float = 1.0
+	var spoils: float = 0.5
 	var description: String = ""
+
+	func risk_aversion(mode: int) -> float:
+		if id == Id.BLUE:
+			return 2.0
+		if id == Id.RED:
+			return 0.75 if mode in [Journey.Ride.BOAT, Journey.Ride.SHIP] else 1.5
+		return 0.0 if mode == Journey.Ride.TRUCK else 1.5
+
+	func handling_multiplier(mode: int) -> float:
+		if id == Id.RED and mode in [Journey.Ride.BOAT, Journey.Ride.SHIP]:
+			return 1.25
+		if id == Id.BLUE and mode == Journey.Ride.PLANE:
+			return 1.25
+		return 1.0
 
 
 static func profile(id: Id) -> Profile:
@@ -41,6 +56,7 @@ static func profile(id: Id) -> Profile:
 			p.description = "Suppressive volume, steady logistics, withdraws near 28% losses."
 		Id.RED:
 			p.name = "Red"
+			p.spoils = 0.65
 			p.upkeep_burn = 1.0
 			p.break_loss_pct = 0.32
 			p.fire_discipline = 1.0

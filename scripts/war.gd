@@ -48,11 +48,8 @@ const RESERVE: float = 60.0
 ## An empty truck convoy aboard a landing craft takes this much of its payload.
 const CONVOY_WEIGHT: float = 80.0
 const REVIEW_EVERY: float = 2.0 * HOUR
-const RISK_AVERSION: float = 1.5
 ## Chance an hour of losing a vehicle right beside an enemy base.
 const LOSS: float = 0.03
-## A captor keeps this much of what it finds.
-const SPOILS: float = 0.5
 ## Attacks under way at once.
 const EXPEDITIONS: int = 2
 ## More for a faction that must cross water, since each craft is gone for longer.
@@ -146,7 +143,6 @@ var delivered: Array[PackedFloat64Array] = []
 var burnt: PackedFloat64Array = PackedFloat64Array()
 var lost: PackedInt32Array = PackedInt32Array()
 var longest_wait: PackedFloat64Array = PackedFloat64Array()
-## By faction: stripped parts toward a vehicle, and when one was last replaced.
 var parts: PackedFloat64Array = PackedFloat64Array()
 var replaced_at: PackedFloat64Array = PackedFloat64Array()
 ## Every base that changed hands: [time, node, faction].
@@ -235,10 +231,10 @@ func advance(until: float) -> void:
 	now = until
 
 
-## Keeps Good.TROOPS synced to the base's Ledger (1 entry = 1 soldier, single pool).
+## Landing stock is an unassigned recruit pool; other bases count their fit ledger entries.
 func sync_troops_stock(node: int) -> void:
 	var base: Base = bases[node]
-	if base.ledger != null:
+	if not is_landing(node) and base.ledger != null:
 		base.stock[Good.TROOPS] = float(base.ledger.fit_count()) * SOLDIER
 
 
@@ -261,7 +257,9 @@ func capture(node: int, faction: int, from_node: int = -1, expedition_troops: in
 	_settle(base)
 	if base.ledger != null and base.faction != -1 and base.faction != faction:
 		WarRout.clear(self, node)
-	var kept: float = SPOILS * mutations.scorched_multiplier(node)
+	var kept: float = (
+		Faction.profile(faction as Faction.Id).spoils * mutations.scorched_multiplier(node)
+	)
 	for good: int in Good.size():
 		base.stock[good] *= 0.0 if good == Good.TROOPS else kept
 	base.faction = faction
@@ -406,7 +404,8 @@ func _routes_from(faction: int, mode: Journey.Ride, from: int) -> Dictionary:
 				continue
 			if mode == Journey.Ride.PLANE and bases[trip.to].faction != faction:
 				continue
-			var risk: float = 1.0 + RISK_AVERSION * threat(faction, trip)
+			var doctrine: Faction.Profile = Faction.profile(faction as Faction.Id)
+			var risk: float = 1.0 + doctrine.risk_aversion(mode) * threat(faction, trip)
 			var total: float = cost[node] + trip.seconds() * risk
 			if total < cost.get(trip.to, INF):
 				cost[trip.to] = total
@@ -483,7 +482,10 @@ func _hop(faction: int, from: int, to: int) -> Vector2:
 		var trips: Array[SupplyNet.Trip] = route(faction, mode as Journey.Ride, from, to)
 		if trips.is_empty():
 			continue
-		var time: float = _seconds(trips) + 2.0 * PAYLOAD[mode] / HANDLING[mode] * HOUR
+		var time: float = (
+			_seconds(trips)
+			+ PAYLOAD[mode] * HOUR * (1.0 / _rate(from, mode) + 1.0 / _rate(to, mode))
+		)
 		var round_trip: float = _fuel(trips, mode) + _fuel(trips, mode, 0.0)
 		var cost: float = time + round_trip / PAYLOAD[mode] * FUEL_WEIGHT
 		if cost < best.x:
@@ -502,9 +504,10 @@ func _set_use(node: int) -> void:
 		upkeep = Faction.profile(base.faction as Faction.Id).upkeep_burn
 	for good: int in Good.size():
 		var daily: float = DAILY[good] * GARRISON[net.types[node] + 1]
-		if good == Good.SUPPLIES:
-			daily *= upkeep
-		base.use[good] = daily / DAY * (FIGHTING[good] if fighting else 1.0)
+		var factor: float = upkeep if good == Good.SUPPLIES else 1.0
+		if fighting:
+			factor += FIGHTING[good] - 1.0
+		base.use[good] = daily / DAY * factor
 		base.demand[good] = base.use[good]
 
 
@@ -527,6 +530,7 @@ func _settle(base: Base) -> void:
 
 func _review(faction: int) -> void:
 	_strength.clear()
+	_refill_landing(faction)
 	WarFleet.replace(self, faction)
 	for node: int in bases.size():
 		if bases[node].faction == faction and not is_landing(node):
@@ -652,7 +656,7 @@ func _offer(node: int, source: int, mode: Journey.Ride, want: PackedFloat64Array
 	if not is_landing(source) and bases[source].stock[Good.FUEL] - load[Good.FUEL] < fuel:
 		return []
 	var time: float = _seconds(way) + _seconds(route(faction, mode, vehicle.at, source))
-	time += 2.0 * _sum(load) / _rate(source, mode) * HOUR
+	time += _sum(load) * HOUR * (1.0 / _rate(source, mode) + 1.0 / _rate(node, mode))
 	time += _wait(source, mode) + _wait(node, mode)
 	return [vehicle, time, load, source]
 
@@ -702,7 +706,11 @@ func _wait(node: int, mode: int) -> float:
 
 ## Forts have no cranes.
 func _rate(node: int, mode: int) -> float:
-	return HANDLING[mode] * (0.5 if net.types[node] == Theatre.Type.FORT else 1.0)
+	var rate: float = HANDLING[mode] * (0.5 if net.types[node] == Theatre.Type.FORT else 1.0)
+	var faction: int = bases[node].faction
+	if faction >= 0 and faction < Faction.Id.size():
+		rate *= Faction.profile(faction as Faction.Id).handling_multiplier(mode)
+	return rate
 
 
 ## Sets a vehicle on its way: empty to the source, loaded to the target. The source pays the fuel.
