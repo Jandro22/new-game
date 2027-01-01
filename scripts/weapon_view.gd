@@ -9,11 +9,13 @@ const SAMPLE_RATE: int = 22050
 var _kick: float = 0.0
 var _kick_pitch: float = 0.0
 var _kick_roll: float = 0.0
+var _look_sway: Vector2 = Vector2.ZERO
 var _bob: float = 0.0
 var _flash_left: float = 0.0
 var _reload_blend: float = 0.0
 var _flash: OmniLight3D = OmniLight3D.new()
 var _shot: AudioStreamPlayer = AudioStreamPlayer.new()
+var _reload_sound: AudioStreamPlayer = AudioStreamPlayer.new()
 
 
 func _ready() -> void:
@@ -36,6 +38,10 @@ func _ready() -> void:
 	_shot.volume_db = -8.0
 	_shot.max_polyphony = 6
 	add_child(_shot)
+	_reload_sound.name = "ReloadClick"
+	_reload_sound.stream = make_reload_click()
+	_reload_sound.volume_db = -10.0
+	add_child(_reload_sound)
 
 
 func animate(
@@ -57,16 +63,21 @@ func animate(
 		base += Vector3(-0.04, -0.055, 0.04)
 	_reload_blend = lerpf(_reload_blend, 1.0 if reloading else 0.0, 1.0 - exp(-10.0 * delta))
 	var reload_pos: Vector3 = Vector3(-0.06, -0.14, 0.05) * _reload_blend
+	_look_sway = _look_sway.lerp(Vector2.ZERO, 1.0 - exp(-10.0 * delta))
 	var target: Vector3 = (
 		base
 		+ reload_pos
-		+ Vector3(sin(_bob) * sway + sway_offset.x, absf(cos(_bob)) * sway + sway_offset.y, _kick)
+		+ Vector3(
+			sin(_bob) * sway + sway_offset.x + _look_sway.x,
+			absf(cos(_bob)) * sway + sway_offset.y + _look_sway.y,
+			_kick
+		)
 	)
 	position = position.lerp(target, 1.0 - exp(-22.0 * delta))
 	var target_rot: Vector3 = Vector3(
-		_kick_pitch - (0.35 if sprinting else 0.0) - _reload_blend * 0.65,
-		0.32 if sprinting else 0.0,
-		_kick_roll + _reload_blend * 0.55 - (0.22 if sprinting else 0.0)
+		_kick_pitch - (0.35 if sprinting else 0.0) - _reload_blend * 0.65 + _look_sway.y * 1.4,
+		(0.32 if sprinting else 0.0) - _look_sway.x * 1.8,
+		_kick_roll + _reload_blend * 0.55 - (0.22 if sprinting else 0.0) + _look_sway.x * 1.2
 	)
 	rotation = rotation.lerp(target_rot, 1.0 - exp(-18.0 * delta))
 	_kick = lerpf(_kick, 0.0, 1.0 - exp(-16.0 * delta))
@@ -100,6 +111,34 @@ func _box(part: String, size: Vector3, at: Vector3) -> void:
 	node.position = at
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(node)
+
+
+func add_look_sway(delta_yaw: float, delta_pitch: float) -> void:
+	_look_sway.x = clampf(_look_sway.x - delta_yaw * 0.18, -0.04, 0.04)
+	_look_sway.y = clampf(_look_sway.y + delta_pitch * 0.14, -0.03, 0.03)
+
+
+func play_reload() -> void:
+	_reload_sound.play()
+
+
+## A crisp mechanical bolt/magazine click for reloads.
+static func make_reload_click() -> AudioStreamWAV:
+	var count: int = int(SAMPLE_RATE * 0.12)
+	var data: PackedByteArray = PackedByteArray()
+	data.resize(count * 2)
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = 29
+	for i: int in count:
+		var time: float = float(i) / SAMPLE_RATE
+		var click: float = rng.randf_range(-1.0, 1.0) * exp(-time * 65.0)
+		var ping: float = sin(TAU * 620.0 * time) * exp(-time * 42.0)
+		data.encode_s16(i * 2, int(clampf(click * 0.6 + ping * 0.4, -1.0, 1.0) * 28000.0))
+	var wav: AudioStreamWAV = AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = SAMPLE_RATE
+	wav.data = data
+	return wav
 
 
 ## A noise crack over a low thump, both fading fast.

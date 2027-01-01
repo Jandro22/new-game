@@ -37,6 +37,8 @@ var head_marker: Node3D = Node3D.new()
 ## The seat being ridden in, if any, and whether its rider has hands free to shoot.
 var seat: Node3D = null
 var hands_free: bool = true
+## In campaign battles, the player does not auto-respawn mid-fight.
+var no_respawn: bool = false
 
 var _seat_yaw: float = 0.0
 var _coyote: float = 0.0
@@ -89,8 +91,11 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and captured:
 		var motion: Vector2 = (event as InputEventMouseMotion).screen_relative
 		var scale_by_zoom: float = _camera.fov / HIP_FOV
-		yaw -= motion.x * MOUSE_SENSITIVITY * scale_by_zoom
-		pitch = clampf(pitch - motion.y * MOUSE_SENSITIVITY * scale_by_zoom, -1.5, 1.5)
+		var dy: float = -motion.x * MOUSE_SENSITIVITY * scale_by_zoom
+		var dp: float = -motion.y * MOUSE_SENSITIVITY * scale_by_zoom
+		yaw += dy
+		pitch = clampf(pitch + dp, -1.5, 1.5)
+		_view.add_look_sway(dy, dp)
 	elif event is InputEventMouseButton and event.is_pressed() and not captured:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		_swallow_fire = true
@@ -166,6 +171,8 @@ func suppress(amount: float) -> void:
 func _physics_process(delta: float) -> void:
 	_unhurt_for += delta
 	if not is_alive():
+		if no_respawn:
+			return
 		_down_left -= delta
 		if _down_left <= 0.0:
 			_respawn()
@@ -320,8 +327,10 @@ func _update_weapon(delta: float) -> void:
 	var held: bool = Input.is_action_pressed(&"fire")
 	if not held:
 		_swallow_fire = false
-	if Input.is_action_just_pressed(&"reload"):
+	if Input.is_action_just_pressed(&"reload") and weapon.reload_left == 0.0:
 		weapon.start_reload()
+		if weapon.reload_left > 0.0:
+			_view.play_reload()
 	if not weapon.tick(delta, held and not _swallow_fire) or projectiles == null:
 		return
 	var moving: float = clampf(horizontal_speed() / MovementModel.SPRINT_SPEED, 0.0, 1.0)

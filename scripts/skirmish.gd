@@ -71,8 +71,10 @@ var squad_size: int = SQUAD_SIZE
 ## Set false only when a caller explicitly wants a rifle-only skirmish.
 var mortars_enabled: bool = true
 var mortar_bombs: Array[int] = [MORTAR_BOMBS, MORTAR_BOMBS]
-## Optional Battle loaded from War: drives faction colors, ledgers, ammo, and writeback.
+## Optional Battle and continent terrain context so the depot sits in the real world mesh.
 var battle: Battle = null
+var world_continent: Continent = null
+var world_at: Vector2 = Vector2.ZERO
 var _incoming_shells: Array[Dictionary] = []
 var _last_hit_by_mortar: Dictionary[int, bool] = {}
 var _mortar_cooldown: Array[float] = [14.0, 14.0]
@@ -130,9 +132,19 @@ func _build() -> void:
 	_add_banner()
 	_add_facts_label()
 	if battle != null:
+		player.no_respawn = true
 		store = [battle.attacker_ammo_mags, battle.defender_ammo_mags]
 		mortar_bombs = [battle.attacker_mortar_bombs, battle.defender_mortar_bombs]
 		_spawn_staging_truck()
+	if world_continent != null:
+		var landscape: Landscape = Landscape.new()
+		landscape.name = "WorldTerrain"
+		landscape.roads = RoadNet.on(world_continent)
+		landscape.position = Vector3(
+			-world_at.x, -world_continent.land.height(world_at) - 0.5, -world_at.y
+		)
+		add_child(landscape)
+		landscape.follow(Vector3(world_at.x, 0.0, world_at.y))
 	_spawn_objective_markers()
 	_form_squads()
 

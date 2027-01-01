@@ -96,6 +96,8 @@ func _make_depot(b: Battle) -> Skirmish:
 	skirmish.squad_size = 16
 	skirmish.mortars_enabled = true
 	skirmish.battle = b
+	skirmish.world_continent = _continent
+	skirmish.world_at = _net.nodes[b.node].at if b != null else Vector2.ZERO
 	skirmish.battle_finished.connect(_on_battle_finished)
 	return skirmish
 
