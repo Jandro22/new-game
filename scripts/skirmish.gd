@@ -4,6 +4,7 @@ extends Arena
 ## until the fight is over.
 
 signal shell_burst(at: Vector3, kind: Ordnance.Kind)
+signal battle_finished(attacker_won: bool, summary: String)
 
 const BLUE: int = 0
 const RED: int = 1
@@ -70,6 +71,8 @@ var squad_size: int = SQUAD_SIZE
 ## Set false only when a caller explicitly wants a rifle-only skirmish.
 var mortars_enabled: bool = true
 var mortar_bombs: Array[int] = [MORTAR_BOMBS, MORTAR_BOMBS]
+## Optional Battle loaded from War: drives faction colors, ledgers, ammo, and writeback.
+var battle: Battle = null
 var _incoming_shells: Array[Dictionary] = []
 var _last_hit_by_mortar: Dictionary[int, bool] = {}
 var _mortar_cooldown: Array[float] = [14.0, 14.0]
@@ -79,8 +82,7 @@ var _launch_sound: AudioStreamWAV = Ordnance.make_launch_sound()
 var _whistle_sound: AudioStreamWAV = Ordnance.make_whistle_sound()
 var _burst_sound: AudioStreamWAV = Ordnance.make_burst_sound()
 
-## Optional Battle loaded from War: drives faction colors, ledgers, ammo, and writeback.
-var battle: Battle = null
+var _battle_committed: bool = false
 var _region: NavigationRegion3D = NavigationRegion3D.new()
 var _sound: AudioStreamWAV = WeaponView.make_shot()
 var _spawns: Array[Vector3] = []
@@ -877,6 +879,8 @@ func _step_objectives(delta: float) -> void:
 
 func _judge(delta: float) -> void:
 	if result != "":
+		if battle != null:
+			return
 		_break_left -= delta
 		if _break_left <= 0.0:
 			restart()
@@ -889,10 +893,8 @@ func _judge(delta: float) -> void:
 				all_taken = false
 				break
 		if all_taken:
-			write_back_battle()
 			result = "Blue takes the depot"
-			_break_left = BREAK_TIME
-			_banner.text = result
+			_finish_or_pause(true)
 			return
 	var blue: bool = _beaten(BLUE, delta)
 	var red: bool = _beaten(RED, delta)
@@ -902,6 +904,27 @@ func _judge(delta: float) -> void:
 		result = "Both sides are spent"
 	else:
 		result = "Red holds the ground" if blue else "Blue holds the ground"
+	_finish_or_pause(not blue and red)
+
+
+func _finish_or_pause(attacker_won: bool) -> void:
+	if battle != null:
+		if not _battle_committed:
+			_battle_committed = true
+			write_back_battle()
+			var summary: String = (
+				"%s | K:%d W:%d | Ammo left B:%d R:%d | Press Enter/F1 to continue"
+				% [
+					result,
+					killed_count[0] + killed_count[1],
+					wounded_count[0] + wounded_count[1],
+					store[BLUE],
+					store[RED],
+				]
+			)
+			_banner.text = summary
+			battle_finished.emit(attacker_won, summary)
+		return
 	_break_left = BREAK_TIME
 	_banner.text = result
 

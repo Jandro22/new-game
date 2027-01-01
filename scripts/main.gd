@@ -1,12 +1,14 @@
 extends Node
-## Playable loop: War -> RoadTrip toward a Battle -> Depot Skirmish -> write back to War.
-## F1 cycles between the depot fight, test range, and truck ride.
+## Playable loop: shared War -> RoadTrip toward Battle -> depot Skirmish -> write back once -> War.
+## Press Enter after a finished battle to continue; F1 cycles areas without forcing a fake loss.
 
 var _area: Arena
 var _continent: Continent
 var _net: SupplyNet
 var _war: War
 var _battle: Battle
+var _battle_applied: bool = false
+var _trip_started: bool = false
 
 
 func _ready() -> void:
@@ -14,25 +16,58 @@ func _ready() -> void:
 	_continent = Continent.open()
 	_net = SupplyNet.build(_continent)
 	_war = War.start(_net, 7)
-	_war.advance(2.0 * War.DAY)
+	_war.advance(RoadTrip.BEGUN)
 	_battle = _prepare_battle()
-	_load(_make_depot(_battle), "Skirmish")
+	_load(_make_trip(), "RoadTrip")
+
+
+func _physics_process(delta: float) -> void:
+	if _war != null and _area is Skirmish:
+		_war.advance(_war.now + delta)
+	if _area is RoadTrip and _trip_started:
+		var trip: RoadTrip = _area as RoadTrip
+		if trip.passage != null and trip.passage.has_arrived():
+			_trip_started = false
+			_load(_make_depot(_battle), "Skirmish")
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed(&"ui_accept") and _area is Skirmish:
+		var sk: Skirmish = _area as Skirmish
+		if sk.result != "":
+			_continue_after_battle()
+			return
 	if not event.is_action_pressed(&"switch_area"):
 		return
 	if _area is Skirmish:
-		_commit_battle()
+		var sk: Skirmish = _area as Skirmish
+		if sk.result != "":
+			_continue_after_battle()
+			return
+		# Leaving early with F1 does NOT count as a defender win or heal morale.
 		_load(TestRange.new(), "TestRange")
 	elif _area is TestRange:
-		_load(RoadTrip.new(), "RoadTrip")
+		_load(_make_trip(), "RoadTrip")
 	else:
 		_battle = _prepare_battle()
 		_load(_make_depot(_battle), "Skirmish")
 
 
+func _on_battle_finished(attacker_won: bool, _summary: String) -> void:
+	if _battle == null or _battle_applied:
+		return
+	_battle_applied = true
+	var sk: Skirmish = _area as Skirmish
+	_war.apply_battle_result(_battle, attacker_won, sk.store[Skirmish.BLUE], sk.store[Skirmish.RED])
+
+
+func _continue_after_battle() -> void:
+	_battle = _prepare_battle()
+	_load(_make_trip(), "RoadTrip")
+
+
 func _prepare_battle() -> Battle:
+	_battle_applied = false
 	var target: int = 3
 	for node: int in range(Theatre.FACTIONS, _war.bases.size()):
 		if _war.bases[node].faction != 0:
@@ -45,13 +80,14 @@ func _prepare_battle() -> Battle:
 	return _war.make_battle(0, target)
 
 
-func _commit_battle() -> void:
-	if not (_area is Skirmish) or _battle == null:
-		return
-	var sk: Skirmish = _area as Skirmish
-	sk.write_back_battle()
-	var att_won: bool = sk.result.begins_with("Blue")
-	_war.apply_battle_result(_battle, att_won, sk.store[Skirmish.BLUE], sk.store[Skirmish.RED])
+func _make_trip() -> RoadTrip:
+	var trip: RoadTrip = RoadTrip.new()
+	trip.continent = _continent
+	trip.war = _war
+	trip.shared_war = true
+	trip.target_override = _battle.node if _battle != null else -1
+	_trip_started = true
+	return trip
 
 
 func _make_depot(b: Battle) -> Skirmish:
@@ -60,6 +96,7 @@ func _make_depot(b: Battle) -> Skirmish:
 	skirmish.squad_size = 16
 	skirmish.mortars_enabled = true
 	skirmish.battle = b
+	skirmish.battle_finished.connect(_on_battle_finished)
 	return skirmish
 
 

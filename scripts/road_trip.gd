@@ -14,6 +14,9 @@ const BOARD_REACH: float = 5.0
 
 var continent: Continent = Continent.open()
 var war: War = War.start(SupplyNet.build(continent))
+## True when main.gd provides a shared War already advanced to campaign time.
+var shared_war: bool = false
+var target_override: int = -1
 var passage: Passage
 var truck: Truck = Truck.new()
 var driver: TruckDriver = TruckDriver.new()
@@ -31,8 +34,10 @@ var _told: bool = false
 
 
 func _build() -> void:
-	war.advance(BEGUN)
-	passage = Passage.plan(war, continent, 0, 0, _pick_target())
+	if not shared_war:
+		war.advance(BEGUN)
+	var dest: int = target_override if target_override >= 0 else _pick_target()
+	passage = Passage.plan(war, continent, 0, 0, dest)
 	landscape.name = "Landscape"
 	landscape.roads = RoadNet.on(continent)
 	add_child(landscape)

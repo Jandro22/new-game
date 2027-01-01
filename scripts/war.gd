@@ -204,45 +204,14 @@ func sync_troops_stock(node: int) -> void:
 
 ## Builds a Battle from real war state. Each side draws ammo and bombs from its own SUPPLIES.
 func make_battle(from_node: int, target_node: int) -> Battle:
-	var b: Battle = Battle.new()
-	b.from_node = from_node
-	b.node = target_node
-	b.attacker = bases[from_node].faction
-	b.defender = bases[target_node].faction
-	if bases[from_node].ledger == null:
-		bases[from_node].ledger = Ledger.new()
-	if bases[target_node].ledger == null:
-		bases[target_node].ledger = Ledger.new()
-	b.attacker_ledger = bases[from_node].ledger
-	b.defender_ledger = bases[target_node].ledger
-	var att_sup: float = maxf(bases[from_node].stock[Good.SUPPLIES], 0.0)
-	var def_sup: float = maxf(bases[target_node].stock[Good.SUPPLIES], 0.0)
-	b.attacker_ammo_mags = clampi(int(att_sup * 0.15), 0, 96)
-	b.defender_ammo_mags = clampi(int(def_sup * 0.15), 0, 96)
-	b.attacker_mortar_bombs = clampi(int(att_sup * 0.01), 0, 8)
-	b.defender_mortar_bombs = clampi(int(def_sup * 0.01), 0, 8)
-	bases[from_node].stock[Good.SUPPLIES] = maxf(
-		att_sup - float(b.attacker_ammo_mags) * 0.05 - float(b.attacker_mortar_bombs) * 0.5, 0.0
-	)
-	bases[target_node].stock[Good.SUPPLIES] = maxf(
-		def_sup - float(b.defender_ammo_mags) * 0.05 - float(b.defender_mortar_bombs) * 0.5, 0.0
-	)
-	b.convoy_coming = bases[from_node].inbound[Good.SUPPLIES] > 0.0
-	return b
+	return Battle.from_war(self, from_node, target_node)
 
 
 ## Writes the outcome of a fought Battle back into the war, returning unused ammo to each base.
 func apply_battle_result(
 	battle: Battle, attacker_won: bool, att_mags_left: int = 0, def_mags_left: int = 0
 ) -> void:
-	bases[battle.from_node].stock[Good.SUPPLIES] += float(maxi(att_mags_left, 0)) * 0.05
-	bases[battle.node].stock[Good.SUPPLIES] += float(maxi(def_mags_left, 0)) * 0.05
-	if attacker_won:
-		capture(battle.node, battle.attacker, battle.from_node)
-	elif battle.attacker_ledger != null:
-		battle.attacker_ledger.recover_morale(2.0)
-	sync_troops_stock(battle.from_node)
-	sync_troops_stock(battle.node)
+	Battle.apply_to_war(self, battle, attacker_won, att_mags_left, def_mags_left)
 
 
 ## Hands a base to a faction, moving surviving attackers in when `from_node` is provided.
