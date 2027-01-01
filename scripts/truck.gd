@@ -62,6 +62,9 @@ const SHEET: float = 0.002
 ## Kilograms of fuel for each joule at the crank, at 210 g a kWh.
 const FUEL_PER_JOULE: float = 0.21 / 3.6e6
 
+## Every truck in the world, for those who must walk round or shoot at one.
+static var all: Array[Truck] = []
+
 
 class Wheel:
 	extends RefCounted
@@ -100,6 +103,10 @@ var gear: int = 0
 var rpm: float = IDLE_RPM
 var fuel_burnt: float = 0.0
 var wheels: Array[Wheel] = []
+## The side it serves.
+var team: int = 0
+## Set once the cover beside a wreck has been looked at again.
+var wreck_noted: bool = false
 var driver_seat: Node3D = Node3D.new()
 var bed_seats: Array[Node3D] = []
 
@@ -143,6 +150,20 @@ func _init() -> void:
 	for axle: float in AXLES:
 		for side: float in [-1.0, 1.0]:
 			_add_wheel(Vector3(side * TRACK, 1.0, axle))
+
+
+func _enter_tree() -> void:
+	all.append(self)
+
+
+func _exit_tree() -> void:
+	all.erase(self)
+
+
+## Whether a point is inside its footprint, with a soldier's width to spare.
+func occupies(at: Vector3) -> bool:
+	var local: Vector3 = to_local(at)
+	return absf(local.x) < 1.6 and local.z > -4.2 and local.z < 4.5 and absf(local.y - 1.0) < 2.0
 
 
 func knocked_out() -> bool:

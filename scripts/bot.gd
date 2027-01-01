@@ -31,7 +31,6 @@ const DRAG_TIME: float = 12.0
 ## A light wound shakes the aim and slows the legs.
 const HURT_SPREAD: float = 1.5
 const HURT_SPEED: float = 0.8
-const WANTED_RANGE: float = 16.0
 ## Farther than this from the enemy, a bot moves up after a couple of looks from one spot.
 const LONG_RANGE: float = 24.0
 const PEEKS_PER_SPOT: int = 2
@@ -67,6 +66,11 @@ var low_firing: bool = false
 var prone: bool = false
 ## The enemy marching this soldier away, once surrendered.
 var captor: Node3D
+## An enemy truck being shot at.
+var armour: Truck
+## When this soldier may next call out, and next use the radio.
+var report_after: float = 0.0
+var radio_after: float = 0.0
 var reserve_until: float = 0.0
 var detail: Detail = Detail.FULL
 var planned_tactics: Vector3 = Vector3.INF
@@ -97,6 +101,7 @@ var _stride: float = 0.0
 var _footstep_distance: float = 0.0
 var _fired: bool = false
 var _peeks: int = 0
+var _shots_here: int = 0
 var _treat_left: float = 0.0
 var _drag_left: float = 0.0
 var _vault: Array[Vector3] = []
@@ -192,7 +197,11 @@ func step(delta: float) -> void:
 	_stride += delta * RUN_SPEED * 2.4 if running else 0.0
 	soldier.set_motion(_crouch, _stride, 1.0 if running else 0.0)
 	soldier.set_aim(_pitch_to_target() if state != State.HIDE else 0.0)
-	if target != null and is_instance_valid(target) and state != State.HIDE and not nerve.broken:
+	if is_instance_valid(armour) and state != State.HIDE and not nerve.broken:
+		var hull: Vector3 = armour.global_position + Vector3.UP * 1.6
+		_face(hull - soldier.position, delta)
+		_shoot_at(delta, hull, unsteadiness())
+	elif target != null and is_instance_valid(target) and state != State.HIDE and not nerve.broken:
 		_face(target.global_position - soldier.position, delta)
 		var nerve_shake: float = 1.0 + (1.0 - nerve.courage()) * 0.6
 		var shake: float = (
@@ -200,7 +209,7 @@ func step(delta: float) -> void:
 		)
 		_shoot(delta, shake * unsteadiness())
 	elif (
-		_age < MEMORY_TIME
+		_age < (RoleTactics.SUPPRESS_FOR if weapon.kind == Weapon.Kind.LMG else MEMORY_TIME)
 		and state == State.PEEK
 		and not nerve.broken
 		and not nerve.is_pinned()
@@ -208,6 +217,10 @@ func step(delta: float) -> void:
 	):
 		# Suppressive fire at the enemy's last-seen cover when they duck out of sight.
 		var aim_pos: Vector3 = _last_seen + Vector3.UP * 1.2
+		if weapon.kind == Weapon.Kind.LMG:
+			# Walked to and fro along the cover they went behind.
+			var along: Vector3 = (aim_pos - soldier.position).cross(Vector3.UP).normalized()
+			aim_pos += along * sin(_skirmish.elapsed_time * 1.7) * RoleTactics.SWEEP
 		_face(aim_pos - soldier.position, delta)
 		var shake: float = 2.2 * (1.0 + SHAKE * nerve.suppression())
 		_shoot_at(delta, aim_pos, shake)
@@ -431,11 +444,15 @@ func is_protected(point: Vector3) -> bool:
 
 func _look() -> void:
 	target = _skirmish.visible_enemy(soldier)
+	if weapon.kind == Weapon.Kind.DMR:
+		var prize: SoldierPart = RoleTactics.prize(self, _skirmish)
+		if prize != null:
+			target = prize
 	if target != null:
 		# Remember where they stand and relay to the fire team after a short delay.
 		_last_seen = (target.get_parent() as Node3D).global_position
 		_age = 0.0
-		_skirmish.orders.report_contact(soldier.soldier_id(), _last_seen)
+		Comms.report(_skirmish, self, _last_seen)
 		_skirmish.callout(self, 0)
 	else:
 		var shared: Vector3 = _skirmish.orders.shared_contact(soldier.soldier_id())
@@ -477,7 +494,11 @@ func _end_peek() -> void:
 	# A gun that has a lane stays on it while the riflemen move.
 	push = push and (weapon.kind != Weapon.Kind.LMG or not _fired)
 	push = push and nerve.suppression() < STEADY
-	if push or not is_protected(soldier.position):
+	# A sub-machine gun is no use from here.
+	if weapon.kind == Weapon.Kind.SMG and nerve.suppression() < STEADY * 1.5:
+		push = push or soldier.position.distance_to(_threat()) > RoleTactics.SMG_CLOSES_TO
+	var spotted: bool = weapon.kind == Weapon.Kind.DMR and _shots_here >= RoleTactics.SHOTS_A_SPOT
+	if push or spotted or not is_protected(soldier.position):
 		_relocate(push)
 	else:
 		_enter(State.HIDE, rng.randf_range(0.8, 2.0))
@@ -485,6 +506,7 @@ func _end_peek() -> void:
 
 func _relocate(push: bool) -> void:
 	_peeks = 0
+	_shots_here = 0
 	var threat: Vector3 = _threat()
 	var key: int = soldier.soldier_id()
 	var ft: SquadOrders.FireTeam = _skirmish.orders.team_of(key)
@@ -502,7 +524,15 @@ func _relocate(push: bool) -> void:
 			anchor = goal_pt
 		elif push and _skirmish.orders.is_bounding(key):
 			threat = goal_pt
-	var pick: int = _field.choose(anchor, threat, WANTED_RANGE, push, key, is_protected)
+	var pick: int = _field.choose(
+		anchor,
+		threat,
+		RoleTactics.RANGES[weapon.kind],
+		push,
+		key,
+		is_protected,
+		RoleTactics.height_weight(weapon.kind)
+	)
 	var goal: Vector3 = _field.points[pick] if pick >= 0 else threat
 	_field.claim(pick, key)
 	# With no cover to be had, close a few metres at a time.
@@ -546,6 +576,14 @@ func _walk(motion: Vector3) -> void:
 	if motion.is_zero_approx():
 		return
 	var next: Vector3 = soldier.position + motion
+	for truck: Truck in Truck.all:
+		if truck.occupies(next) and not truck.occupies(soldier.position):
+			# Slide along its side rather than through it.
+			var along: Vector3 = truck.global_basis.z
+			var way: float = 1.0 if along.dot(motion) >= 0.0 else -1.0
+			next = soldier.position + along * way * motion.length()
+			if truck.occupies(next):
+				return
 	if not _skirmish._neighbours.can_occupy(soldier, next, _skirmish.bots, _skirmish.player):
 		return
 	var height: float = _skirmish.floor_height(next)
@@ -591,6 +629,7 @@ func _shoot_at(delta: float, aim_pos: Vector3, spread_scale: float) -> void:
 	if not weapon.tick(delta, ready):
 		return
 	_fired = true
+	_shots_here += 1
 	var side: Vector3 = aim.cross(Vector3.UP).normalized()
 	var up: Vector3 = side.cross(aim)
 	var wobble: Vector2 = Vector2.from_angle(rng.randf() * TAU) * sqrt(rng.randf())

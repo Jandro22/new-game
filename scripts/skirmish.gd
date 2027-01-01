@@ -285,8 +285,9 @@ func floor_height(at: Vector3) -> float:
 			at + Vector3.UP * 0.6, at + Vector3.DOWN * 0.8, 1
 		)
 		return (floor_hit["position"] as Vector3).y if not floor_hit.is_empty() else NAN
+	# Over budget, a walker keeps its height for this step rather than stopping in the open.
 	if not world_queries.allow_ground_query():
-		return NAN
+		return at.y
 	var query: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(
 		at + Vector3.UP * 0.6, at + Vector3.DOWN * 0.8, WALL_LAYER, [player.get_rid()]
 	)
@@ -516,13 +517,11 @@ func _bake() -> void:
 
 func faction_tint(team: int) -> Color:
 	return (
-		TINTS[team]
-		if campaign_war == null or battle == null
-		else Theatre.COLORS[_side_faction(team)]
+		TINTS[team] if campaign_war == null or battle == null else Theatre.COLORS[faction_of(team)]
 	)
 
 
-func _side_faction(team: int) -> int:
+func faction_of(team: int) -> int:
 	return team if battle == null else (battle.attacker if team == BLUE else battle.defender)
 
 
@@ -816,7 +815,7 @@ func _step_objectives(delta: float) -> void:
 				_banner.text = (
 					"%s holds %s (%d/%d)"
 					% [
-						Theatre.NAMES[_side_faction(attacker)],
+						Theatre.NAMES[faction_of(attacker)],
 						objectives[i].name,
 						i + 1,
 						objectives.size()
@@ -842,12 +841,12 @@ func _judge(delta: float) -> void:
 				all_taken = false
 				break
 		if all_taken:
-			result = "%s takes the objective" % Theatre.NAMES[_side_faction(attacker)]
+			result = "%s takes the objective" % Theatre.NAMES[faction_of(attacker)]
 			_finish_or_pause(true)
 			return
 	assault.step(self, delta)
 	if assault.has_failed():
-		result = "%s holds the ground" % Theatre.NAMES[_side_faction(defender_team)]
+		result = "%s holds the ground" % Theatre.NAMES[faction_of(defender_team)]
 		_finish_or_pause(false)
 		return
 	var blue: bool = _beaten(BLUE, delta)
@@ -857,7 +856,7 @@ func _judge(delta: float) -> void:
 	if blue and red:
 		result = "Both sides are spent"
 	else:
-		result = "%s holds the ground" % Theatre.NAMES[_side_faction(RED if blue else BLUE)]
+		result = "%s holds the ground" % Theatre.NAMES[faction_of(RED if blue else BLUE)]
 	_finish_or_pause(not blue and red)
 
 
@@ -946,8 +945,8 @@ func _update_facts() -> void:
 	if campaign_war != null:
 		return
 	_facts_label.get_parent().get_parent().get_parent().show()
-	var attacker: String = Theatre.NAMES[_side_faction(BLUE)]
-	var defender: String = Theatre.NAMES[_side_faction(RED)]
+	var attacker: String = Theatre.NAMES[faction_of(BLUE)]
+	var defender: String = Theatre.NAMES[faction_of(RED)]
 	_facts_label.text = (
 		"%s %d (ammo %d, mortar %d)  |  %s %d"
 		% [

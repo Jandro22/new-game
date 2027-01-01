@@ -17,6 +17,8 @@ var _normals: Dictionary[Vector3,Vector3] = {}
 var _firing: Dictionary[Vector3,bool] = {}
 var _buckets: Dictionary[Vector2i,Array] = {}
 var _claims: Dictionary[int, int] = {}
+## Points whose cover has since been destroyed.
+var _gone: Dictionary[Vector3, bool] = {}
 
 
 ## Sample the faces in world space, with inset end positions for peeking.
@@ -69,7 +71,18 @@ func _bucket(p: Vector3) -> Vector2i:
 
 
 func firing_points() -> Array[Vector3]:
-	return points.filter(func(point: Vector3) -> bool: return _firing.has(point))
+	return points.filter(
+		func(point: Vector3) -> bool: return _firing.has(point) and not _gone.has(point)
+	)
+
+
+## Forgets the cover about a place whose wall is down, and whoever had claimed it.
+func spoil(at: Vector3, radius: float) -> void:
+	for i: int in points.size():
+		var flat := Vector2(points[i].x - at.x, points[i].z - at.z)
+		if flat.length() < radius:
+			_gone[points[i]] = true
+			_claims.erase(i)
 
 
 func _nearby(point: Vector3) -> Array:
@@ -91,20 +104,21 @@ func choose(
 	wanted_range: float,
 	push: bool,
 	owner: int,
-	is_protected: Callable
+	is_protected: Callable,
+	height_weight: float = HEIGHT_VALUE
 ) -> int:
 	var best: int = -1
 	var best_score: float = -INF
 	var now: float = from.distance_to(threat)
 	for i: int in _nearby(from):
-		if _claims.get(i, owner) != owner:
+		if _claims.get(i, owner) != owner or _gone.has(points[i]):
 			continue
 		var travel: float = from.distance_to(points[i])
 		var gap: float = points[i].distance_to(threat)
 		if travel > REACH or travel < 1.0 or (push and gap > now - 3.0):
 			continue
 		var score: float = -absf(gap - wanted_range) - travel * 0.4
-		score += clampf(points[i].y - threat.y, 0.0, 3.0) * HEIGHT_VALUE
+		score += clampf(points[i].y - threat.y, 0.0, 3.0) * height_weight
 		var normal: Vector3 = _normals.get(points[i], Vector3.ZERO)
 		score += 3.0 * normal.dot(threat.direction_to(points[i]))
 		if _firing.has(points[i]):

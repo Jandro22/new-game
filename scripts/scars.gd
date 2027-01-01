@@ -47,6 +47,8 @@ static func restore(field: Skirmish, war: War, node: int, origin: Vector2) -> vo
 			var body: StaticBody3D = child as StaticBody3D
 			if body != null and _listed(wrecked, body.position - field.site_offset):
 				Destruction.wreck(body)
+				# Generous: the stump no longer tells how wide the wall was.
+				field.cover.spoil(body.global_position, 2.0)
 		field.world_queries.rebuild()
 	var here: PackedVector3Array = []
 	var ground := Rect2(field.site_offset.x, field.site_offset.z, 0.0, 0.0).grow(200.0)

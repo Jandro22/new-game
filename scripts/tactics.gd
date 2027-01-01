@@ -8,6 +8,13 @@ const SMOKE_PRESSURE: float = 0.35
 
 static func think(bot: Bot, battle: Skirmish) -> void:
 	var soldier: Soldier = bot.soldier
+	_mind_wrecks(battle)
+	bot.armour = null
+	if _launcher(bot) != null and not _launcher(bot).is_dry():
+		bot.armour = RoleTactics.armour(bot, battle)
+		if bot.armour != null:
+			_swap_to(bot, true)
+			return
 	if bot.target == null or not is_instance_valid(bot.target):
 		bot.low_firing = false
 		bot.prone = bot.prone and bot.state != Bot.State.MOVE
@@ -49,11 +56,22 @@ static func _mind_drone(bot: Bot, battle: Skirmish) -> void:
 		bot.watch(drone.position - Vector3.UP * 1.2)
 
 
+## Cover that a burnt-out truck now lies across is no longer to be had.
+static func _mind_wrecks(battle: Skirmish) -> void:
+	for truck: Truck in Truck.all:
+		if truck.knocked_out() and not truck.wreck_noted:
+			truck.wreck_noted = true
+			battle.cover.spoil(truck.global_position, 3.5)
+
+
 static func _worth_a_rocket(bot: Bot, battle: Skirmish, aim: Vector3, distance: float) -> bool:
 	var launcher: Weapon = _launcher(bot)
 	if launcher == null or launcher.is_dry():
 		return false
 	if distance < Loadout.LAUNCH_NEAR or distance > Loadout.LAUNCH_FAR:
+		return false
+	# Rockets are too few to spend on one soldier.
+	if RoleTactics.crowd(bot, battle, aim) < 2:
 		return false
 	var from: Vector3 = bot.soldier.position
 	var ahead: Vector3 = (aim - from).normalized()

@@ -47,8 +47,12 @@ static func damage(body: StaticBody3D, at: Vector3, kind: Ordnance.Kind) -> bool
 	body.set_meta(&"wear", wear)
 	if wear < STRENGTH[material] * clampf(size.x * size.y * size.z, 0.5, 4.0):
 		return false
+	var reach: float = maxf(_size(body).x, _size(body).z) * 0.5 + CoverField.STAND_OFF + 0.3
 	wreck(body)
 	_remember(body)
+	var field: Skirmish = body.get_parent().get_parent() as Skirmish if body.get_parent() else null
+	if field != null:
+		field.cover.spoil(body.global_position, reach)
 	return true
 
 

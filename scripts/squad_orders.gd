@@ -232,18 +232,31 @@ func _has_command(team: FireTeam) -> bool:
 
 
 ## Shares an enemy sighting with the reporter's fire team after CONTACT_DELAY seconds.
-func report_contact(member_id: int, enemy_pos: Vector3) -> void:
+func report_contact(member_id: int, enemy_pos: Vector3, delay: float = CONTACT_DELAY) -> void:
 	var ft: FireTeam = team_of(member_id)
-	if ft == null:
-		return
+	if ft != null:
+		_queue(ft, enemy_pos, delay)
+
+
+## Passes a sighting to the other teams of the platoon, if it still has someone to lead and
+## carry its radio.
+func relay_contact(from: FireTeam, enemy_pos: Vector3, delay: float) -> void:
+	for platoon: Dictionary in platoons:
+		if from.id in platoon.teams and platoon.leader >= 0:
+			for index: int in platoon.teams:
+				if index != from.id:
+					_queue(teams[index], enemy_pos, delay)
+
+
+func _queue(ft: FireTeam, enemy_pos: Vector3, delay: float) -> void:
 	(
 		ft
 		. contacts
 		. append(
 			{
 				"pos": enemy_pos,
-				"ready_at": _now + CONTACT_DELAY,
-				"expires_at": _now + CONTACT_DELAY + CONTACT_TTL,
+				"ready_at": _now + delay,
+				"expires_at": _now + delay + CONTACT_TTL,
 			}
 		)
 	)
