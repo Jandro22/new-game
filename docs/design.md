@@ -8,8 +8,9 @@ A singleplayer RTS/FPS: a huge war with the feel of an MMOFPS such as PlanetSide
 ## Pillars
 1. **Quality above all.** When scope and polish conflict, cut scope.
 2. **Physics first.** Ballistics and armor, destruction, vehicle handling, body and movement.
-3. **Bots that carry the war.** They feel like players, and enemy commanders plan real strategy.
-4. **Any seat.** Soldier, vehicle crew, leader or commander, earned through rank.
+3. **You ride in like everyone else.** You deploy from your faction's landing zone and make the real trip by land, sea or air, as a grunt or any other seat. Nobody teleports, ever.
+4. **Bots that carry the war.** They feel like players, and enemy commanders plan real strategy.
+5. **Any seat.** Soldier, vehicle crew, leader or commander, earned through rank.
 
 ## Decided
 | Area | Choice |
@@ -31,7 +32,8 @@ A singleplayer RTS/FPS: a huge war with the feel of an MMOFPS such as PlanetSide
 | Soldiers | Each has a compact record that follows them from training to the continent, a depot and combat |
 | Transport | A physical, grounded troop truck comes first, with a placeholder model until Blender |
 | Base types | Rail depot and industry, urban block, hill fort or outpost, airfield or open plant |
-| First continent | 20 or more bases |
+| First continent | 24 bases spread over all 512 km, and a landing zone for each of three factions |
+| Travel | No fast travel. Every trip is made in a vehicle, at its real speed, from the landing zone |
 
 ## Continent
 Grown from a seed, in order. `tools/grow_continent.gd -- <seed>` saves a map to `.screenshots/`.
@@ -41,6 +43,20 @@ Grown from a seed, in order. `tools/grow_continent.gd -- <seed>` saves a map to 
 2. **Hubs** (`hub.gd`): ports, river towns, passes, mines and farm towns, chosen from flow, slope, rain and rock.
 3. **Transport** (`transport.gd`): roads, rivers and sea lanes in one graph. Trade is routed largest first and each
    route makes its ground cheaper for the next, so trunk roads form. Modern settings: 7% grade, reuse 0.35.
+
+4. **Bases and landings** (`theatre.gd`): three ports far apart for the factions, then bases spread as evenly as
+   hubs allow. The hub decides the type: passes get forts, flat ground gets airfields.
+5. **Journeys** (`journey.gd`): the quickest real trip by land, sea or air, in legs with boarding times.
+
+Trips from the first landing zone on seed 5, one way, in hours and minutes:
+
+| By | Shortest | Middle | Longest |
+|---|---:|---:|---:|
+| Land | 0:54 | 5:14 | 13:18 |
+| Sea | 0:54 | 9:25 | 29:19 |
+| Air | 0:30 | 2:12 | 4:52 |
+
+Flights assume a faction may use every airfield. Once bases change hands, it can only use those it holds.
 
 Not built yet: switchbacks and road shapes on fine tiles, stamping roads into the ground, sediment, convoys,
 bases on the map, and streaming. Godot's positions lose precision far from the origin, so streamed ground needs
@@ -69,7 +85,7 @@ defend, infantry only, with room for vehicles later.
 - One small base can be attacked, captured and held.
 
 ## Open
-- How close bases stand. Hubs are about 30 km or more apart, far beyond a 20-base war fought in person.
+- How hours of travel fit a play session, and where the dead come back without teleporting.
 - Name, factions and their asymmetry.
 - Art pipeline (Blender, sculpting, art direction).
 - Mobility tools: sprint slide is in as a trial; jump jets and mantling are undecided.

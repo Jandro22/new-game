@@ -39,8 +39,7 @@ var _count: int
 var _cost: PackedFloat32Array = PackedFloat32Array()
 var _from: PackedInt32Array = PackedInt32Array()
 var _river: PackedByteArray = PackedByteArray()
-var _heap_keys: PackedFloat32Array = PackedFloat32Array()
-var _heap_states: PackedInt32Array = PackedInt32Array()
+var _heap: MinHeap
 
 
 static func build(land: Terrain, places: Array[Hub]) -> Transport:
@@ -60,6 +59,16 @@ static func build(land: Terrain, places: Array[Hub]) -> Transport:
 static func trade(a: Hub, b: Hub) -> float:
 	var apart: float = maxf(a.at.distance_to(b.at) / 1000.0, 1.0)
 	return pow(a.people * b.people, TRADE_SIZE) / pow(apart, TRADE_DISTANCE)
+
+
+## Every place where trade changes between land and water.
+func landings() -> Array[int]:
+	var found: Array[int] = []
+	for key: int in flow:
+		if key % 16 == 8:
+			@warning_ignore("integer_division")
+			found.append(key / 16)
+	return found
 
 
 ## Every link in use: [from point, to point, mode, trade].
@@ -121,14 +130,12 @@ func _search(start: int, goal: int) -> void:
 	_cost.fill(INF)
 	_from.resize(_count * 2)
 	_from.fill(-1)
-	_heap_keys.clear()
-	_heap_states.clear()
+	_heap = MinHeap.new()
 	_cost[start] = 0.0
-	_push(0.0, start)
-	while not _heap_states.is_empty():
-		var key: float = _heap_keys[0]
-		var state: int = _pop()
-		if key > _cost[state]:
+	_heap.push(0.0, start)
+	while not _heap.is_empty():
+		var state: int = _heap.pop()
+		if _heap.key > _cost[state] + 1.0:
 			continue
 		if state == goal:
 			return
@@ -212,7 +219,7 @@ func _relax(from: int, to: int, cost: float) -> void:
 	if total < _cost[to]:
 		_cost[to] = total
 		_from[to] = from
-		_push(total, to)
+		_heap.push(total, to)
 
 
 ## One number for a link, the same in both directions.
@@ -224,44 +231,3 @@ func _key(a: int, b: int) -> int:
 	# The higher point lies east (1), or in the next row: west, below or east of it.
 	var slot: int = 4 if away == 1 else 6 + away - _land.side
 	return low * 16 + slot
-
-
-func _push(key: float, state: int) -> void:
-	var i: int = _heap_keys.size()
-	_heap_keys.append(key)
-	_heap_states.append(state)
-	while i > 0:
-		var up: int = (i - 1) >> 1
-		if _heap_keys[up] <= key:
-			break
-		_heap_keys[i] = _heap_keys[up]
-		_heap_states[i] = _heap_states[up]
-		i = up
-	_heap_keys[i] = key
-	_heap_states[i] = state
-
-
-func _pop() -> int:
-	var top: int = _heap_states[0]
-	var last: int = _heap_keys.size() - 1
-	var key: float = _heap_keys[last]
-	var state: int = _heap_states[last]
-	_heap_keys.resize(last)
-	_heap_states.resize(last)
-	if last == 0:
-		return top
-	var i: int = 0
-	while true:
-		var child: int = i * 2 + 1
-		if child >= last:
-			break
-		if child + 1 < last and _heap_keys[child + 1] < _heap_keys[child]:
-			child += 1
-		if _heap_keys[child] >= key:
-			break
-		_heap_keys[i] = _heap_keys[child]
-		_heap_states[i] = _heap_states[child]
-		i = child
-	_heap_keys[i] = key
-	_heap_states[i] = state
-	return top
