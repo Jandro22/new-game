@@ -110,6 +110,16 @@ events. Proposed, in order of what depends on what:
 4. **Imperfect information:** noisy sightings of ships, sorties and truck traffic, which allows feints.
 5. **Scorched earth and a few map changes:** demolished stores, bridges, dirt strips, beach landings, mined straits.
 
+## Battles
+**Decided:** where the player is, battles are settled bullet by bullet. No formula decides a hit or a death there.
+
+Proposed around that:
+- Far from the player, Lanchester-style formulas with frontage, supply and breaking points stand in for the
+  bullets. Their fire rates and cover values are measured from bot fights run without graphics.
+- Each soldier's record carries over both ways. Nothing is rolled again: the dead stay dead.
+- Everything that can shoot at the player is simulated in full.
+- Bots still need suppression, morale, wounds, carried ammunition and cover that bullets can go through.
+
 ## Technical direction (proposed)
 - **Layered simulation.** Only the area around the player is fully simulated (physics, per-soldier AI). Farther out, squads are simplified. The rest of the front is a strategic simulation with no scene nodes. Fighters move between layers without visible popping.
 - **War state in plain classes**, so the campaign runs and is tested without a scene.
