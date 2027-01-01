@@ -165,3 +165,46 @@ func absorb(id: int, health: float, down: bool, mags_left: int, morale: float) -
 			e.mags_left = maxi(mags_left, 0)
 			e.morale = clampf(morale, -1.0, 1.0)
 			return
+
+
+## Moves up to `count` fit soldiers into `dest` so captures never create soldiers from nothing.
+func transfer_fit_to(dest: Ledger, count: int) -> int:
+	var moved: int = 0
+	var remaining: Array[Entry] = []
+	for e: Entry in entries:
+		if moved < count and e.is_fit():
+			dest.entries.append(e)
+			moved += 1
+		else:
+			remaining.append(e)
+	entries = remaining
+	return moved
+
+
+## Replenishes magazines on fit soldiers up to `max_per_soldier` from real base supply.
+func resupply_mags(available: int, max_per_soldier: int = 7) -> int:
+	var used: int = 0
+	for e: Entry in entries:
+		if used >= available:
+			break
+		if e.is_fit() and e.mags_left < max_per_soldier:
+			var give: int = mini(max_per_soldier - e.mags_left, available - used)
+			e.mags_left += give
+			used += give
+	return used
+
+
+## Advances downed soldiers over time: some recover to wounded, some die without evacuation.
+func step_casualties(hours: float, rng: RandomNumberGenerator) -> void:
+	var p_die: float = 1.0 - exp(-0.04 * maxf(hours, 0.0))
+	var p_recover: float = 1.0 - exp(-0.02 * maxf(hours, 0.0))
+	for e: Entry in entries:
+		if e.health_state != HealthState.DOWN:
+			continue
+		var roll: float = rng.randf()
+		if roll < p_die:
+			e.health_state = HealthState.DEAD
+			e.health = 0.0
+		elif roll < p_die + p_recover:
+			e.health_state = HealthState.WOUNDED
+			e.health = 70.0

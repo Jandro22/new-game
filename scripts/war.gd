@@ -184,17 +184,23 @@ func advance(until: float) -> void:
 	now = until
 
 
-## Hands a base to a faction, with everything that follows from it.
-func capture(node: int, faction: int) -> void:
+## Hands a base to a faction, moving surviving attackers in when `from_node` is provided.
+func capture(node: int, faction: int, from_node: int = -1) -> void:
 	var base: Base = bases[node]
 	_settle(base)
 	var kept: float = SPOILS * mutations.scorched_multiplier(node)
 	for good: int in Good.size():
 		base.stock[good] *= 0.0 if good == Good.TROOPS else kept
 	base.faction = faction
-	base.ledger = Ledger.create(
-		maxi(GARRISON[net.types[node] + 1] / 20, 8), int(now) + node * 17, 7
-	)
+	if from_node >= 0 and bases[from_node].ledger != null:
+		base.ledger = Ledger.new()
+		bases[from_node].ledger.transfer_fit_to(
+			base.ledger, maxi(bases[from_node].ledger.fit_count() >> 1, 1)
+		)
+	elif base.ledger == null:
+		base.ledger = Ledger.create(
+			maxi(GARRISON[net.types[node] + 1] / 20, 8), int(now) + node * 17, 7
+		)
 	base.ordering = false
 	base.busy = [0, 0, 0, 0]
 	base.queue = [[], [], [], []]
@@ -453,9 +459,18 @@ func _resolve_attacks(faction: int) -> void:
 			var step: Attrition.StepResult = Attrition.step_hour(
 				base.ledger, enemy.ledger, cfg, _rng
 			)
+			base.ledger.step_casualties(2.0, _rng)
+			enemy.ledger.step_casualties(2.0, _rng)
+			if base.stock[Good.SUPPLIES] > 1.0:
+				var given: int = base.ledger.resupply_mags(
+					int(minf(base.stock[Good.SUPPLIES], 20.0))
+				)
+				base.stock[Good.SUPPLIES] = maxf(
+					base.stock[Good.SUPPLIES] - float(given) * 0.05, 0.0
+				)
 			battles += 1
 			if step.broken_b and not step.broken_a:
-				capture(enemy_node, faction)
+				capture(enemy_node, faction, node)
 			break
 
 

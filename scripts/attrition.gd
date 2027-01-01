@@ -74,10 +74,16 @@ static func step_hour(a: Ledger, b: Ledger, cfg: Config, rng: RandomNumberGenera
 	res.casualties_b = _apply_losses(b, expected_losses_b, cfg.wounded_share, rng)
 	res.casualties_a = _apply_losses(a, expected_losses_a, cfg.wounded_share, rng)
 
-	var loss_pct_a: float = 1.0 - float(a.fit_count()) / float(maxi(a.entries.size(), 1))
-	var loss_pct_b: float = 1.0 - float(b.fit_count()) / float(maxi(b.entries.size(), 1))
-	res.broken_a = loss_pct_a >= cfg.break_loss_a or a.total_mags() == 0 or a.fit_count() == 0
-	res.broken_b = loss_pct_b >= cfg.break_loss_b or b.total_mags() == 0 or b.fit_count() == 0
+	res.broken_a = (
+		a.mean_morale() <= (0.25 - cfg.break_loss_a * 0.5)
+		or a.total_mags() == 0
+		or a.fit_count() == 0
+	)
+	res.broken_b = (
+		b.mean_morale() <= (0.25 - cfg.break_loss_b * 0.5)
+		or b.total_mags() == 0
+		or b.fit_count() == 0
+	)
 	return res
 
 

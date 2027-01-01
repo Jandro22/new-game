@@ -19,6 +19,7 @@ class Record:
 var records: Array[Record] = []
 var _closed_edges: Dictionary[Vector2i, bool] = {}
 var _pack_trails: Dictionary[Vector2i, float] = {}
+var _pack_owners: Dictionary[Vector2i, int] = {}
 var _beachheads: Dictionary[int, int] = {}
 var _scorched: Dictionary[int, float] = {}
 
@@ -65,6 +66,7 @@ func add_pack_trail(
 ) -> void:
 	var key: Vector2i = _edge_key(from_node, to_node)
 	_pack_trails[key] = clampf(capacity, 0.05, 0.5)
+	_pack_owners[key] = faction
 	var r: Record = Record.new()
 	r.kind = Kind.PACK_TRAIL
 	r.from_node = from_node
@@ -84,6 +86,13 @@ func edge_capacity(from_node: int, to_node: int) -> float:
 	if _closed_edges.has(key):
 		return _pack_trails.get(key, 0.0)
 	return 1.0 + _pack_trails.get(key, 0.0)
+
+
+## Owner-scoped pack trail capacity: enemies cannot use another faction's mountain pack trail.
+func edge_capacity_for(from_node: int, to_node: int, faction: int) -> float:
+	var key: Vector2i = _edge_key(from_node, to_node)
+	var trail: float = _pack_trails.get(key, 0.0) if _pack_owners.get(key, -1) == faction else 0.0
+	return trail if _closed_edges.has(key) else 1.0 + trail
 
 
 func has_beachhead(node: int) -> bool:
