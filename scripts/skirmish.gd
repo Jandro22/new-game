@@ -381,7 +381,10 @@ func call_mortar(
 		launch_pos = launch_origin
 	var flight_time: float = clampf(flight_distance / 42.0, 2.6, 14.0)
 	var velocity: Vector3 = Ordnance.solve_arc_velocity(
-		launch_pos, target_pos, flight_time, Ordnance.SHELL_DRAG[kind]
+		launch_pos,
+		target_pos,
+		flight_time,
+		Ordnance.SHELL_DRAG[kind] * projectiles.atmosphere.density
 	)
 	var mesh: MeshInstance3D = MeshInstance3D.new()
 	var sphere: SphereMesh = SphereMesh.new()
@@ -443,7 +446,9 @@ func _step_shells(delta: float) -> void:
 		var pos: Vector3 = shell["pos"]
 		var vel: Vector3 = shell["vel"]
 		var target_pos: Vector3 = shell["target"]
-		var next: Array[Vector3] = Ballistics.advance(pos, vel, Ordnance.SHELL_DRAG[kind], delta)
+		var next: Array[Vector3] = Ballistics.advance(
+			pos, vel, Ordnance.SHELL_DRAG[kind] * projectiles.atmosphere.density, delta
+		)
 		var previous: Vector3 = pos
 		pos = next[0]
 		vel = next[1]
@@ -548,7 +553,7 @@ func _spawn(team: int, slot: int) -> void:
 		world_queries.invalidate()
 	var bot: Bot = Bot.new(soldier, self, cover)
 	bot.weapon.spares = MAGAZINES
-	Loadout.issue(bot.weapon, slot)
+	Loadout.issue(bot.weapon, slot, bots.size())
 	bots.append(bot)
 	soldier.downed.connect(_on_casualty.bind(bot))
 	soldier.died.connect(_on_casualty.bind(bot))

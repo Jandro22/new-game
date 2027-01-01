@@ -55,13 +55,16 @@ static func _worth_a_rocket(bot: Bot, battle: Skirmish, aim: Vector3, distance: 
 		return false
 	if distance < Loadout.LAUNCH_NEAR or distance > Loadout.LAUNCH_FAR:
 		return false
+	var from: Vector3 = bot.soldier.position
+	var ahead: Vector3 = (aim - from).normalized()
 	for other: Bot in battle.bots:
 		var body: Soldier = other.soldier
-		if (
-			body.team == bot.soldier.team
-			and body.is_fit()
-			and body.position.distance_to(aim) < 10.0
-		):
+		if body.team != bot.soldier.team or not body.is_fit():
+			continue
+		# Nobody near the burst, and nobody in the backblast.
+		if body.position.distance_to(aim) < 10.0:
+			return false
+		if Backblast.damage(from, ahead, body.position) > 0.0:
 			return false
 	return true
 

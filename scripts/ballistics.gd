@@ -4,6 +4,21 @@ extends RefCounted
 
 const GRAVITY: float = 9.81
 const MAX_STEP: float = 1.0 / 240.0
+const SPEED_OF_SOUND: float = 343.0
+## How drag changes with speed, after the G7 curve, as a share of its value at Mach 2.3.
+const MACH: Array[float] = [0.8, 0.95, 1.05, 1.2, 1.5, 2.0, 2.5, 3.5]
+const FACTOR: Array[float] = [0.5, 0.9, 1.4, 1.38, 1.22, 1.07, 0.97, 0.85]
+
+
+## What to multiply a round's drag by at a speed through the air.
+static func wave_drag(speed: float) -> float:
+	var mach: float = speed / SPEED_OF_SOUND
+	if mach <= MACH[0]:
+		return FACTOR[0]
+	for i: int in range(1, MACH.size()):
+		if mach <= MACH[i]:
+			return lerpf(FACTOR[i - 1], FACTOR[i], inverse_lerp(MACH[i - 1], MACH[i], mach))
+	return FACTOR[-1]
 
 
 ## Advances one projectile and returns [position, velocity].
@@ -12,9 +27,11 @@ static func advance(
 ) -> Array[Vector3]:
 	var steps: int = maxi(ceili(delta / MAX_STEP), 1)
 	var step: float = delta / steps
+	# Speed barely changes within a tick, so the curve is read once.
+	var felt: float = drag * wave_drag((velocity - wind).length())
 	for i: int in steps:
 		var air: Vector3 = velocity - wind
-		var accel: Vector3 = Vector3.DOWN * GRAVITY - air * air.length() * drag
+		var accel: Vector3 = Vector3.DOWN * GRAVITY - air * air.length() * felt
 		position += velocity * step + accel * (0.5 * step * step)
 		velocity += accel * step
 	return [position, velocity]

@@ -45,7 +45,7 @@ var _player: AnimationPlayer
 var _bones: Skeleton3D
 var _clip: String = ""
 var _waited: float = 0.0
-var _gun: Array[MeshInstance3D] = []
+var _gun: Array[Node3D] = []
 ## The model and stance the held meshes were made for.
 var _held: String = ""
 
@@ -172,15 +172,20 @@ func _arm_with() -> void:
 	if not _who.armed:
 		return
 	var wanted: String = GunArt.model(_who.carried, _side())
-	var key: String = wanted + str(_who.prone)
+	var key: String = "%s %d %s" % [wanted, _who.carried, _who.prone]
 	if key == _held:
 		return
 	_held = key
-	for old: MeshInstance3D in _gun:
+	for old: Node3D in _gun:
 		old.queue_free()
 	_gun.clear()
-	for part: String in GunArt.meshes(wanted, _who.prone):
-		_gun.append(put(_bones, part, steel()))
+	var kind: Weapon.Kind = _who.carried
+	if not GunShapes.PARTS.has(kind) or GunShapes.builds_on_rifle(kind):
+		for part: String in GunArt.meshes(wanted, _who.prone):
+			_gun.append(put(_bones, part, steel()))
+	var shape: BoneAttachment3D = GunShapes.make(_bones, kind, steel())
+	if shape != null:
+		_gun.append(shape)
 
 
 ## Blue wears the woodland print, everyone else olive drab.
@@ -248,7 +253,7 @@ func _choose() -> float:
 
 func _process(delta: float) -> void:
 	_arm_with()
-	for part: MeshInstance3D in _gun:
+	for part: Node3D in _gun:
 		part.visible = not _who.surrendered
 	_follow()
 	var camera: Camera3D = get_viewport().get_camera_3d()

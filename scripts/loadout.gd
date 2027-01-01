@@ -19,7 +19,10 @@ const LAUNCH_FAR: float = 140.0
 
 
 ## Hands a soldier their role's weapon, once. A carried weapon keeps its state.
-static func issue(weapon: Weapon, place: int) -> void:
+static func issue(weapon: Weapon, place: int, serial: int = place) -> void:
+	weapon.serial = serial
+	if weapon.holstered != null:
+		weapon.holstered.serial = serial
 	if weapon.issued:
 		return
 	var spares: int = weapon.spares
@@ -29,6 +32,7 @@ static func issue(weapon: Weapon, place: int) -> void:
 	weapon.spares = mini(spares, weapon.max_spares)
 	if launcher:
 		weapon.holstered = Weapon.make(Weapon.Kind.LAUNCHER, true)
+		weapon.holstered.serial = serial
 		weapon.holstered.spares = weapon.holstered.max_spares
 
 

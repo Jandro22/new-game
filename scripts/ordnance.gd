@@ -155,11 +155,15 @@ static func solve_arc_velocity(
 	var vx: float = diff.x / t
 	var vz: float = diff.z / t
 	var vy: float = (diff.y + 0.5 * Ballistics.GRAVITY * t * t) / t
-	# Compensate roughly for aerodynamic drag so the full arc lands near `to`.
+	# Fly it, see where it comes down at that time, and correct for the miss.
 	var vel: Vector3 = Vector3(vx, vy, vz)
-	var speed: float = vel.length()
-	var drag_boost: float = 1.0 + clampf(drag * speed * t * 0.55, 0.0, 0.45)
-	return Vector3(vx * drag_boost, vy * (1.0 + (drag_boost - 1.0) * 0.45), vz * drag_boost)
+	var step: float = t / 120.0
+	for pass_number: int in 4:
+		var state: Array[Vector3] = [from, vel]
+		for i: int in 120:
+			state = Ballistics.advance(state[0], state[1], drag, step)
+		vel += (to - state[0]) / t
+	return vel
 
 
 static func make_launch_sound() -> AudioStreamWAV:

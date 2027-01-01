@@ -151,6 +151,8 @@ var overheated: bool = false
 var jammed: bool = false
 var fouling: float = 0.0
 var fired: int = 0
+## Tells this gun from others of its kind, so that they do not all jam on the same round.
+var serial: int = 0
 
 var _clearing: bool = false
 var _cooldown: float = 0.0
@@ -271,4 +273,4 @@ func zero_angle() -> float:
 
 ## A repeatable number from 0 to 1 for this round, so identical fights stay identical.
 func _roll() -> float:
-	return fposmod(sin(float(fired) * 12.9898 + kind * 78.233) * 43758.5453, 1.0)
+	return float(hash(Vector3i(serial, kind, fired)) % 1000003) / 1000003.0

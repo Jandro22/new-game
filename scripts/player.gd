@@ -556,7 +556,10 @@ func _update_weapon(delta: float) -> void:
 	var moving: float = clampf(horizontal_speed() / MovementModel.SPRINT_SPEED, 0.0, 1.0)
 	var spread: float = weapon.spread(aiming, moving, is_on_floor()) * (1.0 + _suppression * 1.8)
 	spread *= condition.unsteadiness() * (weapon.brace_bonus if braced else 1.0)
-	var aim: Basis = Basis.from_euler(Vector3(pitch + _recoil, yaw + _recoil_yaw, 0.0))
+	var held_off: Vector2 = _view.aim_offset if aiming else Vector2.ZERO
+	var aim: Basis = Basis.from_euler(
+		Vector3(pitch + _recoil + held_off.y, yaw + _recoil_yaw + held_off.x, 0.0)
+	)
 	var offset: Vector2 = Vector2.from_angle(randf() * TAU) * sqrt(randf()) * spread
 	var direction: Vector3 = (
 		aim

@@ -14,6 +14,12 @@ const LIFETIME: float = 4.0
 const TRACER_LENGTH: float = 9.0
 const MAX_MARKS: int = 200
 const MAX_SURFACES_PER_TICK: int = 4
+## A rocket that strikes sooner than this has not armed.
+const ARMING: float = 12.0
+## Millimetres of steel the shaped charge's jet defeats, whatever the rocket's speed.
+const JET_DEPTH: float = 300.0
+## Below this a light fast round no longer breaks apart in flesh.
+const FRAGMENTS_ABOVE: float = 750.0
 ## How far past a surface the bullet restarts, so it does not hit it again.
 const SKIN: float = 0.002
 
@@ -69,6 +75,8 @@ func fire(
 	bullet.suppression = weapon.suppression
 	bullet.warhead = weapon.kind == Weapon.Kind.LAUNCHER
 	_live.append(bullet)
+	if bullet.warhead:
+		Backblast.fire(self, origin, velocity.normalized())
 	if launched.has_connections():
 		launched.emit(bullet)
 	if not shooter.is_valid():
@@ -214,7 +222,7 @@ func _strike(bullet: Projectile, result: Dictionary) -> bool:
 	hit.round = bullet
 	hit.flight_time = bullet.age
 	hit.speed = bullet.velocity.length()
-	if bullet.warhead:
+	if bullet.warhead and hit.distance >= ARMING:
 		impacted.emit(hit)
 		Blast.detonate(
 			self,
@@ -222,7 +230,9 @@ func _strike(bullet: Projectile, result: Dictionary) -> bool:
 			Ordnance.Kind.ROCKET,
 			atan2(bullet.velocity.z, bullet.velocity.x)
 		)
+		_jet(bullet, hit, result["shape"])
 		return false
+	bullet.warhead = false
 	var direction: Vector3 = bullet.velocity / maxf(hit.speed, 0.001)
 	var object: CollisionObject3D = hit.collider as CollisionObject3D
 	var shape: CollisionShape3D = object.shape_owner_get_owner(
@@ -237,6 +247,9 @@ func _strike(bullet: Projectile, result: Dictionary) -> bool:
 		wound = soldier_part.take_bullet(bullet.velocity, hit.position, hit.normal, thickness)
 		# A bullet that has glanced or passed through something tumbles, and tears wider.
 		wound.damage *= 1.3 if bullet.tumbling else 1.0
+		# A light round still whole and very fast breaks up inside, and does more harm.
+		if not bullet.tumbling and bullet.mass <= 0.0045 and hit.speed > FRAGMENTS_ABOVE:
+			wound.damage *= 1.2
 		hit.outcome = wound.outcome
 		hit.damage = wound.damage
 		hit.armored = wound.armored
@@ -266,6 +279,12 @@ func _strike(bullet: Projectile, result: Dictionary) -> bool:
 			after = layer.velocity
 			if Penetration.HARD.has(material):
 				_spall(hit, bullet)
+			if layer.outcome == Penetration.Outcome.PENETRATED:
+				after = _deflect(after, hit.speed, hit.position)
+				if Penetration.HARD.has(material) and not bullet.chip:
+					# The far face breaks away behind the round.
+					var exit: Vector3 = hit.position + direction * (thickness + SKIN * 2.0)
+					_chips(bullet, exit, direction, hit.speed * 0.3, 0.0004, 4)
 
 	# Mark before any damage, so the mark rides along with a falling body.
 	if not object is Player:
@@ -299,19 +318,59 @@ func _strike(bullet: Projectile, result: Dictionary) -> bool:
 func _spall(hit: Impact, bullet: Projectile) -> void:
 	if bullet.chip or hit.speed < 350.0:
 		return
-	var across: Vector3 = hit.normal.cross(bullet.velocity).normalized()
-	for i: int in 3:
+	_chips(bullet, hit.position + hit.normal * 0.02, hit.normal, hit.speed * 0.25, 0.0004, 3)
+
+
+## Short-lived splinters fanned about `axis`.
+func _chips(
+	from: Projectile, at: Vector3, axis: Vector3, speed: float, mass: float, count: int
+) -> void:
+	var across: Vector3 = axis.cross(Vector3.UP if absf(axis.y) < 0.9 else Vector3.RIGHT)
+	across = across.normalized()
+	for i: int in count:
 		var chip: Projectile = Projectile.new()
 		chip.chip = true
-		chip.position = hit.position + hit.normal * 0.02
-		chip.origin = chip.position
-		chip.previous = chip.position
-		chip.velocity = (hit.normal + across * (i - 1) * 0.8).normalized() * hit.speed * 0.25
-		chip.mass = 0.0004
+		chip.position = at
+		chip.origin = at
+		chip.previous = at
+		var fan: Vector3 = across.rotated(axis, TAU * i / count) * 0.45
+		chip.velocity = (axis + fan).normalized() * speed
+		chip.mass = mass
 		chip.drag = 0.02
 		chip.age = LIFETIME - 0.05
-		chip.side = bullet.side
+		chip.side = from.side
+		chip.shooter = from.shooter
 		_live.append(chip)
+
+
+## Getting through something knocks a round off line, the more speed it lost the further. The
+## same hit always deflects the same way.
+static func _deflect(after: Vector3, before: float, at: Vector3) -> Vector3:
+	var lost: float = 1.0 - clampf(after.length() / maxf(before, 0.001), 0.0, 1.0)
+	var spin: float = float(hash(Vector3i(at * 1000.0)) % 6283) / 1000.0
+	var across: Vector3 = after.cross(Vector3.UP).normalized()
+	if across.is_zero_approx():
+		return after
+	return after.rotated(across.rotated(after.normalized(), spin), lost * 0.08)
+
+
+## The shaped charge's jet. It carries on through anything thinner than it can cut, and throws
+## metal and masonry into what is behind.
+func _jet(bullet: Projectile, hit: Impact, shape_index: int) -> void:
+	var object: CollisionObject3D = hit.collider as CollisionObject3D
+	var direction: Vector3 = bullet.velocity.normalized()
+	if object is Truck:
+		(object as Truck).damage(60.0)
+	if object == null or object is SoldierPart or object is Player:
+		return
+	var shape: CollisionShape3D = object.shape_owner_get_owner(object.shape_find_owner(shape_index))
+	var material: StringName = object.get_meta(&"material", &"")
+	var thickness: float = _thickness(shape, hit.position, direction)
+	if not Penetration.MATERIALS.has(material):
+		return
+	if thickness * 1000.0 * Penetration.MATERIALS[material] >= JET_DEPTH:
+		return
+	_chips(bullet, hit.position + direction * (thickness + SKIN * 2.0), direction, 700.0, 0.002, 8)
 
 
 ## Metres of a box shape along the path. Other shapes count as too thick to pass.

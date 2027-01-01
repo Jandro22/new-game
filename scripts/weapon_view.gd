@@ -13,6 +13,10 @@ const SHOULDERS: Dictionary[String, Vector3] = {
 	"l": Vector3(-0.22, -0.44, -0.10), "r": Vector3(0.27, -0.40, 0.08)
 }
 
+## How far the sights are off the centre of view while aiming, as (yaw, pitch). Rounds go where
+## the sights point.
+var aim_offset: Vector2 = Vector2.ZERO
+
 var _kick: float = 0.0
 var _kick_pitch: float = 0.0
 var _kick_roll: float = 0.0
@@ -21,6 +25,8 @@ var _bob: float = 0.0
 var _flash_left: float = 0.0
 var _reload_blend: float = 0.0
 var _flash: OmniLight3D = OmniLight3D.new()
+var _hip: Vector3 = HIP
+var _turn: Vector3 = Vector3.ZERO
 var _kind: Weapon.Kind = Weapon.Kind.RIFLE
 var _rig: Node3D
 var _arms: Array[MeshInstance3D] = []
@@ -75,7 +81,13 @@ func animate(
 	_reload_blend = lerpf(_reload_blend, 1.0 if reloading else 0.0, 1.0 - exp(-10.0 * delta))
 	var reload_pos: Vector3 = Vector3(-0.06, -0.14, 0.05) * _reload_blend
 	_look_sway = _look_sway.lerp(Vector2.ZERO, 1.0 - exp(-10.0 * delta))
-	# Down the sights nothing may move them off the line the rounds take.
+	# Down the sights the whole gun turns about the eye, so sights and rounds stay together.
+	var wanted: Vector2 = Vector2.ZERO
+	if aiming and not reloading:
+		var step: float = clampf(stride / MovementModel.SPRINT_SPEED, 0.0, 1.0)
+		wanted = sway_offset * 0.35 + _look_sway * 0.1
+		wanted += Vector2(sin(_bob), absf(cos(_bob)) - 0.5) * step * 0.006
+	aim_offset = aim_offset.lerp(wanted, 1.0 - exp(-14.0 * delta))
 	var loose: float = 0.0 if aiming else 1.0
 	var target: Vector3 = (
 		base
@@ -83,18 +95,22 @@ func animate(
 		+ Vector3(
 			(sin(_bob) * sway + sway_offset.x + _look_sway.x) * loose,
 			(absf(cos(_bob)) * sway + sway_offset.y + _look_sway.y) * loose,
-			_kick * (1.0 if not aiming else 0.25)
+			_kick * (1.0 if not aiming else 0.6)
 		)
 	)
-	position = position.lerp(target, 1.0 - exp(-22.0 * delta))
+	_hip = _hip.lerp(target, 1.0 - exp(-22.0 * delta))
 	var target_rot: Vector3 = Vector3(
 		_kick_pitch - (0.35 if sprinting else 0.0) - _reload_blend * 0.65 + _look_sway.y * 1.4,
 		(0.32 if sprinting else 0.0) - _look_sway.x * 1.8,
 		_kick_roll + _reload_blend * 0.55 - (0.22 if sprinting else 0.0) + _look_sway.x * 1.2
 	)
 	if aiming and not reloading:
-		target_rot = Vector3.ZERO
-	rotation = rotation.lerp(target_rot, 1.0 - exp(-18.0 * delta))
+		# Only a roll about the line of sight, which leaves the sights where they are.
+		target_rot = Vector3(0.0, 0.0, _kick_roll)
+	_turn = _turn.lerp(target_rot, 1.0 - exp(-18.0 * delta))
+	var swing := Basis.from_euler(Vector3(aim_offset.y, aim_offset.x, 0.0))
+	position = swing * _hip
+	basis = swing * Basis.from_euler(_turn)
 	_kick = lerpf(_kick, 0.0, 1.0 - exp(-16.0 * delta))
 	_kick_pitch = lerpf(_kick_pitch, 0.0, 1.0 - exp(-14.0 * delta))
 	_kick_roll = lerpf(_kick_roll, 0.0, 1.0 - exp(-14.0 * delta))
@@ -140,15 +156,18 @@ func _hold_rifle() -> void:
 		SoldierModel.put(bones, "fp_us", SoldierModel.cloth(0)),
 		SoldierModel.put(bones, "hands", SoldierModel.skin(0)),
 	]
-	for part: String in GunArt.meshes(gun, false):
-		meshes.append(SoldierModel.put(bones, part, SoldierModel.steel()))
+	var shaped: bool = GunShapes.PARTS.has(_kind)
+	if not shaped or GunShapes.builds_on_rifle(_kind):
+		for part: String in GunArt.meshes(gun, false):
+			meshes.append(SoldierModel.put(bones, part, SoldierModel.steel()))
+	GunShapes.make(bones, _kind, SoldierModel.steel())
 	for mesh: MeshInstance3D in meshes:
 		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mesh.lod_bias = 128.0
 		mesh.extra_cull_margin = 2.0
 	_arms = [meshes[0], meshes[1]]
 	var from_grip := Transform3D(Basis.IDENTITY, -rest.origin)
-	var sight: Vector3 = GunArt.SIGHTS[gun] - GunArt.SIGHTS["M16A2"]
+	var sight: Vector3 = GunShapes.SIGHTS.get(_kind, GunArt.SIGHTS[gun]) - GunArt.SIGHTS["M16A2"]
 	var grip: Vector3 = GRIP - sight
 	rig.transform = Transform3D(Basis.IDENTITY, grip) * from_grip * held.affine_inverse()
 	var to_view: Transform3D = global_transform.affine_inverse() * bones.global_transform
