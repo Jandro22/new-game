@@ -6,7 +6,7 @@ var _area: Arena
 
 func _ready() -> void:
 	InputActions.register()
-	_load(Skirmish.new(), "Skirmish")
+	_load(_make_depot(), "Skirmish")
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -17,7 +17,15 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif _area is TestRange:
 		_load(RoadTrip.new(), "RoadTrip")
 	else:
-		_load(Skirmish.new(), "Skirmish")
+		_load(_make_depot(), "Skirmish")
+
+
+func _make_depot() -> Skirmish:
+	var skirmish: Skirmish = Skirmish.new()
+	skirmish.layout_path = Skirmish.DEPOT_LAYOUT
+	skirmish.squad_size = 16
+	skirmish.mortars_enabled = true
+	return skirmish
 
 
 func _load(area: Arena, node_name: String) -> void:
