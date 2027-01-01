@@ -7,9 +7,13 @@ signal impacted(hit: Impact)
 const LIFETIME: float = 4.0
 const TRACER_LENGTH: float = 9.0
 const MAX_MARKS: int = 200
+const MAX_SURFACES_PER_TICK: int = 4
+## How far past a surface the bullet restarts, so it does not hit it again.
+const SKIN: float = 0.002
 
 var _live: Array[Projectile] = []
-var _marks: Array[MeshInstance3D] = []
+## Untyped so that freed marks can still be held and replaced.
+var _marks: Array = []
 var _next_mark: int = 0
 var _tracer_mesh: ImmediateMesh = ImmediateMesh.new()
 var _mark_mesh: SphereMesh = SphereMesh.new()
@@ -50,23 +54,36 @@ func _physics_process(delta: float) -> void:
 	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
 	for i: int in range(_live.size() - 1, -1, -1):
 		var bullet: Projectile = _live[i]
+		bullet.previous = bullet.position
+		if not _fly(bullet, space, delta) or bullet.age > LIFETIME:
+			_live.remove_at(i)
+
+
+## Moves one bullet through a tick, including every surface met on the way.
+## Returns false once the bullet has stopped.
+func _fly(bullet: Projectile, space: PhysicsDirectSpaceState3D, delta: float) -> bool:
+	var left: float = delta
+	for surface: int in MAX_SURFACES_PER_TICK:
 		var next: Array[Vector3] = Ballistics.advance(
-			bullet.position, bullet.velocity, bullet.drag, delta
+			bullet.position, bullet.velocity, bullet.drag, left
 		)
 		var query: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(
 			bullet.position, next[0], 0xFFFFFFFF, [bullet.shooter]
 		)
 		var result: Dictionary = space.intersect_ray(query)
-		bullet.age += delta
-		if result:
-			_hit(bullet, result, next[1], delta)
-			_live.remove_at(i)
-			continue
-		bullet.previous = bullet.position
-		bullet.position = next[0]
-		bullet.velocity = next[1]
-		if bullet.age > LIFETIME:
-			_live.remove_at(i)
+		if result.is_empty():
+			bullet.age += left
+			bullet.position = next[0]
+			bullet.velocity = next[1]
+			return true
+		var travel: float = maxf(bullet.position.distance_to(next[0]), 0.001)
+		var part: float = clampf(bullet.position.distance_to(result["position"]) / travel, 0.0, 1.0)
+		bullet.age += left * part
+		left *= 1.0 - part
+		bullet.velocity = bullet.velocity.lerp(next[1], part)
+		if not _strike(bullet, result):
+			return false
+	return true
 
 
 func _process(_delta: float) -> void:
@@ -98,42 +115,96 @@ func _draw_tracer(bullet: Projectile, fraction: float, eye: Vector3) -> void:
 		_tracer_mesh.surface_add_vertex(corner)
 
 
-func _hit(bullet: Projectile, result: Dictionary, velocity: Vector3, delta: float) -> void:
+## Resolves a surface: reports it, then leaves the bullet past it or stops it.
+func _strike(bullet: Projectile, result: Dictionary) -> bool:
 	var hit: Impact = Impact.new()
 	hit.position = result["position"]
 	hit.normal = result["normal"]
 	hit.collider = result["collider"]
 	hit.distance = bullet.origin.distance_to(hit.position)
-	var part: float = clampf(
-		bullet.position.distance_to(hit.position) / maxf(bullet.velocity.length() * delta, 0.001),
-		0.0,
-		1.0
+	hit.flight_time = bullet.age
+	hit.speed = bullet.velocity.length()
+	var direction: Vector3 = bullet.velocity / maxf(hit.speed, 0.001)
+	var object: CollisionObject3D = hit.collider as CollisionObject3D
+	var shape: CollisionShape3D = object.shape_owner_get_owner(
+		object.shape_find_owner(result["shape"])
 	)
-	hit.flight_time = bullet.age - delta * (1.0 - part)
-	hit.speed = bullet.velocity.lerp(velocity, part).length()
-	var body: RigidBody3D = hit.collider as RigidBody3D
-	if body != null:
-		var impulse: Vector3 = bullet.velocity.normalized() * hit.speed * bullet.mass
-		body.apply_impulse(impulse, hit.position - body.global_position)
-	_add_mark(hit)
+	var thickness: float = _thickness(shape, hit.position, direction)
+
+	var after: Vector3 = Vector3.ZERO
+	var soldier_part: SoldierPart = object as SoldierPart
+	var wound: SoldierPart.Wound = null
+	if soldier_part != null:
+		wound = soldier_part.take_bullet(bullet.velocity, hit.position, hit.normal, thickness)
+		hit.outcome = wound.outcome
+		hit.damage = wound.damage
+		hit.armored = wound.armored
+		after = wound.velocity
+	else:
+		var material: StringName = object.get_meta(&"material", &"")
+		var protection: float = INF
+		if Penetration.MATERIALS.has(material):
+			protection = thickness * 1000.0 * Penetration.MATERIALS[material]
+		var layer: Penetration.Result = Penetration.resolve(
+			bullet.velocity, hit.normal, protection, Penetration.HARD.has(material)
+		)
+		hit.outcome = layer.outcome
+		after = layer.velocity
+
+	# Mark before any damage, so the mark rides along with a falling body.
+	_add_mark(hit, hit.position)
+	var momentum: Vector3 = (bullet.velocity - after) * bullet.mass
+	if soldier_part != null:
+		var soldier: Soldier = soldier_part.get_parent() as Soldier
+		var was_alive: bool = soldier.is_alive()
+		soldier.hurt(soldier_part, wound.damage, momentum, hit.position)
+		hit.killed = was_alive and not soldier.is_alive()
+	elif object is RigidBody3D:
+		var body: RigidBody3D = object as RigidBody3D
+		body.apply_impulse(momentum, hit.position - body.global_position)
 	impacted.emit(hit)
+
+	bullet.velocity = after
+	if hit.outcome == Penetration.Outcome.STOPPED:
+		return false
+	if hit.outcome == Penetration.Outcome.RICOCHET:
+		bullet.position = hit.position + hit.normal * SKIN
+		return true
+	bullet.position = hit.position + direction * (thickness + SKIN)
+	_add_mark(hit, hit.position + direction * thickness)
+	return true
+
+
+## Metres of a box shape along the path. Other shapes count as too thick to pass.
+func _thickness(shape: CollisionShape3D, at: Vector3, direction: Vector3) -> float:
+	var box: BoxShape3D = shape.shape as BoxShape3D
+	if box == null:
+		return INF
+	var to_box: Transform3D = shape.global_transform.affine_inverse()
+	return Penetration.box_exit(to_box * at, to_box.basis * direction, box.size)
 
 
 ## Marks stick to what they hit; the oldest is reused once the pool is full.
-func _add_mark(hit: Impact) -> void:
-	var mark: MeshInstance3D = null
-	if _marks.size() < MAX_MARKS:
-		mark = MeshInstance3D.new()
-		mark.mesh = _mark_mesh
-		_marks.append(mark)
-		add_child(mark)
-	else:
-		mark = _marks[_next_mark]
+func _add_mark(hit: Impact, at: Vector3) -> void:
+	if not at.is_finite():
+		return
+	var slot: int = _marks.size()
+	if slot == MAX_MARKS:
+		slot = _next_mark
 		_next_mark = (_next_mark + 1) % MAX_MARKS
+	else:
+		_marks.append(null)
+	# A mark is gone if the body it was stuck to has been removed.
+	if not is_instance_valid(_marks[slot]):
+		var fresh: MeshInstance3D = MeshInstance3D.new()
+		fresh.mesh = _mark_mesh
+		add_child(fresh)
+		_marks[slot] = fresh
+	var mark: MeshInstance3D = _marks[slot] as MeshInstance3D
 	var anchor: Node = hit.collider as Node
 	if anchor != null and mark.get_parent() != anchor:
 		mark.reparent(anchor, false)
-	mark.global_position = hit.position
+	mark.global_position = at
 	mark.reset_physics_interpolation()
 
 
@@ -165,3 +236,7 @@ class Impact:
 	var distance: float
 	var flight_time: float
 	var speed: float
+	var outcome: Penetration.Outcome = Penetration.Outcome.STOPPED
+	var damage: float = 0.0
+	var armored: bool = false
+	var killed: bool = false

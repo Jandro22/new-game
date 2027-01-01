@@ -30,6 +30,8 @@ A singleplayer RTS/FPS: a huge war with the feel of an MMOFPS such as PlanetSide
 - **War state in plain classes**, so the campaign runs and is tested without a scene.
 - **Same orders for everyone.** The player and AI commanders issue orders through one interface, so command authority is only a matter of rank.
 - **Own the ballistics.** Projectiles are simulated in code (drop, travel time, penetration, ricochet), not as rigid bodies.
+- **One protection scale.** Armor and cover are measured in millimetres of steel, so any bullet can be checked against any surface.
+- **Jolt physics** for bodies and ragdolls.
 
 ## Risks
 - Thousands of fighters plus destruction is the hardest combination here. Battle size near the player and destruction detail are the likely limits; measure both early.

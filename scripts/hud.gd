@@ -2,6 +2,11 @@ class_name Hud
 extends CanvasLayer
 ## Crosshair, ammo, speed and a readout of the last bullet to land.
 
+const OUTCOMES: Dictionary[Penetration.Outcome, String] = {
+	Penetration.Outcome.STOPPED: "stopped",
+	Penetration.Outcome.PENETRATED: "went through",
+	Penetration.Outcome.RICOCHET: "ricochet",
+}
 const HELP: String = (
 	"Click to capture mouse, Esc to release\n"
 	+ "WASD move   Shift sprint   Space jump\n"
@@ -49,7 +54,15 @@ func _process(delta: float) -> void:
 
 
 func _on_impact(hit: ProjectileWorld.Impact) -> void:
-	_hit.text = "%.0f m   %.3f s   %.0f m/s" % [hit.distance, hit.flight_time, hit.speed]
+	var text: String = "%.0f m   %.3f s   %.0f m/s" % [hit.distance, hit.flight_time, hit.speed]
+	var part: SoldierPart = hit.collider as SoldierPart
+	var what: String = OUTCOMES[hit.outcome]
+	if part != null:
+		var layer: String = " armor" if hit.armored else ""
+		what = "%s%s: %s, %.0f damage" % [part.name, layer, what, hit.damage]
+		if hit.killed:
+			what += ", KILLED"
+	_hit.text = text + "\n" + what
 	_hit_left = 2.5
 
 
@@ -60,6 +73,7 @@ func _draw_crosshair() -> void:
 
 func _label(node_name: String, preset: Control.LayoutPreset, text: String, size: int) -> Label:
 	var label: Label = Label.new()
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.name = node_name
 	label.text = text
 	label.add_theme_font_size_override(&"font_size", size)

@@ -40,6 +40,8 @@ func _ready() -> void:
 	_collider.shape = _capsule
 	add_child(_collider)
 	_set_height(STAND_HEIGHT)
+	# Living soldiers block the way; fallen ones do not.
+	collision_mask = 1 | Soldier.LIVE_LAYER
 	floor_snap_length = 0.35
 	# The head follows the body's interpolated position, but turns with the mouse at once.
 	_head.name = "Head"
