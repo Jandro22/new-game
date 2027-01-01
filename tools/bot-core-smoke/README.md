@@ -1,6 +1,6 @@
 # Bot core GDExtension smoke test
 
-The Windows x64 debug-template extension registers a single `RefCounted` with an `answer()` method. The build uses Visual Studio 2022 with MSVC 14.44, CMake, Python and Godot 4.8 stable.
+The Windows x64 debug-template extension registers the smoke probe and the first-stage `BotNeighbourGrid` used by skirmishes. The build uses Visual Studio 2022 with MSVC 14.44, CMake, Python and Godot 4.8 stable. Skirmishes fall back to script candidate scans when the extension is absent.
 
 Put a checkout of [godot-cpp at 7d69bf2](https://github.com/godotengine/godot-cpp/commit/7d69bf214ce5f4bd2a75ce9047f606bdd536e679) in `.godot/native/godot-cpp`. Run the following from the project root.
 

@@ -15,6 +15,29 @@ Godot's physics monitor reports the longest tick in roughly one-second windows a
 
 From 128 to 256 soldiers, bot script time grew from 2.40 to 10.11 ms and the physics peaks exceeded the 16.67 ms tick budget. Prioritize replacing full-roster scans and bounding world queries. Use instanced drawing and on-demand body physics to keep scene and physics costs bounded as the roster grows. Freeze new gameplay features until the three detail levels work.
 
+## First stage and build order
+
+At 256 soldiers, mean physics tick time with the same scripted movement and poses was **7.48 ms with soldier parts in the physics space** and **5.52 ms with the parts detached**. Both conditions drew no frames and disabled combat so missing colliders did not change the workload. Each condition ran twice in counterbalanced order and contributed 360 measured ticks after warm-up. Godot's profiler timed individual ticks at fixed 60 Hz. Detaching the bodies saved 1.97 ms in this controlled test. The live fight baseline put bot script alone at 10.11 ms, so start with neighbour search and sight-candidate ordering.
+
+1. Add the native spatial index and sight-candidate ordering to the playable fight. Keep the current bot decisions, bodies, and projectile pipeline during this stage.
+2. Add native world and soldier hit geometry, then move sight and same-tick bullet resolution onto it. Remove standing physics parts once the replacement covers impacts and contact. Add instanced drawing and capped ragdolls.
+3. Move remaining soldier state, decisions, movement and combat into parallel tick phases. Add reduced and distant simulation, squad combat and versioned save/load.
+
+Use focused regressions and scale profiles after each change. Run the 30-seed tolerance comparisons at milestones that can change outcomes, including native hit/ballistics cutover, native decision cutover and mixed-detail combat.
+
+### First-stage measurements
+
+Same skirmish, seed, resolution, warm-up and sampling window as the baseline. Bot time includes building the snapshot and native grid.
+
+| Soldiers | Bot mean (ms/tick) | Physics mean of window peaks (ms/tick) | Render CPU mean (ms/frame) | Render GPU mean (ms/frame) | Frames drawn |
+|---:|---:|---:|---:|---:|---:|
+| 32 | 0.41 | 2.96 | 0.60 | 0.27 | 360 |
+| 64 | 0.75 | 7.16 | 0.80 | 0.27 | 361 |
+| 128 | 1.22 | 13.81 | 1.55 | 0.30 | 347 |
+| 256 | 2.50 | 36.27 | 2.38 | 0.34 | 22 |
+
+At 256 soldiers, mean bot time fell by 75%, while the overall physics tick still exceeded its budget. The stage measures mean time for a 256-soldier full-detail fight. The 512-soldier mixed-detail p95 gate remains pending.
+
 ## Detail levels and budgets
 
 The first performance gate is **512 simulated soldiers plus the player** at 60 physics ticks per second on the baseline machine. Counts are the workload for the mixed-detail benchmark. Combat and player proximity take precedence when assigning detail in play. Also measure a clustered fight to expose the cost when more soldiers require full detail.
@@ -39,7 +62,7 @@ Every soldier reads the same immutable previous-tick state. Write proposed chang
 |---|---|
 | Core workers | Build spatial index partitions. Run per-soldier neighbour, perception candidate, nerve, decision and movement work. Run squad route updates per squad and integrate projectile candidates in parallel. Perform native soldier hit tests. |
 | Core coordinator at barriers | Merge indices and event buffers, enforce request priorities and budgets, resolve conflicting writes and publish the next snapshot. |
-| Godot main thread | Capture player and world inputs, service bounded world collision and navigation batches, and return typed results. Apply published transforms, update instance buffers, and manage scene objects, physics parts, ragdolls, audio and UI. |
+| Godot main thread | Capture player and dynamic world inputs, service bounded navigation and movement-validation batches, and return typed results. Apply published transforms, update instance buffers, and manage scene objects, physics parts, ragdolls, audio and UI. |
 
 Use a small number of batched calls per physics tick between GDScript and the battle-scoped extension. Submit commands and samples, service world requests, and consume pose snapshots and events. Keep engine objects and handles in the adapter. Worker code reads plain simulation data.
 
@@ -47,9 +70,11 @@ Use a small number of batched calls per physics tick between GDScript and the ba
 
 The core owns pose-derived soldier hit shapes. Start with a head sphere and torso and limb capsules keyed by soldier ID and hit region. Use a native XZ grid for broad-phase neighbour and projectile candidates, with exact distance, height and shape tests after lookup. Compute spacing, nearby allies, friendly obstructions and suppression with these native queries. For projectiles, combine native soldier intersections with Godot world intersections by first time of impact. Keep downed soldiers' native hit shapes while they can still take damage.
 
-Ask Godot only about the world. Send batched obstacle and ground sweeps, terrain line-of-sight rays, and navigation path requests. Cap the total at **256 world casts plus 8 path requests per physics tick**, across all batches. Initially reserve **128 casts for projectile sweeps, 80 for movement and ground, and 48 for visibility**. Combat may borrow unused cast slots from the other groups within the total cap. Use stable priorities within each group and carry deferred requests to subsequent ticks. Record queue length, oldest request age and cap hits alongside timings.
+Build a static collision snapshot from map ground heights and simple shapes for cover, walls, ramps and structures. Keep geometry IDs, shape transforms and material information for penetration, and index it for segment tests. Use the same core geometry for sight and projectile sweeps. Apply ordered geometry updates on tick boundaries when cover changes. Sample movable obstacles and the player hit geometry on the main thread into the tick snapshot.
 
-Keep the last validated route or hold at the last validated position when movement requests wait. Refresh cached visibility for routine perception when its turn comes. If a projectile segment cannot be checked, retain its pending sweep and give it priority ahead of new shots; only publish movement and damage for a validated segment. Keep suppression and impact event ordering stable when resolving the backlog. Review sustained overflow against the behavior tolerances before accepting the budgets.
+Resolve every live bullet's sweeps and resulting impacts in the tick in which they occur, using the core geometry and soldier shapes. Bullets never enter a deferred queue or consume a Godot query slot. Preserve the existing penetration and ricochet rules, and validate worst-case projectile load against the tick budget.
+
+Reserve at most **256 world movement-validation casts and 8 path requests per tick** for batched Godot queries. Use stable priorities and carry excess movement/navigation requests forward. Keep the last validated route or hold at the last validated position while waiting. Record queue length, oldest request age and cap hits alongside timings. Review sustained overflow against the behavior tolerances before accepting the budgets.
 
 ## Bodies and drawing
 
@@ -61,11 +86,13 @@ The native hit shapes are available throughout combat. Allocate Godot physics pa
 
 A distant squad owns its route, progress, facing and formation. Its soldiers keep their stable IDs, formation slots, health, nerve, ammo, timers and random-stream state. Resolve a soldier's pose from the squad transform and slot when needed. On promotion, seed individual positions and velocities from that formation and validate placement before close interaction. On demotion, carry individual state into the squad record and assign slots in stable order. Test both transitions for overlapping placement, skipped events and resource changes.
 
+Resolve distant engagements at 6 Hz between enemy squads within effective weapon range and with sight through the core's terrain and cover. A squad may advance, hold, or withdraw under its current order and nerve. At each engagement update, use each eligible soldier's weapon cadence, ammo and random stream to sample fire against exposed opposing soldiers, with odds driven by range, cover and suppression. Debit ammo and apply pinning, wounds and deaths to those soldier IDs. Commit both sides' results from the same input snapshot before updating the squads' orders and movement. Calibrate aggregate fire against the same milestone tolerances. When either squad promotes into local combat, stop the distant engagement at the boundary and carry forward the same soldiers, wounds, deaths, ammunition, timers and next eligible fire times. Promotion itself creates zero casualties or replacements and grants zero ammunition or health. Verify that no update applies distant and local fire for the same soldier and interval.
+
 Save a versioned, tick-boundary snapshot with stable IDs and an explicit field schema. Serialize the battle seed and tick, roster and next ID, soldier and squad records, routes and formation progress, cover claims, live projectiles, random streams, and queued queries or events that affect later ticks. Include map and gameplay-data identifiers for load validation. Rebuild derived indices, hit shapes, instance buffers and transient physics parts from saved state. Verify save/load mid-route and mid-combat by comparing subsequent state and event hashes with an uninterrupted run given the same inputs and world replies.
 
 ## Behaviour validation
 
-Use the existing nerve, squad orders, ballistics and skirmish tests as acceptance cases for their gameplay rules. Evaluate full-detail and mixed-detail fights against the GDScript baseline on paired seeds and representative maps. Start with **30 paired seeds per scenario**, with the same initial forces, loadouts, terrain and exposure. Run scaled performance scenarios independently. There is no tick-for-tick matchup requirement between implementations.
+Use the existing nerve, squad orders, ballistics and skirmish tests as acceptance cases for their gameplay rules. At the milestones above, evaluate full-detail and mixed-detail fights against the GDScript baseline on **30 paired seeds per scenario** with the same initial forces, loadouts, terrain and exposure. Run scaled performance scenarios independently. Compare outcomes within tolerances.
 
 | Measure | Proposed acceptance tolerance |
 |---|---|

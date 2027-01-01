@@ -25,5 +25,25 @@ func _run() -> void:
 		push_error("BotCoreSmoke.answer() did not return 42.")
 		quit(1)
 		return
+	if not _test_neighbour_grid():
+		push_error("BotNeighbourGrid returned unexpected candidates.")
+		quit(1)
+		return
 	print("BotCoreSmoke passed in %s." % mode)
 	quit()
+
+
+func _test_neighbour_grid() -> bool:
+	if not ClassDB.class_exists(&"BotNeighbourGrid"):
+		return false
+	var grid: Object = ClassDB.instantiate(&"BotNeighbourGrid")
+	var points: PackedVector3Array = [
+		Vector3(12.5, 0, 0), Vector3(11.5, 0, 0), Vector3(30, 0, 30), Vector3(12, 0, 0)
+	]
+	grid.call(&"rebuild", points, points, PackedInt32Array([1, 1, 0, -1]))
+	var center: Vector3 = Vector3(12, 0, 0)
+	return (
+		grid.call(&"nearby", center, 1.0) == PackedInt32Array([0, 1, 3])
+		and grid.call(&"sight_order", center, 0) == PackedInt32Array([0, 1])
+		and grid.call(&"sight_order", Vector3(11.5, 0, 0), 0) == PackedInt32Array([1, 0])
+	)

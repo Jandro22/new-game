@@ -85,6 +85,7 @@ var _whistle_sound: AudioStreamWAV = Ordnance.make_whistle_sound()
 var _burst_sound: AudioStreamWAV = Ordnance.make_burst_sound()
 
 var _battle_committed: bool = false
+var _neighbours: SkirmishNeighbours = SkirmishNeighbours.new()
 var _region: NavigationRegion3D = NavigationRegion3D.new()
 var _sound: AudioStreamWAV = WeaponView.make_shot()
 var _spawns: Array[Vector3] = []
@@ -154,6 +155,7 @@ func _physics_process(delta: float) -> void:
 	if not cover_checked and _navigation_ready():
 		cover_checked = true
 		cover.prune(reachable)
+	_neighbours.begin_tick(bots, player)
 	_shots_this_tick = 0
 	for bot: Bot in bots:
 		bot.step(delta)
@@ -162,6 +164,7 @@ func _physics_process(delta: float) -> void:
 			active_time[t] += delta
 			if bot.nerve.is_pinned():
 				pinned_time[t] += delta
+	_neighbours.end_tick()
 	_step_shells(delta)
 	_step_flashes(delta)
 	if mortars_enabled and result == "":
@@ -294,26 +297,7 @@ func clear_line(from: Vector3, to: Vector3) -> bool:
 
 ## The nearest enemy the soldier can see from standing height: a body part or the player.
 func visible_enemy(watcher: Soldier) -> Node3D:
-	var eye: Vector3 = watcher.position + Vector3.UP * Bot.STAND_EYE
-	var seen: Node3D = null
-	var nearest: float = INF
-	var candidates: Array[Array] = []
-	for bot: Bot in bots:
-		var other: Soldier = bot.soldier
-		if other.team != watcher.team and other.is_fit() and not bot.nerve.surrendered:
-			candidates.append([other.part("Chest"), other.part("Head")])
-	if watcher.team != BLUE and player.is_alive():
-		candidates.append([player.chest_marker, player.head_marker])
-	for points: Array in candidates:
-		var distance: float = eye.distance_to((points[0] as Node3D).global_position)
-		if distance >= nearest:
-			continue
-		for point: Node3D in points:
-			if clear_line(eye, point.global_position):
-				seen = point
-				nearest = distance
-				break
-	return seen
+	return _neighbours.visible_enemy(watcher, bots, player, clear_line)
 
 
 func friend_in_the_way(shooter: Soldier, from: Vector3, to: Vector3) -> bool:
@@ -331,26 +315,7 @@ func friend_in_the_way(shooter: Soldier, from: Vector3, to: Vector3) -> bool:
 
 ## The nerve a soldier borrows from a steady fighter or the player close by.
 func heart(soldier: Soldier) -> float:
-	var lift: float = 0.0
-	if (
-		soldier.team == BLUE
-		and player.is_alive()
-		and player.position.distance_to(soldier.position) < HEARTENING_RANGE
-	):
-		lift = 0.2
-	for bot: Bot in bots:
-		var other: Soldier = bot.soldier
-		if (
-			other != soldier
-			and other.team == soldier.team
-			and other.is_fit()
-			and bot.nerve.temper == Nerve.Temper.FIGHTER
-			and not bot.nerve.broken
-			and not bot.nerve.is_pinned()
-			and other.position.distance_to(soldier.position) < HEARTENING_RANGE
-		):
-			return 0.3
-	return lift
+	return _neighbours.heart(soldier, bots, player, HEARTENING_RANGE)
 
 
 ## Rounds passing close frighten the other side.
@@ -377,21 +342,7 @@ func _on_passed(from: Vector3, to: Vector3, energy: float, shooter: RID, side: i
 
 ## A push away from anyone standing too close.
 func crowding(soldier: Soldier, spacing: float) -> Vector3:
-	var push: Vector3 = Vector3.ZERO
-	var others: Array[Vector3] = [player.position]
-	for bot: Bot in bots:
-		if bot.soldier != soldier and bot.soldier.is_fit():
-			others.append(bot.soldier.position)
-	for other: Vector3 in others:
-		var away: Vector3 = soldier.position - other
-		# People on another floor are not in the way.
-		if absf(away.y) > 1.5:
-			continue
-		away.y = 0.0
-		var distance: float = away.length()
-		if distance > 0.001 and distance < spacing:
-			push += away / distance * (spacing - distance)
-	return push
+	return _neighbours.crowding(soldier, spacing, bots, player)
 
 
 func shot(soldier: Soldier, muzzle: Vector3, velocity: Vector3, weapon: Weapon) -> void:
@@ -808,19 +759,7 @@ func _supply_player() -> void:
 
 ## True when fit enemies occupy at least two different sides around the soldier (within 22 m).
 func is_encircled(soldier: Soldier) -> bool:
-	var dirs: Array[Vector3] = []
-	for bot: Bot in bots:
-		if bot.soldier.team == soldier.team or not bot.soldier.is_fit() or bot.nerve.surrendered:
-			continue
-		var to_enemy: Vector3 = bot.soldier.position - soldier.position
-		to_enemy.y = 0.0
-		if to_enemy.length() < 22.0 and to_enemy.length() > 0.1:
-			dirs.append(to_enemy.normalized())
-	for i: int in dirs.size():
-		for j: int in range(i + 1, dirs.size()):
-			if dirs[i].dot(dirs[j]) < 0.2:
-				return true
-	return false
+	return _neighbours.is_encircled(soldier, bots)
 
 
 ## Whether a side can no longer hold: nobody fit, all fallen back, or out of rounds.

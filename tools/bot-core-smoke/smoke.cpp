@@ -2,6 +2,8 @@
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/godot.hpp>
 
+#include "neighbour_grid.hpp"
+
 namespace godot {
 
 class BotCoreSmoke : public RefCounted {
@@ -21,6 +23,7 @@ public:
 void initialize_smoke(ModuleInitializationLevel level) {
     if (level == MODULE_INITIALIZATION_LEVEL_SCENE) {
         GDREGISTER_CLASS(BotCoreSmoke);
+        GDREGISTER_CLASS(BotNeighbourGrid);
     }
 }
 
