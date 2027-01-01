@@ -139,6 +139,7 @@ and breakpoints.
 - **One protection scale.** Armor and cover are measured in millimetres of steel, so any bullet can be checked against any surface.
 - **Jolt physics** for bodies and ragdolls.
 
+The build order for battles and the three factions is in [battle-plan.md](battle-plan.md).
 Base construction rules are in [base-design.md](base-design.md). The first real base is 32 v 32, attack and
 defend, infantry only, with room for vehicles later.
 
