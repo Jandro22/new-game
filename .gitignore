@@ -1,4 +1,5 @@
 .godot/
+tools/bot-core-smoke/bin/
 .screenshots/
 reports/
 docs/api/

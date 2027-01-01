@@ -1,0 +1,6 @@
+[configuration]
+entry_symbol = "bot_core_smoke_init"
+compatibility_minimum = "4.8"
+
+[libraries]
+windows.debug.x86_64 = "res://tools/bot-core-smoke/bin/bot_core_smoke.dll"
