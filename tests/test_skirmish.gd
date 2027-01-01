@@ -139,6 +139,44 @@ func test_a_bot_on_the_deck_sees_and_shoots_down() -> void:
 	assert_float(victim.health).is_less(100.0)
 
 
+func test_rounds_passing_close_pin_the_other_side_only() -> void:
+	_skirmish.set_physics_process(false)
+	var ours: Bot = _skirmish.bots[0]
+	var theirs: Bot = _skirmish.bots[3]
+	ours.soldier.position = Vector3(20.0, 0.0, 6.0)
+	theirs.soldier.position = Vector3(20.0, 0.0, -6.0)
+	await _frames(3)
+	var weapon: Weapon = Weapon.new()
+	for victim: Bot in [theirs, ours]:
+		var past: Vector3 = victim.soldier.part("Head").global_position + Vector3(0.5, 0.0, 0.0)
+		for i: int in 8:
+			_skirmish.projectiles.fire(
+				past + Vector3(0, 0, 8), Vector3(0, 0, -800), weapon, RID(), Skirmish.BLUE
+			)
+			await _frames(2)
+	assert_bool(theirs.nerve.is_pinned()).is_true()
+	assert_float(ours.nerve.suppression()).is_equal(0.0)
+
+
+func test_a_pinned_bot_stays_down_and_a_broken_one_gives_ground() -> void:
+	_skirmish.set_physics_process(false)
+	var bot: Bot = _skirmish.bots[3]
+	bot.nerve.flinch = 1.0
+	bot.state = Bot.State.PEEK
+	bot.step(1.0 / 60.0)
+	assert_int(bot.state).is_equal(Bot.State.HIDE)
+	bot.nerve.flinch = 0.0
+	bot.soldier.position = Vector3(-9.0, 0.0, -0.9)
+	var home: Vector3 = _skirmish.spawn_of(bot.soldier.team)
+	var before: float = bot.soldier.position.distance_to(home)
+	bot.nerve.broken = true
+	bot.fall_back()
+	for i: int in 240:
+		await get_tree().physics_frame
+		bot.step(1.0 / 60.0)
+	assert_float(bot.soldier.position.distance_to(home)).is_less(before)
+
+
 func _frames(count: int) -> void:
 	for i: int in count:
 		await get_tree().physics_frame

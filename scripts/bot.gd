@@ -1,6 +1,7 @@
 class_name Bot
 extends RefCounted
 ## Drives one soldier: run to cover, duck, rise to shoot, and move up when nothing is in sight.
+## Fire keeps it down, and enough of it with losses sends it back.
 
 enum State { MOVE, HIDE, PEEK }
 
@@ -13,6 +14,13 @@ const THINK_INTERVAL: float = 0.25
 const REACTION_TIME: float = 0.45
 const MEMORY_TIME: float = 8.0
 const SPREAD: float = 0.022
+## Full suppression spreads shots this many times wider again, and hides that much longer.
+const SHAKE: float = 3.0
+const COWER: float = 2.0
+## Above this a soldier does not move up.
+const STEADY: float = 0.3
+## The range a broken soldier tries to open.
+const FALL_BACK_RANGE: float = 40.0
 const BURST: int = 4
 const BURST_PAUSE: float = 0.6
 const WANTED_RANGE: float = 16.0
@@ -30,6 +38,7 @@ const MAX_STEP: float = 0.4
 var soldier: Soldier
 var state: State = State.HIDE
 var weapon: Weapon = Weapon.new()
+var nerve: Nerve = Nerve.new()
 ## What the bot can see right now: a SoldierPart or the Player.
 var target: Node3D
 
@@ -58,16 +67,21 @@ func _init(body: Soldier, skirmish: Skirmish, field: CoverField) -> void:
 	_think = skirmish.rng.randf() * THINK_INTERVAL
 	_timer = skirmish.rng.randf_range(0.1, 0.8)
 	weapon.rounds_per_minute = 500.0
+	nerve.temper = Nerve.draw_temper(skirmish.rng.randf())
 
 
 func step(delta: float) -> void:
 	if not soldier.is_alive():
 		return
 	_age += delta
+	nerve.tick(delta)
 	_think -= delta
 	if _think <= 0.0:
 		_think = THINK_INTERVAL
+		nerve.heart = _skirmish.heart(soldier)
 		_look()
+	if nerve.breaks(_skirmish.rng, delta):
+		fall_back()
 	if soldier.health < _health:
 		_health = soldier.health
 		_react_to_hit()
@@ -81,18 +95,20 @@ func step(delta: float) -> void:
 				_enter(State.HIDE, _skirmish.rng.randf_range(0.4, 1.2))
 		State.HIDE:
 			if _timer <= 0.0:
-				_enter(State.PEEK, _skirmish.rng.randf_range(1.6, 3.0))
+				_rise()
 		State.PEEK:
-			if _timer <= 0.0:
+			if nerve.is_pinned() or nerve.broken:
+				_enter(State.HIDE, _skirmish.rng.randf_range(0.8, 1.6))
+			elif _timer <= 0.0:
 				_end_peek()
 
 	_crouch = move_toward(_crouch, 1.0 if state == State.HIDE else 0.0, CROUCH_RATE * delta)
 	_stride += delta * RUN_SPEED * 2.4 if running else 0.0
 	soldier.set_motion(_crouch, _stride, 1.0 if running else 0.0)
 	soldier.set_aim(_pitch_to_target() if state != State.HIDE else 0.0)
-	if target != null and is_instance_valid(target) and state != State.HIDE:
+	if target != null and is_instance_valid(target) and state != State.HIDE and not nerve.broken:
 		_face(target.global_position - soldier.position, delta)
-		_shoot(delta, 3.0 if running else 1.0)
+		_shoot(delta, (3.0 if running else 1.0) * (1.0 + SHAKE * nerve.suppression()))
 	else:
 		_reaction = REACTION_TIME
 		weapon.tick(delta, false)
@@ -110,6 +126,24 @@ func _pitch_to_target() -> float:
 		return 0.0
 	var line: Vector3 = target.global_position - (soldier.position + Vector3.UP * 1.4)
 	return atan2(line.y, Vector2(line.x, line.z).length())
+
+
+## Gives ground: to cover farther from the threat, or straight back toward where it came from.
+func fall_back() -> void:
+	var key: int = soldier.get_instance_id()
+	var pick: int = _field.choose(
+		soldier.position, _threat(), FALL_BACK_RANGE, false, key, is_protected
+	)
+	_field.claim(pick, key)
+	run_to(_field.points[pick] if pick >= 0 else _skirmish.spawn_of(soldier.team))
+
+
+## Comes up to look, if this soldier is willing and able just now.
+func _rise() -> void:
+	if nerve.broken or nerve.is_pinned() or _skirmish.rng.randf() >= nerve.eagerness():
+		_enter(State.HIDE, _skirmish.rng.randf_range(0.8, 2.0))
+	else:
+		_enter(State.PEEK, _skirmish.rng.randf_range(1.6, 3.0))
 
 
 ## Whether a wall or crate stands between the threat's eyes and someone crouched at `point`.
@@ -133,7 +167,9 @@ func _threat() -> Vector3:
 func _enter(next: State, duration: float) -> void:
 	state = next
 	_timer = duration
-	if next == State.PEEK:
+	if next == State.HIDE:
+		_timer *= 1.0 + COWER * nerve.suppression()
+	elif next == State.PEEK:
 		_fired = false
 
 
@@ -141,7 +177,9 @@ func _enter(next: State, duration: float) -> void:
 func _react_to_hit() -> void:
 	if state == State.MOVE:
 		return
-	if not is_protected(soldier.position):
+	if nerve.broken:
+		_enter(State.HIDE, _timer)
+	elif not is_protected(soldier.position):
 		_relocate(false)
 	elif state == State.PEEK:
 		_enter(State.HIDE, _skirmish.rng.randf_range(1.2, 2.4))
@@ -152,6 +190,7 @@ func _end_peek() -> void:
 	_peeks += 1
 	var distant: bool = soldier.position.distance_to(_threat()) > LONG_RANGE
 	var push: bool = not _fired or (distant and _peeks >= PEEKS_PER_SPOT)
+	push = push and nerve.suppression() < STEADY
 	if push or not is_protected(soldier.position):
 		_relocate(push)
 	else:

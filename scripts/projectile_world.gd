@@ -3,6 +3,9 @@ extends Node3D
 ## Flies every bullet in code and ray-tests each tick's travel, so none tunnel through walls.
 
 signal impacted(hit: Impact)
+## One straight stretch of a bullet's flight, for whoever it passes. `side` is the shooter's team,
+## or -1 if not given.
+signal passed(from: Vector3, to: Vector3, energy: float, shooter: RID, side: int)
 
 const LIFETIME: float = 4.0
 const TRACER_LENGTH: float = 9.0
@@ -34,7 +37,7 @@ func _ready() -> void:
 	_mark_mesh.material = _unshaded(Color(0.05, 0.05, 0.05))
 
 
-func fire(origin: Vector3, velocity: Vector3, weapon: Weapon, shooter: RID) -> void:
+func fire(origin: Vector3, velocity: Vector3, weapon: Weapon, shooter: RID, side: int = -1) -> void:
 	var bullet: Projectile = Projectile.new()
 	bullet.origin = origin
 	bullet.position = origin
@@ -43,6 +46,7 @@ func fire(origin: Vector3, velocity: Vector3, weapon: Weapon, shooter: RID) -> v
 	bullet.drag = weapon.drag
 	bullet.mass = weapon.bullet_mass
 	bullet.shooter = shooter
+	bullet.side = side
 	_live.append(bullet)
 
 
@@ -71,6 +75,9 @@ func _fly(bullet: Projectile, space: PhysicsDirectSpaceState3D, delta: float) ->
 			bullet.position, next[0], 0xFFFFFFFF, [bullet.shooter]
 		)
 		var result: Dictionary = space.intersect_ray(query)
+		var end: Vector3 = next[0] if result.is_empty() else result["position"]
+		var energy: float = 0.5 * bullet.mass * bullet.velocity.length_squared()
+		passed.emit(bullet.position, end, energy, bullet.shooter, bullet.side)
 		if result.is_empty():
 			bullet.age += left
 			bullet.position = next[0]
@@ -233,6 +240,7 @@ class Projectile:
 	var mass: float
 	var age: float = 0.0
 	var shooter: RID
+	var side: int = -1
 
 
 class Impact:

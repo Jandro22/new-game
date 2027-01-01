@@ -16,6 +16,8 @@ Each is done when its line under "Done when" is true.
 - **Morale** weighs nerve, losses, how fast they came, supply, encirclement and leaders. No risk of breaking while
   it is safe; checks happen on shocks (a death, being pinned, the last magazine, being surrounded).
 - Done when heavy fire visibly pins bots and a losing squad breaks before it is wiped out.
+- Built (`nerve.gd`), awaiting a play test. Supply and encirclement join morale once the fight has either; there
+  is no surrender yet, and bots do not fire to suppress.
 
 ### 2. Wounds and ammunition
 - A hit kills, disables or lightly wounds. The disabled bleed and need carrying, which takes rifles off the line.

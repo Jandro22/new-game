@@ -8,6 +8,8 @@ const SQUAD_SIZE: int = 4
 const RESPAWN_TIME: float = 6.0
 const LAYOUT: String = "res://assets/layouts/skirmish.layout"
 const TINTS: Array[Color] = [Color(0.18, 0.32, 0.62), Color(0.62, 0.2, 0.16)]
+## How close a steady fighter, or the player, must be to put heart into someone.
+const HEARTENING_RANGE: float = 12.0
 ## The physics layer of walls, crates and the player.
 const WALL_LAYER: int = 1
 var rng: RandomNumberGenerator = RandomNumberGenerator.new()
@@ -44,6 +46,7 @@ func _build() -> void:
 	_build_layout(layout, kit, cover)
 	cover_offered = cover.points.size()
 	_bake()
+	projectiles.passed.connect(_on_passed)
 	player.position = _spawns[BLUE] + Vector3(2.0, 0.0, 0.0)
 	player.spawn_point = player.position
 	for i: int in SQUAD_SIZE - 1:
@@ -142,6 +145,43 @@ func friend_in_the_way(shooter: Soldier, from: Vector3, to: Vector3) -> bool:
 	return part != null and (part.get_parent() as Soldier).team == shooter.team
 
 
+## The nerve a soldier borrows from a steady fighter or the player close by.
+func heart(soldier: Soldier) -> float:
+	var lift: float = 0.0
+	if (
+		soldier.team == BLUE
+		and player.is_alive()
+		and player.position.distance_to(soldier.position) < HEARTENING_RANGE
+	):
+		lift = 0.2
+	for bot: Bot in bots:
+		var other: Soldier = bot.soldier
+		if (
+			other != soldier
+			and other.team == soldier.team
+			and other.is_alive()
+			and bot.nerve.temper == Nerve.Temper.FIGHTER
+			and not bot.nerve.broken
+			and not bot.nerve.is_pinned()
+			and other.position.distance_to(soldier.position) < HEARTENING_RANGE
+		):
+			return 0.3
+	return lift
+
+
+## Rounds passing close frighten the other side.
+func _on_passed(from: Vector3, to: Vector3, energy: float, shooter: RID, side: int) -> void:
+	var team: int = BLUE if side == -1 and shooter == player.get_rid() else side
+	for bot: Bot in bots:
+		if bot.soldier.team == team or not bot.soldier.is_alive():
+			continue
+		var head: Vector3 = bot.soldier.part("Head").global_position
+		var closest: Vector3 = Geometry3D.get_closest_point_to_segment(head, from, to)
+		# Closest at the very start means the stretch before this one already counted it.
+		if not closest.is_equal_approx(from):
+			bot.nerve.near_miss(head.distance_to(closest), energy)
+
+
 ## A push away from anyone standing too close.
 func crowding(soldier: Soldier, spacing: float) -> Vector3:
 	var push: Vector3 = Vector3.ZERO
@@ -162,7 +202,7 @@ func crowding(soldier: Soldier, spacing: float) -> Vector3:
 
 
 func shot(soldier: Soldier, muzzle: Vector3, velocity: Vector3, weapon: Weapon) -> void:
-	projectiles.fire(muzzle, velocity, weapon, RID())
+	projectiles.fire(muzzle, velocity, weapon, RID(), soldier.team)
 	var sound: AudioStreamPlayer3D = soldier.get_node("Shot") as AudioStreamPlayer3D
 	sound.pitch_scale = rng.randf_range(0.9, 1.1)
 	sound.play()
@@ -200,6 +240,9 @@ func _spawn(team: int, slot: int) -> void:
 
 func _on_died(bot: Bot, slot: int) -> void:
 	cover.release(bot.soldier.get_instance_id())
+	for other: Bot in bots:
+		if other != bot and other.soldier.team == bot.soldier.team and other.soldier.is_alive():
+			other.nerve.casualty(1.0 / SQUAD_SIZE)
 	var timer: Timer = Timer.new()
 	timer.one_shot = true
 	timer.wait_time = RESPAWN_TIME
