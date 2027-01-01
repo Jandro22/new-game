@@ -157,4 +157,6 @@ lines and voices written by `tools/make_radio.py`.
 ## Air force
 `aircraft.gd` lists the types, `air_force.gd` bases and flies each faction's wing (no scene nodes),
 `aircraft_model.gd` holds the placeholder airframes and `air_presence.gd` draws those near the player.
-Transports are the war's own cargo planes. The wing does not fight and is not saved yet.
+Transports are the war's own cargo planes. Over a battle, attack jets, bombers and gunships (two per side at most) strike the other side, and
+anti-aircraft fire can bring down anything circling there; a loss is replaced after four hours.
+Fighters do not yet fight other aircraft, lift helicopters carry nobody, and the wing is not saved.

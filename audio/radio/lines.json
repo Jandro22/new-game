@@ -71,6 +71,18 @@
   "speaker": "COMMAND",
   "text": "The attack has failed. Pull back."
  },
+ "air_ours": {
+  "speaker": "COMMAND",
+  "text": "Friendly aircraft running in. Keep your distance."
+ },
+ "air_theirs": {
+  "speaker": "SERGEANT",
+  "text": "Aircraft! Take cover!"
+ },
+ "air_down": {
+  "speaker": "SERGEANT",
+  "text": "Aircraft going down!"
+ },
  "man_down": {
   "speaker": "COMMAND",
   "text": "Soldier down. A replacement is standing by."

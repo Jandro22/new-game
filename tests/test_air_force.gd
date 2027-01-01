@@ -53,6 +53,59 @@ func test_a_sortie_takes_off_from_the_runway_and_comes_back() -> void:
 	)
 
 
+func test_aircraft_over_a_battle_hit_the_other_side_and_can_be_shot_down() -> void:
+	var war: War = War.start(_net)
+	var wing := AirForce.new(war)
+	var battle: Battle = _fight(war)
+	var losses: int = 0
+	for step: int in 4000:
+		war.now += 30.0
+		wing.step()
+		assert_int(_armed(wing, battle)).is_less_equal(AirForce.OVER_BATTLE)
+	for count: int in wing.shot_down:
+		losses += count
+	assert_int(losses).is_greater(0)
+	assert_int(wing.casualties[battle.defender]).is_greater(0)
+	assert_int(battle.defender_ledger.fit_count()).is_less(300)
+
+
+func test_passes_at_the_fight_on_foot_are_left_to_the_scene() -> void:
+	var war: War = War.start(_net)
+	var wing := AirForce.new(war)
+	var battle: Battle = _fight(war)
+	wing.live_node = battle.node
+	var passes: Array[AirForce.Airframe] = []
+	wing.struck.connect(func(frame: AirForce.Airframe) -> void: passes.append(frame))
+	for step: int in 400:
+		war.now += 30.0
+		wing.step()
+	assert_int(passes.size()).is_greater(0)
+	assert_int(battle.defender_ledger.fit_count()).is_equal(300)
+
+
+func _armed(wing: AirForce, battle: Battle) -> int:
+	var count: int = 0
+	for frame: AirForce.Airframe in wing.frames:
+		var ours: bool = frame.faction == battle.attacker and frame.node == battle.node
+		if frame.airborne and ours and AirForce.PASS_EVERY[frame.kind] > 0.0:
+			count += 1
+	return count
+
+
+## Blue's landing zone attacking Red's, held open for as long as the test likes.
+func _fight(war: War) -> Battle:
+	var battle := Battle.new()
+	battle.node = 1
+	battle.from_node = 0
+	battle.attacker = 0
+	battle.defender = 1
+	battle.attacker_ledger = Ledger.create(300)
+	battle.defender_ledger = Ledger.create(300)
+	battle.phase = Battle.Phase.FIGHT
+	war.operations[999] = battle
+	return battle
+
+
 func _check_flight(frame: AirForce.Airframe) -> void:
 	assert_float(AirForce.place(frame, 0.0).z).is_equal(0.0)
 	assert_float(AirForce.place(frame, frame.until).z).is_equal(0.0)

@@ -5,6 +5,13 @@ extends Node3D
 
 const SIGHT: float = 3500.0
 const STEP_EVERY: float = 1.0
+## By kind: bombs or rockets dropped in one pass on the fight at hand, and how far apart.
+const SALVO: Array[int] = [0, 0, 4, 5, 0, 2, 0]
+const SPACING: float = 7.0
+## Nothing is aimed this close to the dropping side's own soldiers.
+const DANGER_CLOSE: float = 25.0
+const RELEASE: Vector3 = Vector3(60.0, 90.0, 0.0)
+const FLAK_EVERY: float = 0.7
 
 var wing: AirForce
 var _world: CampaignWorld
@@ -12,6 +19,10 @@ var _flying: Dictionary[String, AircraftModel] = {}
 var _parked: Array[Node3D] = []
 var _parked_key: String = ""
 var _until_step: float = 0.0
+## Wrecks on their way down, with their velocity.
+var _falling: Dictionary[AircraftModel, Vector3] = {}
+var _until_flak: float = 0.0
+var _rng := RandomNumberGenerator.new()
 
 
 func _init(world: CampaignWorld) -> void:
@@ -23,6 +34,8 @@ func _init(world: CampaignWorld) -> void:
 ## A fresh wing for the world's current war. The wing is not saved; sorties start over.
 func rebuild() -> void:
 	wing = AirForce.new(_world.war, 7)
+	wing.struck.connect(_on_struck)
+	wing.downed.connect(_on_downed)
 	_clear_parked()
 
 
@@ -30,16 +43,19 @@ func _process(delta: float) -> void:
 	_until_step -= delta
 	if _until_step <= 0.0:
 		_until_step = STEP_EVERY
+		wing.live_node = _world.encounter.node if _world.encounter != null else -1
 		wing.step()
 		_park()
 	_fly(delta)
+	_fall(delta)
+	_flak(delta)
 
 
 ## What stands on the ground at a site, as [kind, faction] pairs.
 func grounded(node: int) -> Array[Vector2i]:
 	var found: Array[Vector2i] = []
 	for frame: AirForce.Airframe in wing.frames:
-		if not frame.airborne and frame.home == node:
+		if not frame.airborne and not frame.lost and frame.home == node:
 			found.append(Vector2i(frame.kind, frame.faction))
 	for vehicle: War.Vehicle in _world.war.vehicles:
 		if (
@@ -167,3 +183,121 @@ func _show(
 	var flat := Vector2(course.x, course.z)
 	if flat.length() > 0.5:
 		shown.rotation = Vector3(atan2(course.y, flat.length()), atan2(-course.x, -course.z), 0.0)
+
+
+## Where a pass falls: an enemy of the aircraft with none of its own side close by.
+func target_for(team: int) -> Vector3:
+	var field: CampaignDepot = _world.depot
+	var open: Array[Vector3] = []
+	var friends: Array[Vector3] = []
+	for bot: Bot in field.bots:
+		if bot.soldier.is_fit() and bot.soldier.team == team:
+			friends.append(bot.soldier.position)
+	if field.player_team == team:
+		friends.append(field.player.position)
+	for bot: Bot in field.bots:
+		if bot.soldier.team == team or not bot.soldier.is_fit():
+			continue
+		var at: Vector3 = bot.soldier.position
+		if friends.all(func(own: Vector3) -> bool: return own.distance_to(at) > DANGER_CLOSE):
+			open.append(at)
+	return Vector3.INF if open.is_empty() else open[_rng.randi() % open.size()]
+
+
+func _on_struck(frame: AirForce.Airframe) -> void:
+	var battle: Battle = _world.encounter
+	if battle == null:
+		return
+	var team: int = Skirmish.BLUE if frame.faction == battle.attacker else Skirmish.RED
+	var target: Vector3 = target_for(team)
+	if not target.is_finite():
+		return
+	var age: float = _world.war.now - frame.since
+	var from: Vector3 = _world.air_position(AirForce.place(frame, age))
+	var run := Vector3(target.x - from.x, 0.0, target.z - from.z).normalized()
+	var kind: Ordnance.Kind = (
+		Ordnance.Kind.HOWITZER_105
+		if frame.kind == Aircraft.Kind.BOMBER
+		else Ordnance.Kind.MORTAR_81
+	)
+	for i: int in SALVO[frame.kind]:
+		var at: Vector3 = target + run * (i - SALVO[frame.kind] * 0.5) * SPACING
+		var release: Vector3 = at - run * RELEASE.x + Vector3.UP * (RELEASE.y + i * 6.0)
+		_world.depot.call_mortar(
+			at, team, kind, release.distance_to(at), atan2(run.z, run.x), release
+		)
+	var ours: bool = _world.depot.player_team == team
+	if _world.depot.player_team >= 0:
+		_world.hud.radio.say("air_ours" if ours else "air_theirs", not ours)
+
+
+func _on_downed(frame: AirForce.Airframe, at: Vector3) -> void:
+	var key: String = "a%d" % frame.id
+	var wreck: AircraftModel = _flying.get(key)
+	_flying.erase(key)
+	var camera: Camera3D = get_viewport().get_camera_3d()
+	var here: Vector3 = _world.air_position(at)
+	if wreck == null:
+		if camera == null or camera.global_position.distance_to(here) > SIGHT:
+			return
+		wreck = AircraftModel.new(frame.kind, Theatre.COLORS[frame.faction])
+		add_child(wreck)
+		wreck.position = here
+	var nose: Vector3 = -wreck.basis.z * Aircraft.SPEED[frame.kind] * 0.5
+	_falling[wreck] = nose
+	_puff(here, 6.0, Color(1.0, 0.55, 0.15), 0.6)
+	_world.hud.radio.say("air_down")
+
+
+func _fall(delta: float) -> void:
+	for wreck: AircraftModel in _falling.keys():
+		var speed: Vector3 = _falling[wreck] + Vector3.DOWN * Ballistics.GRAVITY * delta
+		_falling[wreck] = speed
+		wreck.position += speed * delta
+		wreck.rotate_object_local(Vector3.FORWARD, delta * 2.5)
+		_puff(wreck.position, 2.0, Color(0.12, 0.12, 0.12), 1.5)
+		var map: Vector2 = _world.map_position(wreck.position)
+		if wreck.position.y > _world.air_position(Vector3(map.x, map.y, 0.0)).y:
+			continue
+		_puff(wreck.position, 9.0, Color(1.0, 0.5, 0.12), 0.8)
+		_world.projectiles.audio.burst(wreck.position)
+		_falling.erase(wreck)
+		wreck.queue_free()
+
+
+## Anti-aircraft bursts around whatever is circling a fight.
+func _flak(delta: float) -> void:
+	_until_flak -= delta
+	if _until_flak > 0.0:
+		return
+	_until_flak = FLAK_EVERY
+	for frame: AirForce.Airframe in wing.frames:
+		var key: String = "a%d" % frame.id
+		var age: float = _world.war.now - frame.since
+		var over: bool = age >= frame.circle.x and age < frame.circle.y
+		if frame.node < 0 or not over or not _flying.has(key) or _rng.randf() > 0.6:
+			continue
+		var miss := Vector3(
+			_rng.randf_range(-30, 30), _rng.randf_range(-18, 18), _rng.randf_range(-30, 30)
+		)
+		_puff(_flying[key].position + miss, 3.0, Color(0.1, 0.1, 0.11), 2.5)
+
+
+## A ball of fire or smoke that swells and fades.
+func _puff(at: Vector3, radius: float, color: Color, seconds: float) -> void:
+	var mesh := SphereMesh.new()
+	mesh.radius = radius * 0.5
+	mesh.height = radius
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.albedo_color = Color(color, 0.8)
+	var puff := MeshInstance3D.new()
+	puff.mesh = mesh
+	puff.material_override = material
+	puff.position = at
+	add_child(puff)
+	var fade: Tween = puff.create_tween().set_parallel()
+	fade.tween_property(puff, "scale", Vector3.ONE * 2.2, seconds)
+	fade.tween_property(material, "albedo_color:a", 0.0, seconds)
+	fade.chain().tween_callback(puff.queue_free)

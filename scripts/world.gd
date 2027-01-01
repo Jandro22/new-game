@@ -137,6 +137,11 @@ func air_position(at: Vector3) -> Vector3:
 	return Vector3(local.x, ground - _datum + at.z, local.y)
 
 
+## The map x, z under a point in scene space.
+func map_position(at: Vector3) -> Vector2:
+	return _depot_at + Vector2(at.x, at.z)
+
+
 func _update_site_sign() -> void:
 	var faction: int = war.bases[site_node].faction
 	var holder: String = Theatre.NAMES[faction] if faction >= 0 else "Neutral"

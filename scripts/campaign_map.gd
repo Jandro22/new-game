@@ -184,6 +184,10 @@ func refresh() -> void:
 			wing.frames.filter(func(frame: AirForce.Airframe) -> bool: return frame.airborne).size()
 		)
 		_summary.text += "\n%d of %d aircraft on sorties" % [up, wing.frames.size()]
+		_summary.text += (
+			"\n%d aircraft shot down"
+			% Array(wing.shot_down).reduce(func(total: int, n: int) -> int: return total + n, 0)
+		)
 
 
 func _select(index: int) -> void:

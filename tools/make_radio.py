@@ -43,6 +43,9 @@ LINES = {
     "staging": ("COMMAND", "Staging point reached. Dismount and form up."),
     "site_taken": ("COMMAND", "The base is ours. Good work."),
     "attack_failed": ("COMMAND", "The attack has failed. Pull back."),
+    "air_ours": ("COMMAND", "Friendly aircraft running in. Keep your distance."),
+    "air_theirs": ("SERGEANT", "Aircraft! Take cover!"),
+    "air_down": ("SERGEANT", "Aircraft going down!"),
     "man_down": ("COMMAND", "Soldier down. A replacement is standing by."),
     "replacement": ("COMMAND", "Replacement assigned. Your truck leaves from the landing zone."),
 }

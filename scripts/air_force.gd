@@ -1,16 +1,30 @@
 class_name AirForce
 extends RefCounted
 ## Each faction's air wing: where every airframe is based and where its sortie has taken it.
-## No scene nodes. Aircraft do not fight yet; their flights follow the war's battles.
+## No scene nodes. Over a battle they strike the other side and risk its anti-aircraft fire.
+
+## A pass at the fight the player is in; the scene drops the ordnance.
+signal struck(frame: Airframe)
+## Where it was hit, as map x, z and height above ground.
+signal downed(frame: Airframe, at: Vector3)
 
 ## Where the runway lies in a settlement that has one: metres from its middle, before turning.
 const RUNWAY_X: float = -122.0
 const RUNWAY_HALF: float = 125.0
-## A wing will fly this far to circle over a battle.
-const REACH: float = 60000.0
+## By kind: how far out it will go to a battle. Neighbouring bases are about 100 km apart.
+const REACH: Array[float] = [0.0, 300000.0, 220000.0, 500000.0, 120000.0, 120000.0, 250000.0]
 const TURNAROUND: Vector2 = Vector2(900.0, 3600.0)
 ## A takeoff this overdue means time was skipped; space them out again.
 const STALE: float = 60.0
+## By kind: seconds between passes (0 never strikes), and soldiers hit by a pass nobody sees.
+const PASS_EVERY: Array[float] = [0.0, 0.0, 90.0, 120.0, 0.0, 30.0, 0.0]
+const HITS: Array[int] = [0, 0, 3, 8, 0, 1, 0]
+## Aircraft with weapons a faction keeps over one battle, so the ground fight still decides it.
+const OVER_BATTLE: int = 2
+## By kind: chance each second over a battle of being brought down.
+const AA_RISK: Array[float] = [0.0, 0.0001, 0.0004, 0.00015, 0.0005, 0.0003, 0.00008]
+## Seconds until a lost airframe is replaced.
+const REPLACE: float = 4.0 * 3600.0
 ## Ground covered while climbing from, or letting down to, a runway.
 const CLIMB: float = 1500.0
 
@@ -32,9 +46,20 @@ class Airframe:
 	var over: Vector2
 	var radius: float = 0.0
 	var circle: Vector2
+	## The site whose battle this sortie is for, or -1.
+	var node: int = -1
+	## Age at which the next pass is made.
+	var next_pass: float = 0.0
+	var lost: bool = false
 
 
 var frames: Array[Airframe] = []
+## The site whose fight is simulated on foot, or -1: strikes there are not rolled here.
+var live_node: int = -1
+## By faction.
+var casualties: PackedInt32Array = []
+var shot_down: PackedInt32Array = []
+var _last: float = 0.0
 var _war: War
 var _rng := RandomNumberGenerator.new()
 
@@ -42,6 +67,9 @@ var _rng := RandomNumberGenerator.new()
 func _init(war: War, seed_value: int = 1) -> void:
 	_war = war
 	_rng.seed = seed_value
+	casualties.resize(Theatre.FACTIONS)
+	shot_down.resize(Theatre.FACTIONS)
+	_last = war.now
 	var homes: Array[Array] = []
 	for faction: int in Theatre.FACTIONS:
 		homes.append(fields(faction))
@@ -86,10 +114,20 @@ func runway(node: int) -> Array[Vector2]:
 	return ends
 
 
-## Lands what is due and sends out what is ready.
+## Lands what is due, sends out what is ready and fights whatever is over a battle.
 func step() -> void:
+	var last: float = _last
+	_last = _war.now
 	for frame: Airframe in frames:
+		if frame.lost:
+			if _war.now >= frame.until:
+				frame.lost = false
+				frame.until = _war.now + _rng.randf_range(0.0, TURNAROUND.y)
+			continue
 		if frame.airborne:
+			_engage(frame, last)
+			if frame.lost:
+				continue
 			if _war.now - frame.since >= frame.until:
 				frame.airborne = false
 				frame.until = _war.now + _rng.randf_range(TURNAROUND.x, TURNAROUND.y)
@@ -103,6 +141,7 @@ func _launch(frame: Airframe) -> void:
 	var from: int = frame.home
 	var target: Vector2 = _war.net.nodes[from].at
 	var circles: bool = true
+	frame.node = -1
 	if _war.bases[from].faction != frame.faction:
 		# The field is lost: fly out to one still held, or stay on the ground.
 		var held: Array[int] = fields(frame.faction)
@@ -112,7 +151,7 @@ func _launch(frame: Airframe) -> void:
 		frame.home = held[frame.id % held.size()]
 		circles = false
 	else:
-		var nearest: float = REACH
+		var nearest: float = REACH[frame.kind]
 		for battle: Battle in _war.operations.values():
 			if battle.phase != Battle.Phase.FIGHT:
 				continue
@@ -120,9 +159,15 @@ func _launch(frame: Airframe) -> void:
 				battle.attacker == frame.faction or _war.bases[battle.node].faction == frame.faction
 			)
 			var away: float = target.distance_to(_war.net.nodes[battle.node].at)
+			if (
+				PASS_EVERY[frame.kind] > 0.0
+				and _armed_over(frame.faction, battle.node) >= OVER_BATTLE
+			):
+				continue
 			if ours and away < nearest:
 				nearest = away
 				target = _war.net.nodes[battle.node].at
+				frame.node = battle.node
 		if target == _war.net.nodes[from].at:
 			var other: int = _thinnest(frame)
 			if other != from:
@@ -132,6 +177,7 @@ func _launch(frame: Airframe) -> void:
 				circles = false
 	_plan(frame, from, target, circles)
 	frame.airborne = true
+	frame.next_pass = frame.circle.x + PASS_EVERY[frame.kind] * 0.3
 	frame.since = _war.now
 
 
@@ -148,6 +194,85 @@ func _thinnest(frame: Airframe) -> int:
 		if count[node] < count[best]:
 			best = node
 	return best if count[frame.home] - count[best] >= 2 else frame.home
+
+
+func _armed_over(faction: int, node: int) -> int:
+	var count: int = 0
+	for other: Airframe in frames:
+		if (
+			other.airborne
+			and other.faction == faction
+			and other.node == node
+			and PASS_EVERY[other.kind] > 0.0
+		):
+			count += 1
+	return count
+
+
+## The fight at this frame's site, if its faction is in it.
+func _battle(frame: Airframe) -> Battle:
+	for battle: Battle in _war.operations.values():
+		if battle.node != frame.node or battle.phase != Battle.Phase.FIGHT:
+			continue
+		if battle.attacker == frame.faction or _war.bases[battle.node].faction == frame.faction:
+			return battle
+	return null
+
+
+## What happened over the battle between `last` and now.
+func _engage(frame: Airframe, last: float) -> void:
+	var battle: Battle = _battle(frame) if frame.node >= 0 else null
+	if battle == null:
+		return
+	var from: float = maxf(last - frame.since, frame.circle.x)
+	var to: float = minf(_war.now - frame.since, frame.circle.y)
+	if to <= from:
+		return
+	if _rng.randf() < 1.0 - exp(-AA_RISK[frame.kind] * (to - from)):
+		shoot_down(frame, _rng.randf_range(from, to))
+		return
+	while PASS_EVERY[frame.kind] > 0.0 and frame.next_pass <= to:
+		frame.next_pass += PASS_EVERY[frame.kind]
+		if frame.node == live_node:
+			struck.emit(frame)
+		else:
+			_strike(frame, battle)
+
+
+func shoot_down(frame: Airframe, age: float) -> void:
+	frame.airborne = false
+	frame.lost = true
+	frame.until = _war.now + REPLACE
+	shot_down[frame.faction] += 1
+	downed.emit(frame, place(frame, age))
+
+
+## A pass on a fight nobody is watching, straight into the other side's ledger.
+func _strike(frame: Airframe, battle: Battle) -> void:
+	var ledger: Ledger = (
+		battle.defender_ledger if battle.attacker == frame.faction else battle.attacker_ledger
+	)
+	if ledger == null:
+		return
+	var fit: Array[Ledger.Entry] = ledger.entries.filter(
+		func(entry: Ledger.Entry) -> bool: return entry.is_fit()
+	)
+	for i: int in mini(HITS[frame.kind], fit.size()):
+		var pick: int = _rng.randi_range(0, fit.size() - 1)
+		var entry: Ledger.Entry = fit[pick]
+		fit.remove_at(pick)
+		var roll: float = _rng.randf()
+		if roll < 0.35:
+			entry.health_state = Ledger.HealthState.DEAD
+			entry.health = 0.0
+		elif roll < 0.8:
+			entry.health_state = Ledger.HealthState.DOWN
+			entry.health = 20.0
+		else:
+			entry.health_state = Ledger.HealthState.WOUNDED
+			entry.health = 50.0
+		casualties[battle.defender if battle.attacker == frame.faction else battle.attacker] += 1
+	_war.sync_troops_stock(battle.node)
 
 
 ## Takeoff, the leg out, a circle over the target, the leg back and landing.
