@@ -48,6 +48,14 @@ func test_depot_and_truck_share_player_clock_and_roster() -> void:
 	assert_int(world.depot.bots.size()).is_equal(0)
 	assert_object(war.operations[operation.id]).is_same(operation)
 	assert_object(war.soldiers[entry.id]).is_same(entry)
+	var attacker_before: Array[Array] = _roster_state(operation.attacker_ledger)
+	var defender_before: Array[Array] = _roster_state(operation.defender_ledger)
+	player.position = Vector3(0, 1, 20)
+	world._update_encounter()
+	assert_object(world.encounter).is_same(operation)
+	assert_object(world._distant_operation).is_null()
+	assert_bool(_roster_state(operation.attacker_ledger) == attacker_before).is_true()
+	assert_bool(_roster_state(operation.defender_ledger) == defender_before).is_true()
 	player.position = Vector3(0, 1, 600)
 	world._update_encounter()
 	assert_object(world._distant_operation).is_null()
@@ -56,6 +64,15 @@ func test_depot_and_truck_share_player_clock_and_roster() -> void:
 	assert_int(war.battles).is_greater(battles)
 	assert_object(world.player).is_same(player)
 	assert_object(world.truck).is_same(truck)
+
+
+func _roster_state(ledger: Ledger) -> Array[Array]:
+	var state: Array[Array] = []
+	for entry: Ledger.Entry in ledger.entries:
+		state.append(
+			[entry.id, entry.health, entry.health_state, entry.weapon.ammo, entry.weapon.spares]
+		)
+	return state
 
 
 func test_capture_takes_surviving_defenders_prisoner() -> void:

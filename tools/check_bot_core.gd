@@ -3,7 +3,7 @@ extends SceneTree
 
 func _initialize() -> void:
 	var core: RefCounted = ClassDB.instantiate(&"BotCombatCore") as RefCounted
-	if core == null or not _check(core):
+	if core == null or not _check(core) or not _check_motion(core):
 		printerr("Bot core native smoke test failed.")
 		quit(1)
 		return
@@ -45,3 +45,30 @@ func _check(core: RefCounted) -> bool:
 		&"plan_distant", targets, targets, sides, rolls, 0.166, 4
 	)
 	return distant == core.call(&"plan_distant", targets, targets, sides, rolls, 0.166, 1)
+
+
+func _check_motion(core: RefCounted) -> bool:
+	var positions: PackedVector3Array = []
+	var goals: PackedVector3Array = []
+	var fit: PackedInt32Array = []
+	var speeds: PackedFloat64Array = []
+	var tactics: PackedVector3Array = []
+	for slot: int in 512:
+		var at: Vector3 = Vector3(slot % 32, 0.0, floorf(slot / 32.0))
+		positions.append(at)
+		goals.append(at + Vector3.FORWARD * 3.0)
+		fit.append(1)
+		speeds.append(3.8)
+		tactics.append(Vector3(Bot.State.MOVE, 1.0, 0.0))
+	positions.append(Vector3(100, 0, 100))
+	var serial: PackedVector3Array = core.call(
+		&"plan_motion", positions, goals, fit, speeds, tactics, 1.0 / 60.0, 0.8, 1
+	)
+	var parallel: PackedVector3Array = core.call(
+		&"plan_motion", positions, goals, fit, speeds, tactics, 1.0 / 60.0, 0.8, 4
+	)
+	return (
+		serial == parallel
+		and serial.size() == 512 * 3
+		and serial[0].is_equal_approx(Vector3.FORWARD * (3.8 / 60.0))
+	)
