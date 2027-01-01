@@ -240,8 +240,8 @@ func _box(part: String, size: Vector3, at: Vector3) -> void:
 
 
 func add_look_sway(delta_yaw: float, delta_pitch: float) -> void:
-	_look_sway.x = clampf(_look_sway.x - delta_yaw * 0.18, -0.04, 0.04)
-	_look_sway.y = clampf(_look_sway.y + delta_pitch * 0.14, -0.03, 0.03)
+	_look_sway.x = clampf(_look_sway.x - delta_yaw * 0.04, -0.008, 0.008)
+	_look_sway.y = clampf(_look_sway.y + delta_pitch * 0.04, -0.008, 0.008)
 
 
 func play_reload() -> void:

@@ -38,7 +38,7 @@ func _ready() -> void:
 	_prompt.get_parent().get_parent().hide()
 	_keys = FieldInterface.label(
 		status,
-		"F Dismount   ·   J Seat   ·   T Sleep   ·   Hold B Binoculars",
+		"F Dismount   ·   J Seat   ·   Ctrl Crouch   ·   T Sleep   ·   Hold B Binoculars",
 		12,
 		FieldInterface.MUTED
 	)

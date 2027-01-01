@@ -26,7 +26,7 @@ const LEAN_DISTANCE: float = 0.31
 const LEAN_ROLL: float = deg_to_rad(9.0)
 const FREE_LOOK_LIMIT: float = deg_to_rad(85.0)
 const DIVE_STAMINA: float = 0.28
-const HIP_DEADZONE: float = deg_to_rad(5.0)
+const HIP_DEADZONE: float = deg_to_rad(2.0)
 const RELOAD_HOLD: float = 0.45
 
 var weapon: Weapon = Loadout.arm(Weapon.Kind.RIFLE, -1)
@@ -335,6 +335,10 @@ func _physics_process(delta: float) -> void:
 		health -= blood_loss
 	if seat != null:
 		_follow_seat()
+		var low: bool = hands_free and Input.is_action_pressed(&"crouch")
+		if low != crouched:
+			crouched = low
+			_set_height(CROUCH_HEIGHT if low else STAND_HEIGHT)
 		_update_markers()
 		var looking: bool = hands_free and Input.is_action_pressed(&"binoculars")
 		aiming = hands_free and not looking and Input.is_action_pressed(&"aim")
@@ -477,12 +481,16 @@ func _update_head(delta: float) -> void:
 		height = 0.35
 	_eye = height if delta == 0.0 else lerpf(_eye, height, 1.0 - exp(-14.0 * delta))
 	var side: Vector3 = Basis(Vector3.UP, yaw).x * _lean * LEAN_DISTANCE
-	_head.global_position = (
-		get_global_transform_interpolated().origin + Vector3.UP * (_eye + _camera_offset.x) + side
-	)
+	var origin: Vector3 = get_global_transform_interpolated().origin
+	var view_yaw: float = yaw
+	if seat != null:
+		var interpolated: Transform3D = seat.get_global_transform_interpolated()
+		origin = interpolated.origin - Vector3.UP * 0.35
+		view_yaw += angle_difference(_seat_yaw, interpolated.basis.get_euler().y)
+	_head.global_position = origin + Vector3.UP * (_eye + _camera_offset.x) + side
 	_head.rotation = Vector3(
 		pitch + _recoil + _camera_offset.y,
-		yaw + _free_yaw + _recoil_yaw,
+		view_yaw + _free_yaw + _recoil_yaw,
 		-_lean * LEAN_ROLL + _camera_offset.z
 	)
 
@@ -811,8 +819,11 @@ func _update_barrel(delta: float) -> void:
 		* Basis.from_euler(Vector3(_view.aim_offset.y, _view.aim_offset.x, 0.0))
 		* Vector3.FORWARD
 	)
+	var excluded: Array[RID] = [get_rid()]
+	if seat != null and seat.get_parent() is CollisionObject3D:
+		excluded.append((seat.get_parent() as CollisionObject3D).get_rid())
 	var query := PhysicsRayQueryParameters3D.create(
-		origin, origin + direction * weapon.barrel_length(), 1 | Soldier.LIVE_LAYER, [get_rid()]
+		origin, origin + direction * weapon.barrel_length(), 1 | Soldier.LIVE_LAYER, excluded
 	)
 	var hit: Dictionary = get_world_3d().direct_space_state.intersect_ray(query)
 	_barrel_blocked = not hit.is_empty()

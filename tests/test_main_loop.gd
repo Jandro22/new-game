@@ -20,12 +20,15 @@ func test_depot_and_truck_share_player_clock_and_roster() -> void:
 	assert_float(war.now).is_greater(before)
 	assert_object(world.depot.player).is_same(player)
 	assert_object(world.depot.projectiles).is_same(world.projectiles)
-	assert_vector(world.landscape.origin).is_equal(war.net.nodes[world.depot_node].at)
+	assert_vector(world.landscape.origin).is_equal(war.net.nodes[0].at)
 	assert_int(world.sites.pads.size()).is_equal(Theatre.BASES + Theatre.FACTIONS)
 	world._take_seat(0)
 	assert_object(player.seat).is_same(truck.seats()[0])
 	world.seat = -1
-	player.stand_up(Vector3(0, 1, 20))
+	var depot_at: Vector3 = world.sites.centre(
+		world.depot_node, world.landscape.origin, world._datum
+	)
+	player.stand_up(depot_at + Vector3(0, 1, 20))
 	world._update_encounter()
 	assert_object(world.encounter).is_null()
 	var operation: Battle = _launch_test_attack(world, world.depot_node)
@@ -40,7 +43,7 @@ func test_depot_and_truck_share_player_clock_and_roster() -> void:
 	var stock: float = war.bases[0].stock[War.Good.SUPPLIES]
 	assert_int(world.depot._draw(Skirmish.BLUE, 2)).is_equal(2)
 	assert_float(war.bases[0].stock[War.Good.SUPPLIES]).is_equal_approx(stock - 0.1, 0.001)
-	player.position = Vector3(0, 1, 400)
+	player.position = depot_at + Vector3(0, 1, 400)
 	world._update_encounter(0.2)
 	assert_bool(world.depot._campaign_live).is_false()
 	assert_object(world.encounter).is_null()
@@ -50,13 +53,13 @@ func test_depot_and_truck_share_player_clock_and_roster() -> void:
 	assert_object(war.soldiers[entry.id]).is_same(entry)
 	var attacker_before: Array[Array] = _roster_state(operation.attacker_ledger)
 	var defender_before: Array[Array] = _roster_state(operation.defender_ledger)
-	player.position = Vector3(0, 1, 20)
+	player.position = depot_at + Vector3(0, 1, 20)
 	world._update_encounter()
 	assert_object(world.encounter).is_same(operation)
 	assert_object(world._distant_operation).is_null()
 	assert_bool(_roster_state(operation.attacker_ledger) == attacker_before).is_true()
 	assert_bool(_roster_state(operation.defender_ledger) == defender_before).is_true()
-	player.position = Vector3(0, 1, 600)
+	player.position = depot_at + Vector3(0, 1, 600)
 	world._update_encounter()
 	assert_object(world._distant_operation).is_null()
 	var battles: int = war.battles

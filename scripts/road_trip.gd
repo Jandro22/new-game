@@ -57,7 +57,8 @@ func _build() -> void:
 	hud.sleep_chosen.connect(_sleep)
 	hud.road_choice.connect(_road_decision)
 	add_child(hud)
-	player.ready.connect(_take_seat.bind(seat), CONNECT_ONE_SHOT)
+	if seat >= 0:
+		player.ready.connect(_take_seat.bind(seat), CONNECT_ONE_SHOT)
 	_go_to_passage()
 	_spawn_squad_riders()
 	_spawn_roadside_detail()
@@ -90,10 +91,10 @@ func _spawn_squad_riders() -> void:
 		s.tint = Color(0.18, 0.32, 0.62)
 		s.armed = true
 		var side: float = -0.68 if (riders % 2) == 0 else 0.68
-		var row: float = -0.3 - float(riders / 2) * 1.15
-		s.position = Vector3(side, 1.05, row)
+		var row: float = 2.7 - floorf(float(riders) / 2.0) * 1.22
+		s.position = Vector3(side, 1.35, row)
 		s.rotation.y = PI * 0.5 if side < 0.0 else -PI * 0.5
-		s.set_motion(0.85, 0.0, 0.0)
+		s.set_seated(true)
 		truck.add_child(s)
 		_riders.append(s)
 		riders += 1
@@ -111,6 +112,7 @@ func _dismount_squad() -> void:
 		s.reparent(self)
 		s.global_position = rear + truck.global_basis.x * side + truck.global_basis.z * back
 		s.rotation.y = truck.rotation.y + PI
+		s.set_seated(false)
 		s.set_motion(0.25, 0.0, 0.0)
 	_riders.clear()
 

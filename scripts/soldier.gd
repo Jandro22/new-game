@@ -77,6 +77,8 @@ var condition: InfantryCondition = InfantryCondition.new():
 		return record.condition if record != null else condition
 ## Flat on the belly, as opposed to down on the back with a wound.
 var prone: bool = false
+## Riding on a bench, with the legs bent and the feet on the truck bed.
+var seated: bool = false
 ## Hands up and weapon gone.
 var surrendered: bool = false
 var armored: bool = false
@@ -226,6 +228,12 @@ func set_prone(flat: bool) -> void:
 	_posed = false
 
 
+func set_seated(value: bool) -> void:
+	seated = value
+	set_motion(1.0 if value else 0.0, 0.0, 0.0)
+	_posed = false
+
+
 ## Tips the torso and rifle up (positive) or down toward a target.
 func set_aim(pitch: float) -> void:
 	var wanted: float = clampf(pitch, -MAX_AIM_PITCH, MAX_AIM_PITCH)
@@ -267,6 +275,8 @@ func wanted_clip() -> String:
 		return "hurt"
 	if surrendered:
 		return "surrender"
+	if seated:
+		return "crouch_aim"
 	if prone:
 		return "stand_aim"
 	if _crouch > 0.5:
@@ -340,6 +350,21 @@ func _pose_skeleton() -> void:
 		if PoseBook.UPPER.has(part_name):
 			place = about * place
 		_parts[part_name].transform = stands * place
+	if seated and is_alive() and not down:
+		_pose_seated_legs()
+
+
+## Keep the hit volumes with the bent legs drawn by SoldierModel.
+func _pose_seated_legs() -> void:
+	var hip: Vector3 = _parts["Hips"].position
+	for side: int in 2:
+		var suffix: String = "L" if side == 0 else "R"
+		var joint: Vector3 = hip + Vector3(-0.11 if side == 0 else 0.11, -0.06, 0.0)
+		var knee: Vector3 = joint + Vector3(0.0, -0.06, 0.42)
+		_parts["Thigh" + suffix].transform = Transform3D(
+			Basis(Vector3.RIGHT, PI * 0.5), (joint + knee) * 0.5
+		)
+		_parts["Shin" + suffix].transform = Transform3D(Basis.IDENTITY, knee + Vector3.DOWN * 0.22)
 
 
 ## Places every part. Armed soldiers take the skeleton's pose; bare targets are posed here from

@@ -27,7 +27,8 @@ var site_node: int = -1
 var _abandoned: Array[Truck] = []
 var _site_sign: Label3D
 var _map: CampaignMap
-var _depot_at: Vector2
+var _origin: Vector2
+var _landing_departure: Vector3 = Vector3.INF
 var _sky: SkyClock = SkyClock.new()
 var _road_life: RoadLife
 var _datum: float
@@ -59,9 +60,9 @@ func _build() -> void:
 			deployment_truck.state = War.State.IDLE
 	depot_node = _choose_depot()
 	target_override = depot_node
-	_depot_at = war.net.nodes[depot_node].at
+	_origin = war.net.nodes[0].at
 	sites = CampaignSites.new(continent, war.net)
-	_datum = sites.pads[depot_node].z
+	_datum = sites.pads[0].z
 	shared_war = true
 	war.attacks_enabled = true
 	war.use_intel = true
@@ -71,10 +72,12 @@ func _build() -> void:
 	_enlist_player()
 	player.no_respawn = true
 	player.incapacitated.connect(_on_player_death)
+	seat = -1
 	super()
 	if deployment != null and deployment.vehicle != null:
 		passage.ignore_vehicle_id = deployment.vehicle.id
 	_show_site(0)
+	_start_at_landing()
 	_map = CampaignMap.new()
 	_map.war = war
 	_map.destination_requested.connect(_route_to)
@@ -87,6 +90,25 @@ func _build() -> void:
 	war.captured.connect(_on_site_captured)
 	_road_life = RoadLife.new(self)
 	add_child(_road_life)
+
+
+## Begin inside the friendly landing area, with the squad's truck waiting nearby.
+func _start_at_landing() -> void:
+	var start: Vector3 = depot.spawn_of(Skirmish.RED)
+	var first: Vector3 = driver.line[0]
+	var forward: Vector3 = MovementModel.horizontal(first - start).normalized()
+	if forward.is_zero_approx():
+		forward = Vector3.FORWARD
+	var pickup: Vector3 = start + forward * 8.0
+	truck.transform = Transform3D(Basis.looking_at(forward), pickup + Vector3.UP * 0.35)
+	truck.reset_physics_interpolation()
+	_landing_departure = pickup
+	_draw_line(0)
+	player.position = start + forward.cross(Vector3.UP) * 3.0 + Vector3.UP * 0.1
+	player.spawn_point = player.position
+	player.yaw = atan2(-forward.x, -forward.z)
+	player.set_physics_process(false)
+	hud.radio.notice("Landing zone. Board your truck with F when you're ready.", 8.0)
 
 
 func _choose_depot() -> int:
@@ -115,7 +137,7 @@ func _show_site(node: int) -> void:
 	depot = CampaignDepot.new(player, projectiles)
 	depot.name = "Site%d" % node
 	depot.layout_path = CampaignSites.LAYOUTS[war.net.types[node] + 1]
-	depot.site_offset = sites.centre(node, _depot_at, _datum)
+	depot.site_offset = sites.centre(node, _origin, _datum)
 	# The attacked side of the settlement (+Z) faces the road from Blue's landing zone.
 	depot.site_turn = AirForce.site_turn(war.net, node)
 	depot.squad_size = 16
@@ -153,13 +175,13 @@ func _on_cratered(at: Vector3, radius: float) -> void:
 func air_position(at: Vector3) -> Vector3:
 	var globe := Vector2(at.x, at.y)
 	var ground: float = maxf(continent.land.height(globe), 1.35)
-	var local: Vector2 = globe - _depot_at
+	var local: Vector2 = globe - _origin
 	return Vector3(local.x, ground - _datum + at.z, local.y)
 
 
 ## The map x, z under a point in scene space.
 func map_position(at: Vector3) -> Vector2:
-	return _depot_at + Vector2(at.x, at.z)
+	return _origin + Vector2(at.x, at.z)
 
 
 func _update_site_sign() -> void:
@@ -171,20 +193,24 @@ func _update_site_sign() -> void:
 
 
 func _set_land_origin(_stretch_index: int) -> void:
-	landscape.origin = _depot_at
+	landscape.origin = _origin
 	landscape.position.y = -_datum
 	landscape.roads.set_pads(sites.pads)
+	landscape.approach_start = Vector2.INF
+	landscape.approach_end = Vector3.INF
 	var last_leg: PackedVector3Array = landscape.roads.line(
 		passage.chain.slice(passage.chain.size() - 2), landscape.origin
 	)
 	var end: Vector3 = last_leg[-1]
+	var target: Vector4 = sites.pads[depot_node]
+	var target_local := Vector2(target.x, target.y) - _origin
 	if (
 		passage.target == depot_node
-		and Vector2(end.x, end.z).length() > sites.pads[depot_node].w - 2.0
+		and Vector2(end.x, end.z).distance_to(target_local) > target.w - 2.0
 	):
-		landscape.approach_start = _depot_at + Vector2(end.x, end.z)
+		landscape.approach_start = _origin + Vector2(end.x, end.z)
 		landscape.approach_height = end.y
-		landscape.approach_end = Vector3(_depot_at.x, _datum - 0.1, _depot_at.y)
+		landscape.approach_end = Vector3(target.x, target.z - 0.1, target.y)
 
 
 func _draw_line(stretch: int) -> void:
@@ -192,6 +218,16 @@ func _draw_line(stretch: int) -> void:
 	var line: PackedVector3Array = driver.line
 	for i: int in line.size():
 		line[i].y -= _datum
+	if stretch == 0 and _landing_departure.is_finite():
+		var first: Vector3 = line[0]
+		var count: int = maxi(ceili(_landing_departure.distance_to(first) / RoadShape.SPACING), 1)
+		var approach: PackedVector3Array = []
+		for i: int in count:
+			approach.append(_landing_departure.lerp(first, float(i) / count))
+		approach.append_array(line)
+		line = approach
+		for i: int in _ends.size():
+			_ends[i] += count
 	if stretch + _ends.size() == passage.chain.size() - 1:
 		_extend_approach(line)
 	if stretch + _ends.size() == passage.chain.size() - 1:
@@ -201,7 +237,7 @@ func _draw_line(stretch: int) -> void:
 
 ## Settlements are built where the road ends, so the ride ends before it gets there.
 func _stop_short(line: PackedVector3Array) -> void:
-	var centre: Vector3 = sites.centre(passage.target, _depot_at, _datum)
+	var centre: Vector3 = sites.centre(passage.target, _origin, _datum)
 	var middle := Vector2(centre.x, centre.z)
 	while line.size() > 8:
 		var end: Vector3 = line[line.size() - 1]
@@ -214,7 +250,7 @@ func _stop_short(line: PackedVector3Array) -> void:
 
 func _extend_approach(line: PackedVector3Array) -> void:
 	var end: Vector3 = line[-1]
-	var centre: Vector3 = sites.centre(passage.target, _depot_at, _datum)
+	var centre: Vector3 = sites.centre(passage.target, _origin, _datum)
 	var from: Vector2 = Vector2(end.x - centre.x, end.z - centre.z)
 	var standoff: float = sites.pads[passage.target].w - 2.0
 	if from.length() <= standoff:
@@ -257,10 +293,10 @@ func _spawn_squad_riders(saved_ids: PackedInt64Array = PackedInt64Array()) -> vo
 		rider.armed = true
 		rider.can_go_down = true
 		rider.position = Vector3(
-			-0.65 if slot % 2 == 0 else 0.65, 1.05, 2.7 - floorf(slot / 2.0) * 1.22
+			-0.65 if slot % 2 == 0 else 0.65, 1.35, 2.7 - floorf(slot / 2.0) * 1.22
 		)
 		rider.rotation.y = PI * 0.5 if slot % 2 == 0 else -PI * 0.5
-		rider.set_motion(0.85, 0.0, 0.0)
+		rider.set_seated(true)
 		truck.add_child(rider)
 		_riders.append(rider)
 		if entry.id not in squad_ids:
@@ -327,6 +363,7 @@ func _redeploy() -> void:
 	truck.freeze = true
 	add_child(truck)
 	passage = replacement
+	_landing_departure = Vector3.INF
 	deployment = CampaignDeployment.muster(war, target)
 	_parking = false
 	_dismounted = false
@@ -356,7 +393,7 @@ func _process(delta: float) -> void:
 			_parked_motion.clear()
 	if _settled and not player.is_physics_processing():
 		player.set_physics_process(true)
-	var globe: Vector2 = _depot_at + Vector2(anchor.x, anchor.z)
+	var globe: Vector2 = _origin + Vector2(anchor.x, anchor.z)
 	var wetness: float = clampf(continent.land.field_at(continent.land.rain, globe) / 2.4, 0.0, 1.0)
 	_sky.update(delta, war, projectiles, self, globe, _datum + anchor.y, wetness)
 	_show_status()
@@ -494,7 +531,7 @@ func _passage_woke(why: Passage.Wake) -> void:
 
 func _update_encounter(delta: float = 0.0) -> void:
 	var at: Vector2 = Vector2(player.position.x, player.position.z)
-	var globe: Vector2 = _depot_at + at
+	var globe: Vector2 = _origin + at
 	if encounter != null:
 		var centre: Vector3 = depot.site_offset
 		var distance: float = at.distance_to(Vector2(centre.x, centre.z))
@@ -621,7 +658,7 @@ func _route_to(node: int) -> void:
 	if not _riders.is_empty():
 		hud.radio.say("assigned")
 		return
-	var at: Vector2 = _depot_at + Vector2(truck.position.x, truck.position.z)
+	var at: Vector2 = _origin + Vector2(truck.position.x, truck.position.z)
 	var source: int = sites.nearest(at, 220.0)
 	if source < 0:
 		hud.radio.say("no_base")
@@ -632,6 +669,7 @@ func _route_to(node: int) -> void:
 		return
 	planned.progress = 0.0
 	passage = planned
+	_landing_departure = Vector3.INF
 	_parking = false
 	_parked_for = 0.0
 	_dismounted = false
@@ -691,6 +729,9 @@ func save_game(path_name: String = SAVE_PATH) -> Error:
 				"riders": riders,
 				"squad": squad_ids,
 				"depot": depot_node,
+				"origin": _origin,
+				"datum": _datum,
+				"landing_departure": _landing_departure,
 				"site": site_node,
 				"contact": encounter.id if encounter != null else -1,
 				"progress": passage.progress,
@@ -787,6 +828,12 @@ func load_game(path_name: String = SAVE_PATH) -> Error:
 	passage.start_owner = state["owner"]
 	passage.target = state["target"]
 	passage.progress = state["progress"]
+	# Earlier saves used the destination depot as their fixed scene origin.
+	_origin = state.get("origin", war.net.nodes[depot_node].at)
+	_datum = state.get("datum", sites.pads[depot_node].z)
+	landscape.move_to(_origin)
+	_set_land_origin(int(passage.place().x))
+	_landing_departure = state.get("landing_departure", Vector3.INF)
 	_draw_line(int(passage.place().x))
 	truck.transform = state["truck"]
 	driver.set_line(driver.line, truck.position)

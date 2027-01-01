@@ -26,6 +26,14 @@ static func dress(truck: Truck) -> void:
 	body.scale = Vector3(1.0, 1.0, STRETCH)
 	body.position.z = SHIFT
 	truck.add_child(body)
+	for side: float in [-1.0, 1.0]:
+		var seat := MeshInstance3D.new()
+		var bench := BoxMesh.new()
+		bench.size = Vector3(0.48, 0.08, 4.1)
+		bench.material = Surfaces.make("green_rough_planks", 1.1, Color(0.65, 0.58, 0.43), true)
+		seat.mesh = bench
+		seat.position = Vector3(side * 0.91, 1.84, 1.82)
+		truck.add_child(seat)
 	for wheel: Truck.Wheel in truck.wheels:
 		for child: Node in wheel.visual.get_children():
 			(child as Node3D).hide()

@@ -220,13 +220,17 @@ func _dress() -> void:
 
 
 func _follow() -> void:
-	var foot: Vector3 = _who.get_global_transform_interpolated().origin
+	var frame: Transform3D = _who.get_global_transform_interpolated()
+	var foot: Vector3 = frame.origin
 	if _who.down:
 		foot.y -= Soldier.LIE_HEIGHT
 	# The models face -Z and soldiers +Z.
-	var facing := Basis(Vector3.UP, _who.rotation.y + PI)
+	var yaw: float = frame.basis.get_euler().y
+	var facing := Basis(Vector3.UP, yaw + PI)
+	if _who.seated:
+		facing = frame.basis.orthonormalized() * Basis(Vector3.UP, PI)
 	if _who.prone:
-		foot += Vector3.UP * 0.2 - Basis(Vector3.UP, _who.rotation.y).z * 1.36
+		foot += Vector3.UP * 0.2 - Basis(Vector3.UP, yaw).z * 1.36
 		facing *= Basis(Vector3.RIGHT, -PI * 0.5)
 	global_transform = Transform3D(facing, foot)
 
@@ -264,7 +268,34 @@ func _process(delta: float) -> void:
 	_player.advance(_waited * speed)
 	if _who.is_alive():
 		_bend()
+		if _who.seated and not _who.down:
+			_seat_legs()
 	_waited = 0.0
+
+
+## Rotate the thighs forward and the shins down while keeping the animated torso and hands.
+func _seat_legs() -> void:
+	for suffix: String in ["l", "r"]:
+		_point_bone("thigh_" + suffix, "calf_" + suffix, Vector3(0.0, -0.06, -0.42))
+		_point_bone("calf_" + suffix, "foot_" + suffix, Vector3.DOWN)
+
+
+func _point_bone(name: String, child_name: String, direction: Vector3) -> void:
+	var bone: int = _bones.find_bone(name)
+	var child: int = _bones.find_bone(child_name)
+	if bone < 0 or child < 0:
+		return
+	var pose: Transform3D = _bones.get_bone_global_pose(bone)
+	var current: Vector3 = _bones.get_bone_global_pose(child).origin - pose.origin
+	if current.length_squared() < 0.00001:
+		return
+	var turn := Basis(Quaternion(current.normalized(), direction.normalized()))
+	var parent: int = _bones.get_bone_parent(bone)
+	var parent_basis: Basis = (
+		_bones.get_bone_global_pose(parent).basis if parent >= 0 else Basis.IDENTITY
+	)
+	var local: Basis = parent_basis.inverse() * turn * pose.basis
+	_bones.set_bone_pose_rotation(bone, local.get_rotation_quaternion())
 
 
 ## Seconds between pose updates. Goes by how big the soldier looks, so a scope counts as closer.
